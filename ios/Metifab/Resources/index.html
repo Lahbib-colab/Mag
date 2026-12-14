@@ -2170,6 +2170,51 @@
   /* =========================================================
      STOCKAGE — source de vérité unique
      ========================================================= */
+  // Pont vers la coque iOS native (null dans un navigateur classique / PWA).
+  const NativeBridge = (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.native)
+    ? { call:(action, payload) => window.webkit.messageHandlers.native.postMessage({action, payload: payload||{}}) }
+    : null;
+  // Position GPS : natif si disponible, sinon API web. Renvoie {lat,lon,accuracy} ou null.
+  async function getPosition(){
+    try{
+      if(NativeBridge) return await NativeBridge.call('gps.get');
+      if(navigator.geolocation){
+        return await new Promise(res => navigator.geolocation.getCurrentPosition(
+          p => res({lat:p.coords.latitude, lon:p.coords.longitude, accuracy:p.coords.accuracy}),
+          () => res(null), {enableHighAccuracy:true, timeout:8000}));
+      }
+    }catch(e){ /* refusé ou indisponible */ }
+    return null;
+  }
+  // Notifications locales natives : échéances d'étalons et de cartes Kanban.
+  let notifTimer = null;
+  function syncNativeNotifications(){
+    if(!NativeBridge) return;
+    clearTimeout(notifTimer);
+    notifTimer = setTimeout(async () => {
+      try{
+        const items = [], now = Date.now();
+        const at = (d, h, off) => { const x = new Date(d); x.setDate(x.getDate()+off); x.setHours(h,0,0,0); return x.getTime(); };
+        const push = (id, title, body, t) => { if(t > now) items.push({id, title, body, at: Math.floor(t/1000)}); };
+        (state.etalons || []).forEach(e => {
+          const due = etalonNextDueDate(e); if(!due) return;
+          const name = e.name || e.reference || 'Étalon';
+          push('et7-'+e.id, 'Étalon à vérifier sous 7 jours', name, at(due, 9, -7));
+          push('et0-'+e.id, 'Étalon : échéance aujourd\'hui', name, at(due, 8, 0));
+        });
+        const kb = myKanban();
+        const doneCols = new Set(kb.columns.filter(c => /termin|done|archiv|livr/i.test(c.name)).map(c => c.id));
+        kb.cards.forEach(c => {
+          if(!c.dueDate || doneCols.has(c.columnId)) return;
+          const d = new Date(c.dueDate + 'T00:00');
+          push('kb1-'+c.id, 'Carte à échéance demain', c.title, at(d, 17, -1));
+          push('kb0-'+c.id, 'Carte à échéance aujourd\'hui', c.title, at(d, 8, 0));
+        });
+        items.sort((a,b) => a.at - b.at);
+        await NativeBridge.call('notify.replaceAll', {items: items.slice(0, 60)});
+      }catch(e){ /* données pas encore prêtes */ }
+    }, 2000);
+  }
   const KEY = 'magasin_store_v4';
   // Photos des fiches techniques stockées À PART de l'état principal : c'était la vraie
   // cause du ralentissement de l'app. Une photo scannée fait facilement 100 Ko à plusieurs
@@ -2586,6 +2631,7 @@
   function save(){
     try{
       localStorage.setItem(KEY, JSON.stringify(state));
+      syncNativeNotifications();
       const s = document.getElementById('saveStatus');
       s.textContent = '💾 Sauvegardé';
       clearTimeout(saveTimer);
@@ -10997,7 +11043,20 @@
   }
   updateCameraState();
 
+  async function nativeScan(){
+    try{
+      const r = await NativeBridge.call('scan.start');
+      const code = r && r.code;
+      if(!code) return;
+      if(cameraMode === 'kanban'){
+        const norm = code.trim().toLowerCase();
+        const match = myKanban().cards.find(c => c.title.toLowerCase() === norm || c.title.toLowerCase().includes(norm));
+        if(match) openKanbanCardEditor(match.id); else toast(`Aucune carte ne correspond à « ${code} »`, false);
+      } else processScan(code);
+    }catch(e){ toast('Scan natif indisponible : ' + e, false); }
+  }
   async function openCamera(){
+    if(NativeBridge && cameraMode !== 'document'){ nativeScan(); return; }
     cameraOverlay.classList.add('open');
     cameraStatus.textContent = "Ouverture de la caméra...";
     cameraReticle.classList.remove('hit');
@@ -12097,7 +12156,7 @@
         openNewControlSession();
       };
       document.getElementById('controlCancelBtn').onclick = openControlReportSheet;
-      document.getElementById('controlSaveBtn').onclick = () => {
+      document.getElementById('controlSaveBtn').onclick = async () => {
         const deviceName = document.getElementById('controlDeviceInput').value.trim();
         const serialNumber = document.getElementById('controlSerialInput').value.trim();
         const site = document.getElementById('controlSiteInput').value.trim();
@@ -12106,8 +12165,10 @@
         const preRegulatorType = document.getElementById('controlPreRegulatorInput').value.trim();
         if(!deviceName){ toast('Indiquez quel appareil est contrôlé', false); return; }
         if(draftResults.some(r => !r.status)){ toast('Renseignez tous les points de vérification', false); return; }
+        const gps = await getPosition();
         const report = {
           id: 'ctrl-' + Date.now().toString(36),
+          gps: gps ? {lat: gps.lat, lon: gps.lon, accuracy: gps.accuracy} : null,
           deviceName, serialNumber, site, regulatorType, preRegulatorType,
           inspector: inspector || 'Non identifié',
           finalChecker: '', finalStatus: null, // renseignés plus tard par le contrôleur final
@@ -12167,7 +12228,7 @@
         <div class="settings-row-text">
           <b>${nokCount ? `${nokCount} point(s) non conforme(s)` : 'Contrôle OK'}${r.finalStatus ? ` — ${finalLabels[r.finalStatus] || ''}` : ''}</b>
           <span>${new Date(r.date).toLocaleString('fr-FR')}</span>
-          <span>Opérateur montage : ${esc(r.inspector)}${r.finalChecker ? ` · Contrôleur final : ${esc(r.finalChecker)}` : ''}</span>
+          <span>Opérateur montage : ${esc(r.inspector)}${r.finalChecker ? ` · Contrôleur final : ${esc(r.finalChecker)}` : ''}${r.gps ? ` · <a href="https://maps.apple.com/?ll=${r.gps.lat},${r.gps.lon}&q=Contr%C3%B4le" style="color:var(--accent)">📍 ${Number(r.gps.lat).toFixed(5)}, ${Number(r.gps.lon).toFixed(5)}</a>` : ''}</span>
         </div>
       </div>
       ${!isValidated ? `

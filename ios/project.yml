@@ -22,6 +22,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSCameraUsageDescription: "Scan des codes et étiquettes, photos de contrôle."
+        INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Géolocaliser les contrôles et interventions."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Saisie vocale des codes."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Saisie vocale des codes."
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Joindre des photos aux fiches."

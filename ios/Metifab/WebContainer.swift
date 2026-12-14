@@ -12,6 +12,7 @@ struct WebContainer: UIViewRepresentable {
         cfg.allowsInlineMediaPlayback = true
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.websiteDataStore = .default()
+        cfg.userContentController.addScriptMessageHandler(context.coordinator.bridge, contentWorld: .page, name: "native")
 
         let web = WKWebView(frame: .zero, configuration: cfg)
         web.uiDelegate = context.coordinator
@@ -33,6 +34,7 @@ struct WebContainer: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     final class Coordinator: NSObject, WKUIDelegate, WKNavigationDelegate {
+        let bridge = NativeBridge()
         // Autorise caméra / micro sans repasser par une seconde invite (iOS 15+).
         @available(iOS 15.0, *)
         func webView(_ webView: WKWebView,
