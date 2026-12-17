@@ -99,6 +99,11 @@ struct LocationsView: View {
         return store.items.filter { q.isEmpty || $0.code.localizedCaseInsensitiveContains(q) || $0.designation.localizedCaseInsensitiveContains(q) || $0.loc.localizedCaseInsensitiveContains(q) }
     }
 
+    private func locColor(_ it: Item) -> Color {
+        let unknown: Bool = it.hasLocation && store.match(it.loc) == nil
+        return unknown ? Color.orange : Theme.accent
+    }
+
     private var itemsList: some View {
         List {
             ForEach(filteredItems) { it in
@@ -112,7 +117,7 @@ struct LocationsView: View {
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(it.hasLocation ? it.loc : "—").font(.subheadline.monospaced()).foregroundStyle(store.match(it.loc) == nil && it.hasLocation ? .orange : Theme.accent)
+                        Text(it.hasLocation ? it.loc : "—").font(.subheadline.monospaced()).foregroundStyle(locColor(it))
                         Text("×" + String(format: "%g", it.qty)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -288,7 +293,10 @@ struct RackEditor: View {
     var rack: Zone?
     var floorId: String
     @State private var id = ""
-    @State private var x = "10", y = "10", w = "28", h = "48"
+    @State private var x = "10"
+    @State private var y = "10"
+    @State private var w = "28"
+    @State private var h = "48"
     @State private var levelsText = "A,B,C,D,E"
     @State private var floor = ""
     @State private var loaded = false
