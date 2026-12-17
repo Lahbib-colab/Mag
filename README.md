@@ -16,3 +16,8 @@ L'IPA n'est **pas signé** : il faut le signer avec votre compte Apple (AltStore
 
 ## Mettre à jour l'app
 Remplacer `ios/Metifab/Resources/index.html` par la dernière version, puis pousser.
+
+## App iOS native (SwiftUI) — `ios-native/`
+Scan QR/codes-barres, gestion des emplacements (racks, niveaux, pièces, QR à imprimer), plan 2D, plan 3D (SceneKit)
+et itinéraires (pièce unique ou tournée de picking, multi-étages). Importe la sauvegarde JSON de la PWA Metifab.
+Workflow : `Build iOS native IPA` → artefact `MetifabNative-ipa`.
