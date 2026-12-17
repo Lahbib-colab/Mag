@@ -1,0 +1,36 @@
+name: Build iOS native IPA (non signé)
+
+on:
+  push:
+    paths: ["ios-native/**", ".github/workflows/build-ios-native.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer XcodeGen
+        run: brew install xcodegen
+      - name: Générer le projet Xcode
+        working-directory: ios-native
+        run: xcodegen generate
+      - name: Compiler (sans signature)
+        working-directory: ios-native
+        run: |
+          set -o pipefail
+          xcodebuild -project MetifabNative.xcodeproj -scheme MetifabNative \
+            -configuration Release -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | grep -E "error:|warning: unre|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Empaqueter en .ipa
+        working-directory: ios-native
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/MetifabNative.app Payload/
+          zip -qry MetifabNative-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MetifabNative-ipa
+          path: ios-native/MetifabNative-unsigned.ipa

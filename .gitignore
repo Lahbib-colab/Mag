@@ -2,3 +2,6 @@ ios/*.xcodeproj
 ios/build/
 ios/Payload/
 *.ipa
+ios-native/*.xcodeproj
+ios-native/build/
+ios-native/Payload/

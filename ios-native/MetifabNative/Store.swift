@@ -1,0 +1,168 @@
+import Foundation
+import SwiftUI
+
+struct ZoneMatch {
+    var zone: Zone
+    var floor: Floor
+    var level: Level?
+}
+
+final class Store: ObservableObject {
+    @Published var items: [Item] = [] { didSet { scheduleSave() } }
+    @Published var floors: [Floor] = [] { didSet { scheduleSave() } }
+    @Published var activeFloorId: String = "" { didSet { scheduleSave() } }
+    private var idCounter = 1
+    private var saveWork: DispatchWorkItem?
+
+    private var fileURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("store.json")
+    }
+
+    init() {
+        if let data = try? Data(contentsOf: fileURL), let f = try? JSONDecoder().decode(StoreFile.self, from: data), !f.floors.isEmpty {
+            apply(f)
+        } else {
+            apply(SampleData.make())
+        }
+    }
+
+    private func apply(_ f: StoreFile) {
+        items = f.items
+        floors = f.floors
+        idCounter = max(f.idCounter, (f.items.map { $0.id }.max() ?? 0) + 1)
+        activeFloorId = floors.contains(where: { $0.id == f.activeFloorId }) ? (f.activeFloorId ?? floors[0].id) : (floors.first?.id ?? "")
+    }
+
+    private func scheduleSave() {
+        saveWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.saveNow() }
+        saveWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
+    }
+
+    func snapshot() -> StoreFile {
+        StoreFile(items: items, floors: floors, activeFloorId: activeFloorId, idCounter: idCounter)
+    }
+
+    func saveNow() {
+        if let data = try? JSONEncoder().encode(snapshot()) { try? data.write(to: fileURL, options: .atomic) }
+    }
+
+    // MARK: Import / export
+    func importBackup(from url: URL) throws {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        let f = try JSONDecoder().decode(StoreFile.self, from: data)
+        guard !f.floors.isEmpty else { throw NSError(domain: "Metifab", code: 1, userInfo: [NSLocalizedDescriptionKey: "Aucun plan trouvé dans ce fichier."]) }
+        apply(f)
+    }
+
+    func exportURL() -> URL? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("sauvegarde-metifab.json")
+        let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? enc.encode(snapshot()) else { return nil }
+        try? data.write(to: url, options: .atomic)
+        return url
+    }
+
+    func loadSample() { apply(SampleData.make()) }
+
+    // MARK: Accès
+    var activeFloor: Floor? { floors.first(where: { $0.id == activeFloorId }) ?? floors.first }
+    func floor(_ id: String) -> Floor? { floors.first(where: { $0.id == id }) }
+    var allRacks: [(zone: Zone, floor: Floor)] {
+        floors.flatMap { f in f.zones.filter { $0.isRack }.map { (zone: $0, floor: f) } }
+    }
+
+    /// Équivalent de matchZone() / matchLevel() de la PWA : « A01B » → rack A01, niveau B.
+    func match(_ loc: String) -> ZoneMatch? {
+        let s = loc.trimmingCharacters(in: .whitespaces).uppercased()
+        if s.isEmpty || s == "—" { return nil }
+        let racks = allRacks.sorted { $0.zone.id.count > $1.zone.id.count }
+        guard let found = racks.first(where: { s.hasPrefix($0.zone.id.uppercased()) }) else { return nil }
+        let rest = String(s.dropFirst(found.zone.id.count))
+        let level = found.zone.levels.sorted { $0.id.count > $1.id.count }.first { !rest.isEmpty && rest.hasPrefix($0.id.uppercased()) }
+        return ZoneMatch(zone: found.zone, floor: found.floor, level: level)
+    }
+
+    func items(inRack id: String) -> [Item] {
+        items.filter { match($0.loc)?.zone.id == id }
+    }
+
+    func counts(forRack id: String) -> (todo: Int, done: Int, low: Int) {
+        var t = 0, d = 0, l = 0
+        for it in items(inRack: id) {
+            if it.done { d += 1 } else { t += 1; if it.qty <= 1 { l += 1 } }
+        }
+        return (t, d, l)
+    }
+
+    func zone(_ id: String) -> (zone: Zone, floor: Floor)? {
+        for f in floors { if let z = f.zones.first(where: { $0.id == id }) { return (z, f) } }
+        return nil
+    }
+
+    // MARK: Pièces
+    func addItem(designation: String, code: String, loc: String, qty: Double) {
+        items.append(Item(id: idCounter, designation: designation, code: code, loc: loc.isEmpty ? "—" : loc, qty: qty))
+        idCounter += 1
+    }
+    func update(_ item: Item) {
+        if let i = items.firstIndex(where: { $0.id == item.id }) { items[i] = item }
+    }
+    func delete(_ item: Item) { items.removeAll { $0.id == item.id } }
+    func toggleDone(_ item: Item) {
+        if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].done.toggle() }
+    }
+
+    // MARK: Racks
+    func updateZone(_ z: Zone, floorId: String) {
+        guard let fi = floors.firstIndex(where: { $0.id == floorId }),
+              let zi = floors[fi].zones.firstIndex(where: { $0.id == z.id }) else { return }
+        floors[fi].zones[zi] = z
+    }
+    func addRack(_ z: Zone, floorId: String) {
+        guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }
+        floors[fi].zones.append(z)
+    }
+    func deleteZone(_ id: String, floorId: String) {
+        guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }
+        floors[fi].zones.removeAll { $0.id == id }
+    }
+    func rackIdExists(_ id: String) -> Bool {
+        floors.contains { $0.zones.contains { $0.id.uppercased() == id.uppercased() } }
+    }
+}
+
+enum SampleData {
+    static func make() -> StoreFile {
+        var zones: [Zone] = [Zone(id: "_rdc-room", label: "Pièce", type: "room", x: 6, y: 6, w: 338, h: 288, isPerimeter: true)]
+        for (ci, col) in ["A", "B", "C", "D"].enumerated() {
+            for r in 1...4 {
+                let x = 30.0 + Double(ci) * 76 + (ci >= 2 ? 30 : 0)
+                let y = 24.0 + Double(r - 1) * 62
+                zones.append(Zone(id: String(format: "%@%02d", col, r), x: x, y: y, w: 28, h: 52))
+            }
+        }
+        zones.append(Zone(id: "PORTE", label: "Porte", type: "door", x: 160, y: 288, w: 24, h: 8))
+        zones.append(Zone(id: "ETABLI", label: "Établi", type: "bench", x: 280, y: 24, w: 50, h: 20))
+        zones.append(Zone(id: "ESC1", label: "Escalier", type: "stairs", x: 300, y: 230, w: 32, h: 44, connectsToFloorId: "etage"))
+        let rdc = Floor(id: "rdc", name: "Rez-de-chaussée", zones: zones, width: 350, height: 300, entranceZoneId: "PORTE")
+        let upper = Floor(id: "etage", name: "Étage", zones: [
+            Zone(id: "_etage-room", label: "Pièce", type: "room", x: 6, y: 6, w: 338, h: 288, isPerimeter: true),
+            Zone(id: "ESC2", label: "Escalier", type: "stairs", x: 300, y: 230, w: 32, h: 44, connectsToFloorId: "rdc"),
+            Zone(id: "E01", x: 40, y: 40, w: 28, h: 52), Zone(id: "E02", x: 40, y: 100, w: 28, h: 52),
+            Zone(id: "E03", x: 120, y: 40, w: 28, h: 52),
+        ], width: 350, height: 300, entranceZoneId: "ESC2")
+        let items = [
+            Item(id: 1, designation: "Joint torique 12x2", code: "JT-1202", loc: "A01B", qty: 10),
+            Item(id: 2, designation: "Vis M6x20 inox", code: "VM6-20", loc: "A02C", qty: 1),
+            Item(id: 3, designation: "Électrovanne 24V", code: "EV-24", loc: "B03A", qty: 2),
+            Item(id: 4, designation: "Capteur de pression", code: "CP-500", loc: "C01D", qty: 4),
+            Item(id: 5, designation: "Câble blindé 3x0.5", code: "CB-305", loc: "D04E", qty: 1),
+            Item(id: 6, designation: "Raccord rapide 1/4", code: "RR-14", loc: "E02B", qty: 6),
+        ]
+        return StoreFile(items: items, floors: [rdc, upper], activeFloorId: "rdc", idCounter: 7)
+    }
+}
