@@ -109,24 +109,25 @@ struct ScanView: View {
     var body: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
-                if active && nav.tab == .scan {
+                if active && nav.current == .scan {
                     CameraScanner(torch: torch) { code in handle(code) }.ignoresSafeArea()
                 } else {
                     Color.black.ignoresSafeArea()
                 }
-                RoundedRectangle(cornerRadius: 26).stroke(.white.opacity(0.9), lineWidth: 2)
+                ScanFrame().stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                     .frame(width: 250, height: 250).frame(maxHeight: .infinity)
+                    .shadow(color: Theme.accent.opacity(0.8), radius: 10)
                     .allowsHitTesting(false)
                 VStack(spacing: 10) {
                     Text("Visez un QR code ou un code-barres (pièce ou emplacement)")
-                        .font(.footnote.weight(.semibold)).padding(8).background(.ultraThinMaterial, in: Capsule())
+                        .font(.footnote.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 9).glass(20)
                     HStack {
                         TextField("Saisir un code (ex. JT-1202, A01B)", text: $manual)
                             .textInputAutocapitalization(.characters).autocorrectionDisabled()
                             .submitLabel(.search).onSubmit { handle(manual); manual = "" }
                         Button { handle(manual); manual = "" } label: { Image(systemName: "magnifyingglass") }
                     }
-                    .padding(12).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .padding(14).glass(20)
                 }
                 .padding()
             }
@@ -264,5 +265,20 @@ struct ScanResultSheet: View {
         store.activeFloorId = nav.legs.first?.floorId ?? m.floor.id
         nav.tab = .plan2D
         dismiss()
+    }
+}
+
+struct ScanFrame: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(); let l: CGFloat = 38, c: CGFloat = 26
+        p.move(to: CGPoint(x: r.minX, y: r.minY + l)); p.addLine(to: CGPoint(x: r.minX, y: r.minY + c))
+        p.addQuadCurve(to: CGPoint(x: r.minX + c, y: r.minY), control: CGPoint(x: r.minX, y: r.minY)); p.addLine(to: CGPoint(x: r.minX + l, y: r.minY))
+        p.move(to: CGPoint(x: r.maxX - l, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX - c, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + c), control: CGPoint(x: r.maxX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY + l))
+        p.move(to: CGPoint(x: r.maxX, y: r.maxY - l)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - c, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.maxX - l, y: r.maxY))
+        p.move(to: CGPoint(x: r.minX + l, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX + c, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - c), control: CGPoint(x: r.minX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.maxY - l))
+        return p
     }
 }

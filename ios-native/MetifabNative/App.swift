@@ -16,14 +16,35 @@ struct MetifabNativeApp: App {
     }
 }
 
-enum AppTab: Int { case scan, locations, plan2D, plan3D, route }
+enum AppTab: Int { case home, scan, locations, plan, route, plan2D, plan3D }
+enum PlanMode: Int { case d2, d3 }
 
-/// État de navigation partagé : onglet courant, cible mise en évidence, itinéraire affiché.
+/// État de navigation partagé : onglet, cible, itinéraire affiché et tournée guidée en cours.
 final class Nav: ObservableObject {
-    @Published var tab: AppTab = .scan
+    @Published var current: AppTab = .home
+    @Published var planMode: PlanMode = .d2
+    @Published var locationsMode = 0
     @Published var highlightZoneId: String?
     @Published var highlightLabel: String?
     @Published var legs: [RouteLeg] = []
+
+    // Tournée guidée
+    @Published var tourStops: [Router.Stop] = []
+    @Published var tourIndex = 0
+    @Published var tourFinished = false
+    private var tourPos: RoutePosition?
+
+    /// `.plan2D` / `.plan3D` sont des raccourcis vers l'onglet unique « Plan ».
+    var tab: AppTab {
+        get { current }
+        set {
+            switch newValue {
+            case .plan2D: planMode = .d2; current = .plan
+            case .plan3D: planMode = .d3; current = .plan
+            default: current = newValue
+            }
+        }
+    }
 
     func show(zone: Zone, label: String? = nil, on tab: AppTab = .plan2D, store: Store, floorId: String) {
         store.activeFloorId = floorId
@@ -31,28 +52,86 @@ final class Nav: ObservableObject {
         highlightLabel = label ?? zone.label
         self.tab = tab
     }
+
     func clearRoute() { legs = []; highlightZoneId = nil; highlightLabel = nil }
+
+    // MARK: Tournée guidée
+    var tourActive: Bool { !tourStops.isEmpty && tourIndex < tourStops.count }
+    var currentStop: Router.Stop? { tourActive ? tourStops[tourIndex] : nil }
+
+    @discardableResult
+    func startTour(store: Store) -> Bool {
+        guard let sf = store.activeFloor else { return false }
+        let stops: [Router.Stop] = store.items.filter { !$0.done }.compactMap { it in
+            guard let m = store.match(it.loc) else { return nil }
+            return Router.Stop(item: it, zone: m.zone, floorId: m.floor.id, levelLabel: m.level?.label)
+        }
+        guard !stops.isEmpty else { return false }
+        let start = RoutePosition(floorId: sf.id, point: Router.entrance(of: sf))
+        tourStops = Router.order(stops: stops, floors: store.floors, start: start)
+        tourIndex = 0; tourFinished = false; tourPos = start
+        focusCurrent(store: store)
+        return true
+    }
+
+    func completeStop(store: Store) {
+        guard let s = currentStop else { return }
+        if let it = store.items.first(where: { $0.id == s.item.id }), !it.done { store.toggleDone(it) }
+        advance(from: s, store: store)
+    }
+
+    func skipStop(store: Store) {
+        guard let s = currentStop else { return }
+        advance(from: s, store: store)
+    }
+
+    private func advance(from s: Router.Stop, store: Store) {
+        tourPos = RoutePosition(floorId: s.floorId, point: s.zone.center)
+        tourIndex += 1
+        if tourIndex >= tourStops.count { endTour(finished: true) } else { focusCurrent(store: store) }
+    }
+
+    func endTour(finished: Bool = false) {
+        tourStops = []; tourIndex = 0; tourPos = nil; tourFinished = finished
+        clearRoute()
+    }
+
+    private func focusCurrent(store: Store) {
+        guard let s = currentStop, let pos = tourPos else { return }
+        let label = "\(s.item.loc) — \(s.item.designation)"
+        legs = Router.legs(floors: store.floors, from: pos, toZone: s.zone, onFloor: s.floorId, label: label)
+        highlightZoneId = s.zone.id
+        highlightLabel = label
+        store.activeFloorId = legs.first?.floorId ?? s.floorId
+    }
+}
+
+enum Haptics {
+    static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
 }
 
 struct RootView: View {
     @EnvironmentObject var nav: Nav
     var body: some View {
-        TabView(selection: $nav.tab) {
+        TabView(selection: $nav.current) {
+            HomeView().tabItem { Label("Accueil", systemImage: "house.fill") }.tag(AppTab.home)
             ScanView().tabItem { Label("Scan", systemImage: "qrcode.viewfinder") }.tag(AppTab.scan)
-            LocationsView().tabItem { Label("Emplacements", systemImage: "square.grid.3x3.square") }.tag(AppTab.locations)
-            Plan2DView().tabItem { Label("Plan 2D", systemImage: "map") }.tag(AppTab.plan2D)
-            Plan3DView().tabItem { Label("Plan 3D", systemImage: "cube") }.tag(AppTab.plan3D)
-            RouteView().tabItem { Label("Itinéraire", systemImage: "point.topleft.down.curvedto.point.bottomright.up") }.tag(AppTab.route)
+            LocationsView().tabItem { Label("Stock", systemImage: "square.grid.3x3.square") }.tag(AppTab.locations)
+            PlanTabView().tabItem { Label("Plan", systemImage: "map.fill") }.tag(AppTab.plan)
+            RouteView().tabItem { Label("Tournée", systemImage: "figure.walk.motion") }.tag(AppTab.route)
         }
     }
 }
 
+// MARK: - Design : verre, fond, couleurs
 enum Theme {
-    static let accent = Color(red: 0.31, green: 0.62, blue: 1.0)
-    static let bg = Color(red: 0.03, green: 0.03, blue: 0.05)
-    static let floor = Color(red: 0.10, green: 0.11, blue: 0.15)
+    static let accent = Color(red: 0.36, green: 0.64, blue: 1.0)
+    static let bg = Color(red: 0.03, green: 0.035, blue: 0.055)
+    static let floor = Color(red: 0.09, green: 0.10, blue: 0.14)
     static let route = Color(red: 0.20, green: 0.85, blue: 0.55)
     static let highlight = Color(red: 1.0, green: 0.55, blue: 0.10)
+    static let warn = Color(red: 0.95, green: 0.62, blue: 0.18)
 
     static func color(for type: String) -> Color {
         switch type {
@@ -74,5 +153,92 @@ enum Theme {
         if todo > 0 { return Color(red: 0.25, green: 0.50, blue: 0.95) }
         if done > 0 { return Color(red: 0.20, green: 0.62, blue: 0.40) }
         return color(for: "rack")
+    }
+}
+
+struct AppBackground: View {
+    var body: some View {
+        ZStack {
+            Theme.bg
+            RadialGradient(colors: [Theme.accent.opacity(0.20), .clear], center: .topLeading, startRadius: 10, endRadius: 460)
+            RadialGradient(colors: [Color(red: 0.55, green: 0.35, blue: 0.95).opacity(0.12), .clear], center: .bottomTrailing, startRadius: 10, endRadius: 480)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct GlassModifier: ViewModifier {
+    var radius: CGFloat
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        } else {
+            fallback(content)
+        }
+        #else
+        fallback(content)
+        #endif
+    }
+    private func fallback(_ c: Content) -> some View {
+        c.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.8))
+            .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+    }
+}
+
+extension View {
+    /// Surface « verre liquide » (Liquid Glass sur iOS 26+, matériau givré avant).
+    func glass(_ radius: CGFloat = 22) -> some View { modifier(GlassModifier(radius: radius)) }
+}
+
+struct IconTile: View {
+    var systemName: String
+    var color: Color
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 34, height: 34)
+            .background(LinearGradient(colors: [color, color.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+// MARK: - Carte de tournée guidée (affichée sur l'accueil et sur le plan)
+struct TourCard: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var nav: Nav
+
+    var body: some View {
+        if let s = nav.currentStop {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Arrêt \(nav.tourIndex + 1) / \(nav.tourStops.count)", systemImage: "figure.walk.motion")
+                        .font(.caption.weight(.semibold)).foregroundStyle(Theme.route)
+                    Spacer()
+                    Button { nav.endTour() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                }
+                ProgressView(value: Double(nav.tourIndex), total: Double(max(1, nav.tourStops.count))).tint(Theme.route)
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.item.designation).font(.headline).lineLimit(2)
+                        Text("\(s.item.code) · \(store.floor(s.floorId)?.name ?? "")").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(s.item.loc).font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(Theme.highlight)
+                }
+                HStack(spacing: 10) {
+                    Button { Haptics.success(); nav.completeStop(store: store) } label: {
+                        Label("Récupérée", systemImage: "checkmark").frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent).tint(Theme.route)
+                    Button { Haptics.tap(); nav.skipStop(store: store) } label: { Text("Passer") }
+                        .buttonStyle(.bordered)
+                }
+            }
+            .padding(14)
+            .glass(24)
+        }
     }
 }

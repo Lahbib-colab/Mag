@@ -26,7 +26,9 @@ struct RouteView: View {
                 }
                 if mode == 0 { single } else { tour }
             }
-            .navigationTitle("Itinéraire")
+            .scrollContentBackground(.hidden)
+            .background(AppBackground())
+            .navigationTitle("Tournée")
             .onAppear { if startFloorId.isEmpty { startFloorId = store.activeFloorId } }
         }
     }
@@ -95,7 +97,9 @@ struct RouteView: View {
             let routable = pending.filter { store.match($0.loc) != nil }.count
             Section {
                 Text("\(pending.count) pièce(s) à récupérer, dont \(routable) localisée(s) sur le plan.").font(.subheadline)
-                Button { compute() } label: { Label("Calculer la tournée optimale", systemImage: "wand.and.stars") }
+                Button { Haptics.success(); if nav.startTour(store: store) { nav.tab = .plan2D } } label: { Label("Démarrer la tournée guidée", systemImage: "figure.walk.motion").fontWeight(.semibold) }
+                    .disabled(routable == 0)
+                Button { compute() } label: { Label("Prévisualiser l'ordre de passage", systemImage: "list.number") }
                     .disabled(routable == 0)
             }
             if computed {

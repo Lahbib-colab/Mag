@@ -7,9 +7,9 @@ struct Plan3DView: View {
     @State private var selected: String?
 
     var body: some View {
-        NavigationStack {
+        Group {
             VStack(spacing: 8) {
-                FloorPicker().padding(.horizontal)
+                FloorPicker()
                 if let floor = store.activeFloor {
                     SceneContainer(floor: floor,
                                    counts: Dictionary(floor.zones.filter { $0.isRack }.map { ($0.id, store.counts(forRack: $0.id)) }, uniquingKeysWith: { a, _ in a }),

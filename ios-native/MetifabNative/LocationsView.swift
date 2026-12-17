@@ -15,6 +15,7 @@ func qrImage(_ text: String) -> UIImage {
 struct LocationsView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var nav: Nav
+    @EnvironmentObject var nav: Nav
     @State private var mode = 0
     @State private var search = ""
     @State private var editingItem: Item?
@@ -32,7 +33,11 @@ struct LocationsView: View {
                 }.pickerStyle(.segmented).padding()
                 if mode == 0 { racksList } else { itemsList }
             }
-            .navigationTitle("Emplacements")
+            .scrollContentBackground(.hidden)
+            .background(AppBackground())
+            .onAppear { mode = nav.locationsMode }
+            .onChange(of: nav.locationsMode) { _, v in mode = v }
+            .navigationTitle("Stock")
             .searchable(text: $search, prompt: mode == 0 ? "Rechercher un rack" : "Code, désignation, emplacement")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

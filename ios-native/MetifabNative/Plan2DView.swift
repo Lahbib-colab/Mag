@@ -4,9 +4,19 @@ struct FloorPicker: View {
     @EnvironmentObject var store: Store
     var body: some View {
         if store.floors.count > 1 {
-            Picker("Étage", selection: $store.activeFloorId) {
-                ForEach(store.floors) { Text($0.name).tag($0.id) }
-            }.pickerStyle(.segmented)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(store.floors) { f in
+                        let on = f.id == store.activeFloorId
+                        Button { Haptics.tap(); store.activeFloorId = f.id } label: {
+                            Text(f.name).font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                .foregroundStyle(on ? Color.white : Color.secondary)
+                                .background(on ? Theme.accent : Color.white.opacity(0.08), in: Capsule())
+                        }.buttonStyle(.plain)
+                    }
+                }.padding(.horizontal)
+            }
         }
     }
 }
@@ -29,9 +39,9 @@ struct Plan2DView: View {
     @State private var showFloors = false
 
     var body: some View {
-        NavigationStack {
+        Group {
             VStack(spacing: 8) {
-                FloorPicker().padding(.horizontal)
+                FloorPicker()
                 if let floor = store.activeFloor {
                     GeometryReader { geo in
                         let dim = floor.dimensions
@@ -142,7 +152,7 @@ struct Plan2DView: View {
                 Text("Touchez ou glissez un élément").font(.caption).foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal).padding(.vertical, 8).background(.ultraThinMaterial)
+        .padding(.horizontal, 14).padding(.vertical, 10).glass(18).padding(.horizontal, 10)
     }
 
     private func addZone(type: String, label: String, w: Double, h: Double) {
@@ -179,7 +189,7 @@ struct Plan2DView: View {
                 }.font(.caption2)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(12).glass(16).padding(.horizontal, 10).padding(.bottom, 4)
     }
     private func dot(_ c: Color, _ t: String) -> some View { HStack(spacing: 4) { Circle().fill(c).frame(width: 8, height: 8); Text(t).foregroundStyle(.secondary) } }
 
