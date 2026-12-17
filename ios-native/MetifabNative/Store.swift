@@ -130,6 +130,44 @@ final class Store: ObservableObject {
         guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }
         floors[fi].zones.removeAll { $0.id == id }
     }
+    func newZoneId(prefix: String) -> String {
+        var n = 1
+        while rackIdExists("\(prefix)\(n)") { n += 1 }
+        return "\(prefix)\(n)"
+    }
+
+    // MARK: Étages
+    func addFloor(name: String) {
+        var base = name.lowercased().folding(options: .diacriticInsensitive, locale: .current)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: "-")
+        if base.isEmpty { base = "etage" }
+        var id = base, n = 2
+        while floors.contains(where: { $0.id == id }) { id = "\(base)-\(n)"; n += 1 }
+        let room = Zone(id: "_\(id)-room", label: "Pièce", type: "room", x: 6, y: 6, w: 398, h: 408, isPerimeter: true)
+        floors.append(Floor(id: id, name: name, zones: [room], width: 410, height: 420))
+        activeFloorId = id
+    }
+    func renameFloor(_ id: String, to name: String) {
+        if let i = floors.firstIndex(where: { $0.id == id }) { floors[i].name = name }
+    }
+    func deleteFloor(_ id: String) {
+        guard floors.count > 1 else { return }
+        floors.removeAll { $0.id == id }
+        for fi in floors.indices { for zi in floors[fi].zones.indices where floors[fi].zones[zi].connectsToFloorId == id { floors[fi].zones[zi].connectsToFloorId = nil } }
+        if activeFloorId == id { activeFloorId = floors[0].id }
+    }
+    func setEntrance(_ zoneId: String?, floorId: String) {
+        if let i = floors.firstIndex(where: { $0.id == floorId }) { floors[i].entranceZoneId = zoneId }
+    }
+    /// Crée (ou aligne) le connecteur miroir sur l'étage cible pour qu'un escalier/monte-charge soit utilisable dans les deux sens.
+    func ensureMirror(of z: Zone, floorId: String) {
+        guard z.isConnector, let target = z.connectsToFloorId, let ti = floors.firstIndex(where: { $0.id == target }) else { return }
+        if floors[ti].zones.contains(where: { $0.isConnector && $0.connectsToFloorId == floorId }) { return }
+        var m = z
+        m.id = newZoneId(prefix: z.id + "-M")
+        m.connectsToFloorId = floorId
+        floors[ti].zones.append(m)
+    }
     func rackIdExists(_ id: String) -> Bool {
         floors.contains { $0.zones.contains { $0.id.uppercased() == id.uppercased() } }
     }

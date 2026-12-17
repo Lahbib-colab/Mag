@@ -20,6 +20,13 @@ struct Plan2DView: View {
     @State private var lastOffset: CGSize = .zero
     @State private var selected: String?
     @State private var pulse = false
+    @State private var editMode = false
+    @State private var editSelected: String?
+    @State private var dragZoneId: String?
+    @State private var dragDecided = false
+    @State private var dragOrigin = CGPoint.zero
+    @State private var editingZone: QRItem?
+    @State private var showFloors = false
 
     var body: some View {
         NavigationStack {
@@ -40,11 +47,35 @@ struct Plan2DView: View {
                         .gesture(
                             SimultaneousGesture(
                                 MagnifyGesture().onChanged { scale = min(8, max(0.6, lastScale * $0.magnification)) }.onEnded { _ in lastScale = scale },
-                                DragGesture().onChanged { offset = CGSize(width: lastOffset.width + $0.translation.width, height: lastOffset.height + $0.translation.height) }.onEnded { _ in lastOffset = offset }
+                                DragGesture(minimumDistance: editMode ? 0 : 8)
+                                    .onChanged { v in
+                                        let c = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
+                                        func toPlan(_ p: CGPoint) -> CGPoint {
+                                            let lx = (p.x - offset.width - c.x) / scale + c.x
+                                            let ly = (p.y - offset.height - c.y) / scale + c.y
+                                            return CGPoint(x: (lx - origin.x) / fit, y: (ly - origin.y) / fit)
+                                        }
+                                        if editMode && !dragDecided {
+                                            dragDecided = true
+                                            let sp = toPlan(v.startLocation)
+                                            if let id = hit(floor: floor, x: sp.x, y: sp.y), let z = floor.zones.first(where: { $0.id == id }) {
+                                                dragZoneId = id; editSelected = id; dragOrigin = CGPoint(x: z.x, y: z.y)
+                                            } else { editSelected = nil }
+                                        }
+                                        if editMode, let id = dragZoneId, var z = floor.zones.first(where: { $0.id == id }) {
+                                            z.x = (Double(dragOrigin.x) + Double(v.translation.width / (scale * fit))).rounded()
+                                            z.y = (Double(dragOrigin.y) + Double(v.translation.height / (scale * fit))).rounded()
+                                            store.updateZone(z, floorId: floor.id)
+                                        } else {
+                                            offset = CGSize(width: lastOffset.width + v.translation.width, height: lastOffset.height + v.translation.height)
+                                        }
+                                    }
+                                    .onEnded { _ in lastOffset = offset; dragZoneId = nil; dragDecided = false }
                             )
                         )
                         .simultaneousGesture(
                             SpatialTapGesture().onEnded { tap in
+                                if editMode { return }
                                 let c = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
                                 let lx = (tap.location.x - offset.width - c.x) / scale + c.x
                                 let ly = (tap.location.y - offset.height - c.y) / scale + c.y
@@ -58,13 +89,18 @@ struct Plan2DView: View {
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "map", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans l'onglet Emplacements."))
                 }
+                if editMode { editBar }
                 legend
             }
             .navigationTitle("Plan 2D")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }
+                    Menu {
+                        Button { editMode.toggle(); editSelected = nil } label: { Label(editMode ? "Terminer l'édition" : "Éditer le plan", systemImage: editMode ? "checkmark" : "pencil.and.ruler") }
+                        Button { showFloors = true } label: { Label("Gérer les étages", systemImage: "square.3.layers.3d") }
+                        Button { scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero } label: { Label("Recentrer", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
+                    } label: { Image(systemName: editMode ? "pencil.circle.fill" : "ellipsis.circle") }
                 }
                 if !nav.legs.isEmpty || nav.highlightZoneId != nil {
                     ToolbarItem(placement: .topBarLeading) { Button("Effacer") { nav.clearRoute() } }
@@ -73,8 +109,59 @@ struct Plan2DView: View {
             .sheet(item: Binding(get: { selected.map { QRItem(text: $0) } }, set: { selected = $0?.text })) { s in
                 ZoneSheet(zoneId: s.text).presentationDetents([.medium, .large])
             }
+            .sheet(isPresented: $showFloors) { FloorsSheet() }
+            .sheet(item: $editingZone) { e in
+                if let f = store.zone(e.text) {
+                    if f.zone.isRack { RackEditor(rack: f.zone, floorId: f.floor.id) } else { ZoneEditor(zoneId: e.text) }
+                }
+            }
             .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { pulse = true } }
         }
+    }
+
+    private static let addable: [(String, String, Double, Double)] = [
+        ("rack", "Rack", 28, 48), ("wall", "Mur", 80, 8), ("door", "Porte", 24, 8), ("stairs", "Escalier", 32, 44),
+        ("lift", "Monte-charge", 30, 30), ("bench", "Établi", 40, 20), ("window", "Fenêtre", 40, 8), ("dockdoor", "Porte de quai", 60, 8),
+        ("cabinet", "Armoire", 20, 14), ("pallet", "Palette", 24, 16), ("cart", "Chariot", 24, 36)]
+
+    private var editBar: some View {
+        HStack(spacing: 14) {
+            Menu {
+                ForEach(Plan2DView.addable, id: \.0) { t in
+                    Button(t.1) { addZone(type: t.0, label: t.1, w: t.2, h: t.3) }
+                }
+            } label: { Label("Ajouter", systemImage: "plus.square.on.square") }
+            Spacer()
+            if let id = editSelected, let f = store.zone(id) {
+                Text(f.zone.label).font(.caption.bold()).foregroundStyle(Theme.accent)
+                Button { var z = f.zone; z.rot = (z.rot + 90).truncatingRemainder(dividingBy: 360); store.updateZone(z, floorId: f.floor.id) } label: { Image(systemName: "rotate.right") }
+                Button { editingZone = QRItem(text: id) } label: { Image(systemName: "slider.horizontal.3") }
+                Button { duplicate(f.zone, f.floor.id) } label: { Image(systemName: "plus.square.on.square") }
+                Button(role: .destructive) { store.deleteZone(id, floorId: f.floor.id); editSelected = nil } label: { Image(systemName: "trash") }
+            } else {
+                Text("Touchez ou glissez un élément").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal).padding(.vertical, 8).background(.ultraThinMaterial)
+    }
+
+    private func addZone(type: String, label: String, w: Double, h: Double) {
+        guard let f = store.activeFloor else { return }
+        let prefix: String = type == "rack" ? "R" : label.prefix(3).uppercased().folding(options: .diacriticInsensitive, locale: .current)
+        let id = store.newZoneId(prefix: prefix)
+        let dim = f.dimensions
+        let z = Zone(id: id, label: id, type: type, x: (dim.width / 2 - w / 2).rounded(), y: (dim.height / 2 - h / 2).rounded(), w: w, h: h)
+        store.addRack(z, floorId: f.id)
+        editSelected = id
+    }
+
+    private func duplicate(_ z: Zone, _ floorId: String) {
+        var c = z
+        c.id = store.newZoneId(prefix: z.id + "-")
+        c.label = c.id
+        c.x += 12; c.y += 12
+        store.addRack(c, floorId: floorId)
+        editSelected = c.id
     }
 
     private var legend: some View {
@@ -105,6 +192,7 @@ struct Plan2DView: View {
     private func planCanvas(floor: Floor, fit: CGFloat, origin: CGPoint) -> some View {
         let legs = nav.legs.filter { $0.floorId == floor.id }
         let hl = nav.highlightZoneId
+        let editSel = editSelected
         let counts: [String: (todo: Int, done: Int, low: Int)] = Dictionary(floor.zones.filter { $0.isRack }.map { ($0.id, store.counts(forRack: $0.id)) }, uniquingKeysWith: { a, _ in a })
         return Canvas { ctx, size in
             func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: origin.x + x * fit, y: origin.y + y * fit) }
@@ -120,7 +208,7 @@ struct Plan2DView: View {
                 }
                 var fill = Theme.color(for: z.type)
                 if z.isRack, let k = counts[z.id] { fill = Theme.rackColor(todo: k.todo, done: k.done, low: k.low) }
-                let isHL = hl == z.id
+                let isHL = hl == z.id || editSelected == z.id
                 let path = Path(roundedRect: rect, cornerRadius: z.isRack ? 2 : 1.5)
                 c.fill(path, with: .color(fill.opacity(z.type == "door" || z.type == "window" ? 0.9 : 0.85)))
                 c.stroke(path, with: .color(isHL ? Theme.highlight : .white.opacity(0.25)), lineWidth: isHL ? 3 : 0.7)
@@ -207,7 +295,12 @@ struct ZoneSheet: View {
                 }
                 .navigationTitle("Zone")
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Fermer") { dismiss() } }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NavigationLink { if z.isRack { RackEditor(rack: z, floorId: found.floor.id) } else { ZoneEditor(zoneId: z.id) } } label: { Text("Modifier") }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) { Button("Fermer") { dismiss() } }
+                }
             }
         }
     }
