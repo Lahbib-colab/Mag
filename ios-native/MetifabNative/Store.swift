@@ -138,6 +138,23 @@ final class Store: ObservableObject {
         if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].done.toggle() }
     }
 
+    /// Applique les quantités lues dans Odoo (par identifiant de pièce).
+    func applyOdoo(_ updates: [Int: (productId: Int, qty: Double)], clearMissing: Set<Int> = []) {
+        for i in items.indices {
+            if let u = updates[items[i].id] {
+                items[i].odooProductId = u.productId; items[i].odooQty = u.qty; items[i].odooSync = Date()
+            } else if clearMissing.contains(items[i].id) {
+                items[i].odooProductId = nil; items[i].odooQty = nil
+            }
+        }
+    }
+    func consume(_ itemId: Int, qty: Double) {
+        if let i = items.firstIndex(where: { $0.id == itemId }) { items[i].qty = max(0, items[i].qty - qty) }
+    }
+    func setQty(_ itemId: Int, _ q: Double) {
+        if let i = items.firstIndex(where: { $0.id == itemId }) { items[i].qty = q }
+    }
+
     // MARK: Racks
     func updateZone(_ z: Zone, floorId: String) {
         guard let fi = floors.firstIndex(where: { $0.id == floorId }),

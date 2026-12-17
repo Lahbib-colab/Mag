@@ -314,6 +314,15 @@ struct Plan2DView: View {
     private func planCanvas(floor: Floor, fit: CGFloat, origin: CGPoint, phase: Double) -> some View {
         let legs = nav.legs.filter { $0.floorId == floor.id }
         let hl = nav.highlightZoneId
+        let hlLevel = nav.highlightLevelId
+        let startPt: CGPoint? = (nav.startOverride?.floorId == floor.id) ? nav.startOverride?.point : nil
+        let activeSeg: (UUID, Int)? = {
+            let st = nav.guideSteps
+            guard !st.isEmpty else { return nil }
+            let s = st[min(nav.guideIndex, st.count - 1)]
+            guard nav.legs.indices.contains(s.legIndex), s.meters > 0 else { return nil }
+            return (nav.legs[s.legIndex].id, s.segIndex)
+        }()
         let editSel = editMode ? editSelected : nil
         let counts: [String: (todo: Int, done: Int, low: Int)] = Dictionary(floor.zones.filter { $0.isRack }.map { ($0.id, store.counts(forRack: $0.id)) }, uniquingKeysWith: { a, _ in a })
         let showGrid = settings.showGrid || editMode
@@ -421,6 +430,14 @@ struct Plan2DView: View {
                             c.stroke(l, with: .color(.white.opacity(0.16)), lineWidth: 0.5)
                         }
                     }
+                    if isHL, let lid = hlLevel, let idx = z.levels.firstIndex(where: { $0.id == lid }), rect.height > 14 {
+                        let bh = rect.height / CGFloat(n)
+                        let band = CGRect(x: rect.minX, y: rect.maxY - CGFloat(idx + 1) * bh, width: rect.width, height: bh)
+                        c.fill(Path(band), with: .color(Theme.highlight.opacity(0.55 + 0.4 * pulse)))
+                        c.stroke(Path(band.insetBy(dx: 0.5, dy: 0.5)), with: .color(.white), lineWidth: 1.5)
+                        let lt = String(z.levels[idx].label.suffix(max(1, z.levels[idx].label.count - z.id.count)))
+                        c.draw(Text(lt).font(.system(size: max(8, min(14, bh * 0.8)), weight: .heavy)).foregroundStyle(.black), at: CGPoint(x: band.midX, y: band.midY))
+                    }
                     if showLabels {
                         c.draw(Text(z.label).font(.system(size: max(7, min(13, rect.width * 0.34)), weight: .bold)).foregroundStyle(.white), at: CGPoint(x: rect.midX, y: rect.midY))
                     }
@@ -451,6 +468,13 @@ struct Plan2DView: View {
                 ctx.draw(Text(dims).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white), at: tp)
             }
 
+            // Point de départ choisi
+            if let sp = startPt {
+                let c0 = P(Double(sp.x), Double(sp.y))
+                ctx.fill(Path(ellipseIn: CGRect(x: c0.x - 9, y: c0.y - 9, width: 18, height: 18)), with: .color(Theme.accent))
+                ctx.stroke(Path(ellipseIn: CGRect(x: c0.x - 9, y: c0.y - 9, width: 18, height: 18)), with: .color(.white), lineWidth: 2.5)
+                ctx.draw(Text("Départ").font(.system(size: 9, weight: .bold)).foregroundStyle(.white), at: CGPoint(x: c0.x, y: c0.y - 18))
+            }
             // Itinéraire animé
             for leg in legs where leg.points.count > 1 {
                 var p = Path()
@@ -471,6 +495,12 @@ struct Plan2DView: View {
                     ch.addLine(to: mid)
                     ch.addLine(to: CGPoint(x: mid.x - s * cos(ang + 0.6), y: mid.y - s * sin(ang + 0.6)))
                     ctx.stroke(ch, with: .color(.white), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                }
+                if let a = activeSeg, a.0 == leg.id, a.1 + 1 < leg.points.count {
+                    var seg = Path()
+                    seg.move(to: P(leg.points[a.1].x, leg.points[a.1].y)); seg.addLine(to: P(leg.points[a.1 + 1].x, leg.points[a.1 + 1].y))
+                    ctx.stroke(seg, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: max(4, 5.5 * fit), lineCap: .round))
+                    ctx.stroke(seg, with: .color(Theme.route), style: StrokeStyle(lineWidth: max(2.5, 3.5 * fit), lineCap: .round))
                 }
                 let s0 = P(leg.points[0].x, leg.points[0].y), e0 = P(leg.points[leg.points.count - 1].x, leg.points[leg.points.count - 1].y)
                 ctx.fill(Path(ellipseIn: CGRect(x: s0.x - 7, y: s0.y - 7, width: 14, height: 14)), with: .color(.white))
@@ -505,6 +535,10 @@ struct ZoneSheet: View {
                             Button { store.activeFloorId = tf.id; dismiss() } label: { Label("Aller à « \(tf.name) »", systemImage: "arrow.up.arrow.down") }
                         }
                     }
+                    Section {
+                        Button { startHere(z, found.floor) } label: { Label("Partir d'ici", systemImage: "figure.stand") }
+                        if nav.startOverride != nil { Button { nav.startOverride = nil } label: { Label("Revenir à l'entrée comme départ", systemImage: "arrow.uturn.backward") } }
+                    }
                     if z.isRack {
                         Section {
                             Button { route(z, found.floor) } label: { Label("Itinéraire jusqu'ici", systemImage: "arrow.triangle.turn.up.right.diamond") }
@@ -513,7 +547,13 @@ struct ZoneSheet: View {
                         }
                         Section("Contenu (\(store.items(inRack: z.id).count))") {
                             ForEach(store.items(inRack: z.id)) { it in
-                                HStack { Text(it.designation).strikethrough(it.done); Spacer(); Text(it.loc).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                                Button {
+                                    if let m = store.match(it.loc) {
+                                        nav.route(to: m, label: "\(it.loc) · \(it.designation)", store: store); dismiss()
+                                    }
+                                } label: {
+                                    HStack { Text(it.designation).strikethrough(it.done).foregroundStyle(.primary); Spacer(); Text(it.loc).font(.caption.monospaced()).foregroundStyle(Theme.highlight) }
+                                }
                             }
                         }
                     }
@@ -535,11 +575,11 @@ struct ZoneSheet: View {
     }
 
     private func route(_ z: Zone, _ f: Floor) {
-        let startFloor = store.floors.first(where: { $0.id == store.activeFloorId && $0.id != f.id }) ?? store.activeFloor ?? f
-        let start = RoutePosition(floorId: startFloor.id, point: Router.entrance(of: startFloor))
-        nav.legs = Router.legs(floors: store.floors, from: start, toZone: z, onFloor: f.id, label: z.label)
-        nav.highlightZoneId = z.id; nav.highlightLabel = z.label
-        store.activeFloorId = nav.legs.first?.floorId ?? f.id
+        nav.route(to: ZoneMatch(zone: z, floor: f, level: nil), label: z.label, store: store, tab: .plan2D)
         dismiss()
+    }
+    private func startHere(_ z: Zone, _ f: Floor) {
+        nav.startOverride = RoutePosition(floorId: f.id, point: z.center)
+        Haptics.success(); dismiss()
     }
 }

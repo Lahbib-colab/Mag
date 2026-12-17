@@ -64,14 +64,7 @@ struct RouteView: View {
     }
 
     private func go(_ item: Item, _ m: ZoneMatch) {
-        guard let sf = startFloor else { return }
-        let start = RoutePosition(floorId: sf.id, point: Router.entrance(of: sf))
-        let legs = Router.legs(floors: store.floors, from: start, toZone: m.zone, onFloor: m.floor.id, label: "\(item.loc) (\(item.designation))")
-        nav.legs = legs
-        nav.highlightZoneId = m.zone.id
-        nav.highlightLabel = "\(item.loc) · \(item.designation)"
-        store.activeFloorId = legs.first?.floorId ?? m.floor.id
-        nav.tab = .plan2D
+        nav.route(to: m, label: "\(item.loc) · \(item.designation)", store: store, from: startFloor)
     }
 
     // MARK: Tournée
@@ -79,9 +72,9 @@ struct RouteView: View {
         guard let sf = startFloor else { return }
         let stops: [Router.Stop] = store.items.filter { !$0.done }.compactMap { it in
             guard let m = store.match(it.loc) else { return nil }
-            return Router.Stop(item: it, zone: m.zone, floorId: m.floor.id, levelLabel: m.level?.label)
+            return Router.Stop(item: it, zone: m.zone, floorId: m.floor.id, levelLabel: m.level?.label, levelId: m.level?.id)
         }
-        var pos = RoutePosition(floorId: sf.id, point: Router.entrance(of: sf))
+        var pos = nav.startOverride ?? RoutePosition(floorId: sf.id, point: Router.entrance(of: sf))
         let ordered = Router.order(stops: stops, floors: store.floors, start: pos)
         var legs: [RouteLeg] = []
         for s in ordered {

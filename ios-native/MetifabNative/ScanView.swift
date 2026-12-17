@@ -251,19 +251,13 @@ struct ScanResultSheet: View {
 
     private func goPlan(_ m: ZoneMatch, _ label: String, _ tab: AppTab) {
         nav.legs = []
-        nav.show(zone: m.zone, label: label, on: tab, store: store, floorId: m.floor.id)
+        nav.show(zone: m.zone, label: label, levelId: m.level?.id, on: tab, store: store, floorId: m.floor.id)
         dismiss()
     }
     private func routeTo(_ m: ZoneMatch, _ item: Item) { buildRoute(m, label: "\(item.loc) (\(item.designation))") }
     private func routeToZone(_ m: ZoneMatch) { buildRoute(m, label: m.level?.label ?? m.zone.label) }
     private func buildRoute(_ m: ZoneMatch, label: String) {
-        let startFloor = store.activeFloor ?? m.floor
-        let start = RoutePosition(floorId: startFloor.id, point: Router.entrance(of: startFloor))
-        nav.legs = Router.legs(floors: store.floors, from: start, toZone: m.zone, onFloor: m.floor.id, label: label)
-        nav.highlightZoneId = m.zone.id
-        nav.highlightLabel = label
-        store.activeFloorId = nav.legs.first?.floorId ?? m.floor.id
-        nav.tab = .plan2D
+        nav.route(to: m, label: label, store: store)
         dismiss()
     }
 }

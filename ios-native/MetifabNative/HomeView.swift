@@ -47,6 +47,11 @@ struct HomeView: View {
             out.append(Insight(icon: "mappin.slash", color: .red, title: "\(unlocated.count) pièce(s) sans emplacement valide",
                                detail: "Elles sont ignorées des tournées. Corrigez leur emplacement.", action: .locations(1)))
         }
+        let gaps = store.items.filter { $0.odooQty != nil && $0.odooQty! != $0.qty }
+        if !gaps.isEmpty {
+            out.append(Insight(icon: "externaldrive.badge.exclamationmark", color: Theme.warn, title: "\(gaps.count) écart(s) avec Odoo",
+                               detail: "Quantité locale différente du stock réel : " + gaps.prefix(3).map { $0.code.isEmpty ? $0.designation : $0.code }.joined(separator: " · "), action: .locations(2)))
+        }
         let emptyRacks = store.allRacks.filter { store.items(inRack: $0.zone.id).isEmpty }.count
         if emptyRacks > 0 {
             out.append(Insight(icon: "tray", color: .purple, title: "\(emptyRacks) rack(s) vide(s)",
@@ -144,6 +149,7 @@ struct HomeView: View {
 
 struct PlanTabView: View {
     @EnvironmentObject var nav: Nav
+    @EnvironmentObject var store: Store
     var body: some View {
         NavigationStack {
             Group {
@@ -157,8 +163,18 @@ struct PlanTabView: View {
                 .pickerStyle(.segmented).frame(maxWidth: 220).padding(.vertical, 6)
             }
             .safeAreaInset(edge: .bottom) {
-                if nav.tourActive { TourCard().padding(.horizontal, 10).padding(.bottom, 4) }
+                VStack(spacing: 6) {
+                    RackElevationCard()
+                    GuideCard()
+                    if nav.tourActive { TourCard().padding(.horizontal, 10) }
+                }.padding(.bottom, 4)
             }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { nav.quickFind = true } label: { Image(systemName: "magnifyingglass") }
+                }
+            }
+            .sheet(isPresented: $nav.quickFind) { QuickFindSheet() }
             .navigationBarTitleDisplayMode(.inline)
         }
     }

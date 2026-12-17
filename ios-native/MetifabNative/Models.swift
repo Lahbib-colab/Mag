@@ -124,15 +124,22 @@ struct Item: Codable, Identifiable, Hashable {
     var loc: String
     var qty: Double
     var done: Bool
+    // Liaison Odoo (facultative)
+    var odooProductId: Int? = nil
+    var odooQty: Double? = nil
+    var odooSync: Date? = nil
 
     init(id: Int, designation: String, code: String, loc: String, qty: Double = 1, done: Bool = false) {
         self.id = id; self.designation = designation; self.code = code; self.loc = loc; self.qty = qty; self.done = done
     }
 
-    enum CodingKeys: String, CodingKey { case id, designation, code, loc, qty, done }
+    enum CodingKeys: String, CodingKey { case id, designation, code, loc, qty, done, odooProductId, odooQty, odooSync }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let p = c.flexDouble(.odooProductId) { odooProductId = Int(p) }
+        odooQty = c.flexDouble(.odooQty)
+        odooSync = try? c.decode(Date.self, forKey: .odooSync)
         id = Int(c.flexDouble(.id) ?? Double(Int.random(in: 100000...999999)))
         designation = c.flexString(.designation) ?? ""
         code = c.flexString(.code) ?? ""

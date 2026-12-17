@@ -1,0 +1,187 @@
+import SwiftUI
+
+// MARK: - Vue de face d'un rack avec le niveau ciblé
+struct RackElevationView: View {
+    var rack: Zone
+    var levelId: String?
+    var counts: [String: Int] = [:]          // id de niveau -> nombre de pièces
+    var pulse: Bool = true
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !pulse)) { tl in
+            let t = tl.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, size in
+                let n = max(1, rack.levels.count)
+                let post: CGFloat = 5
+                let top: CGFloat = 4, bottom: CGFloat = 8
+                let usable = size.height - top - bottom
+                let lh = usable / CGFloat(n)
+                let x0 = post, x1 = size.width - post
+                let glow = 0.5 + 0.5 * sin(t * 4)
+                // fond
+                ctx.fill(Path(roundedRect: CGRect(x: 0, y: top - 2, width: size.width, height: usable + 4), cornerRadius: 4), with: .color(.white.opacity(0.04)))
+                // alvéole ciblée
+                if let lid = levelId, let idx = rack.levels.firstIndex(where: { $0.id == lid }) {
+                    let y = top + usable - CGFloat(idx + 1) * lh
+                    let r = CGRect(x: x0, y: y + 1, width: x1 - x0, height: lh - 1)
+                    ctx.fill(Path(roundedRect: r, cornerRadius: 3), with: .color(Theme.highlight.opacity(0.25 + 0.30 * glow)))
+                    ctx.stroke(Path(roundedRect: r, cornerRadius: 3), with: .color(Theme.highlight), lineWidth: 2)
+                }
+                // cartons
+                for (i, lv) in rack.levels.enumerated() {
+                    let y = top + usable - CGFloat(i + 1) * lh
+                    let c = counts[lv.id] ?? 0
+                    if c > 0 {
+                        let shown = min(c, 3)
+                        let slot = (x1 - x0 - 8) / CGFloat(shown)
+                        for k in 0..<shown {
+                            let bh = lh * (0.45 + 0.25 * CGFloat((k * 7 + i * 3) % 3) / 2)
+                            let r = CGRect(x: x0 + 4 + CGFloat(k) * slot + 2, y: y + lh - bh - 2, width: slot - 4, height: bh)
+                            ctx.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(Color(red: 0.76, green: 0.60, blue: 0.38).opacity(0.9)))
+                        }
+                    }
+                }
+                // montants et lisses
+                let steel = Color(red: 0.22, green: 0.40, blue: 0.85)
+                ctx.fill(Path(CGRect(x: 0, y: top - 2, width: post, height: usable + 4 + 4)), with: .color(steel))
+                ctx.fill(Path(CGRect(x: size.width - post, y: top - 2, width: post, height: usable + 4 + 4)), with: .color(steel))
+                for i in 0...n {
+                    let y = top + usable - CGFloat(i) * lh
+                    let hot = rack.levels.firstIndex(where: { $0.id == levelId }).map { $0 == i || $0 + 1 == i } ?? false
+                    ctx.fill(Path(CGRect(x: x0, y: y - 1.5, width: x1 - x0, height: 3)), with: .color(hot ? Theme.highlight : Color(red: 0.96, green: 0.46, blue: 0.10)))
+                }
+                // libellés des niveaux
+                for (i, lv) in rack.levels.enumerated() {
+                    let y = top + usable - CGFloat(i) * lh - lh / 2
+                    let on = lv.id == levelId
+                    ctx.draw(Text(String(lv.label.suffix(max(1, lv.label.count - rack.id.count)))).font(.system(size: on ? 13 : 10, weight: .bold)).foregroundStyle(on ? Color.white : Color.white.opacity(0.55)),
+                             at: CGPoint(x: size.width / 2, y: y - (counts[lv.id] ?? 0 > 0 ? 0 : 0)))
+                }
+            }
+        }
+    }
+}
+
+struct RackElevationCard: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var nav: Nav
+    var body: some View {
+        if let zid = nav.highlightZoneId, let f = store.zone(zid), f.zone.isRack, let lid = nav.highlightLevelId,
+           let lv = f.zone.levels.first(where: { $0.id == lid }) {
+            let counts = Dictionary(grouping: store.items.filter { !$0.done }.compactMap { it -> String? in
+                guard let m = store.match(it.loc), m.zone.id == zid else { return nil }
+                return m.level?.id
+            }, by: { $0 }).mapValues { $0.count }
+            let idx = f.zone.levels.firstIndex(where: { $0.id == lid }) ?? 0
+            HStack(spacing: 14) {
+                RackElevationView(rack: f.zone, levelId: lid, counts: counts)
+                    .frame(width: 86, height: min(150, CGFloat(max(3, f.zone.levels.count)) * 26 + 12))
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("Étagère à viser", systemImage: "scope").font(.caption.weight(.semibold)).foregroundStyle(Theme.highlight)
+                    Text(lv.label).font(.system(.largeTitle, design: .rounded, weight: .bold)).foregroundStyle(.white)
+                    Text("Rack \(f.zone.label) · niveau \(idx + 1) sur \(f.zone.levels.count)")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Text(heightHint(idx: idx, n: f.zone.levels.count)).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.85))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12).glass(22).padding(.horizontal, 10)
+        }
+    }
+    private func heightHint(idx: Int, n: Int) -> String {
+        if n <= 1 { return "Une seule étagère" }
+        if idx == 0 { return "Tout en bas — à hauteur de pied" }
+        if idx == n - 1 { return "Tout en haut — prévoir l'escabeau" }
+        if Double(idx) / Double(n - 1) < 0.5 { return "Bas de rack — sous la taille" }
+        return "Haut de rack — au-dessus des épaules"
+    }
+}
+
+// MARK: - Guidage pas à pas
+struct GuideCard: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var nav: Nav
+    @EnvironmentObject var settings: Settings
+
+    var body: some View {
+        let steps = nav.guideSteps
+        if !steps.isEmpty {
+            let i = min(nav.guideIndex, steps.count - 1)
+            let s = steps[i]
+            let total = steps.reduce(0) { $0 + $1.meters }
+            let remaining = steps[i...].reduce(0) { $0 + $1.meters }
+            HStack(spacing: 12) {
+                Image(systemName: s.icon).font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 46, height: 46).background(Theme.route.gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.text).font(.subheadline.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Text("Étape \(i + 1)/\(steps.count) · reste ≈ \(fmt(remaining)) sur \(fmt(total)) · ~\(minutes(remaining))")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Button { move(-1, steps) } label: { Image(systemName: "chevron.left") }.disabled(i == 0)
+                Button { move(1, steps) } label: { Image(systemName: "chevron.right") }.disabled(i >= steps.count - 1)
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+            .padding(10).glass(20).padding(.horizontal, 10)
+        }
+    }
+    private func fmt(_ m: Double) -> String { m < 10 ? String(format: "%.1f m", m) : "\(Int(m.rounded())) m" }
+    private func minutes(_ m: Double) -> String {
+        let sec = max(5, Int((m / 1.2).rounded()))
+        return sec < 90 ? "\(sec) s" : "\(Int((Double(sec) / 60).rounded())) min"
+    }
+    private func move(_ d: Int, _ steps: [Router.Step]) {
+        Haptics.tick()
+        let n = min(max(0, nav.guideIndex + d), steps.count - 1)
+        nav.guideIndex = n
+        if nav.legs.indices.contains(steps[n].legIndex) { store.activeFloorId = nav.legs[steps[n].legIndex].floorId }
+    }
+}
+
+// MARK: - Recherche rapide : article ou rack -> surbrillance + niveau + itinéraire
+struct QuickFindSheet: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var nav: Nav
+    @Environment(\.dismiss) var dismiss
+    @State private var q = ""
+
+    private var hits: [Item] {
+        let t = q.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !t.isEmpty else { return Array(store.items.filter { !$0.done }.prefix(12)) }
+        return store.items.filter { $0.designation.lowercased().contains(t) || $0.code.lowercased().contains(t) || $0.loc.lowercased().contains(t) }.prefix(40).map { $0 }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(hits) { it in
+                    let m = store.match(it.loc)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(it.designation).font(.headline).lineLimit(2)
+                                Text("\(it.code) · qté \(String(format: "%g", it.qty))").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(it.loc).font(.headline.monospaced()).foregroundStyle(m == nil ? .orange : Theme.highlight)
+                        }
+                        if let m = m {
+                            HStack {
+                                Button { Haptics.tap(); nav.legs = []; nav.show(zone: m.zone, label: "\(it.loc) · \(it.designation)", levelId: m.level?.id, on: .plan2D, store: store, floorId: m.floor.id); dismiss() } label: { Label("Voir", systemImage: "scope") }
+                                Button { Haptics.tap(); nav.route(to: m, label: "\(it.loc) · \(it.designation)", store: store); dismiss() } label: { Label("Itinéraire", systemImage: "figure.walk") }
+                                    .buttonStyle(.borderedProminent).tint(Theme.route)
+                            }.buttonStyle(.bordered).controlSize(.small)
+                        } else {
+                            Text("Emplacement absent du plan").font(.caption).foregroundStyle(.orange)
+                        }
+                    }.padding(.vertical, 4)
+                }
+            }
+            .scrollContentBackground(.hidden).background(AppBackground())
+            .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Article, code ou emplacement")
+            .navigationTitle("Trouver").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fermer") { dismiss() } } }
+        }
+    }
+}

@@ -44,9 +44,10 @@ struct ZoneEditor: View {
                 }
                 Section { Button("Supprimer", role: .destructive) { store.deleteZone(z.id, floorId: f.floor.id); dismiss() } }
             }
+            .premiumForm()
             .navigationTitle(z.label)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Enregistrer") { save(z, f.floor) } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Enregistrer") { save(z, f.floor) }.fontWeight(.semibold) } }
             .onAppear {
                 guard !loaded else { return }; loaded = true
                 label = z.label; x = fmt(z.x); y = fmt(z.y); w = fmt(z.w); h = fmt(z.h); rot = [0.0, 90, 180, 270].min { abs($0 - z.rot) < abs($1 - z.rot) } ?? 0
@@ -109,6 +110,7 @@ struct FloorsSheet: View {
                 }
                 Section { Text("Pour relier deux étages, ajoutez un escalier ou un monte-charge et choisissez l'étage d'arrivée dans ses réglages.").font(.footnote).foregroundStyle(.secondary) }
             }
+            .premiumForm()
             .navigationTitle("Étages")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Fermer") { dismiss() } }

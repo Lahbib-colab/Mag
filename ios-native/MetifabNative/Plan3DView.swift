@@ -44,6 +44,7 @@ struct Plan3DView: View {
                                        cartons: cartons(for: floor),
                                        highlight: nav.highlightZoneId,
                                        highlightLabel: nav.highlightLabel,
+                                       highlightLevel: nav.highlightLevelId,
                                        legs: nav.legs.filter { $0.floorId == floor.id },
                                        opts: SceneOptions(shadows: settings.shadows3D, props: settings.props3D, bloom: settings.bloom3D, labels: settings.showLabels, ambiance: settings.ambiance3D),
                                        autoOrbit: settings.autoOrbit,
@@ -109,6 +110,7 @@ struct SceneContainer: UIViewRepresentable {
     var cartons: [String: [CartonSpec]]
     var highlight: String?
     var highlightLabel: String?
+    var highlightLevel: String?
     var legs: [RouteLeg]
     var opts: SceneOptions
     var autoOrbit: Bool
@@ -129,7 +131,7 @@ struct SceneContainer: UIViewRepresentable {
         co.installGestures(on: v)
         co.onSelect = onSelect
         co.autoOrbit = autoOrbit
-        co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, label: highlightLabel, legs: legs, opts: opts, resetCamera: true)
+        co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: highlightLevel, label: highlightLabel, legs: legs, opts: opts, resetCamera: true)
         co.signature = signature()
         co.lastHighlight = highlight
         return v
@@ -142,7 +144,7 @@ struct SceneContainer: UIViewRepresentable {
         let sig = signature()
         if sig != co.signature {
             co.signature = sig
-            co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, label: highlightLabel, legs: legs, opts: opts, resetCamera: false)
+            co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: highlightLevel, label: highlightLabel, legs: legs, opts: opts, resetCamera: false)
         }
         if highlight != co.lastHighlight {
             co.lastHighlight = highlight
@@ -159,7 +161,7 @@ struct SceneContainer: UIViewRepresentable {
         let k = cartons.keys.sorted().map { "\($0):\(cartons[$0]!.count)" }.joined(separator: ",")
         let l = legs.map { "\($0.points.count)-\(Int(Router.length($0.points)))" }.joined(separator: ",")
         let z = floor.zones.map { "\($0.id)@\($0.x),\($0.y),\($0.w),\($0.h),\($0.rot)" }.joined(separator: ";")
-        return "\(floor.id)|\(z)|\(highlight ?? "")|\(c)|\(k)|\(l)|\(opts.shadows)\(opts.props)\(opts.bloom)\(opts.labels)\(opts.ambiance)"
+        return "\(floor.id)|\(z)|\(highlight ?? "")|\(highlightLevel ?? "")|\(c)|\(k)|\(l)|\(opts.shadows)\(opts.props)\(opts.bloom)\(opts.labels)\(opts.ambiance)"
     }
 
     // MARK: - Coordinateur : caméra orbitale maison + sélection
@@ -294,9 +296,9 @@ struct SceneContainer: UIViewRepresentable {
 
         // MARK: Construction de la scène
         func rebuild(floor: Floor, counts: [String: (todo: Int, done: Int, low: Int)], cartons: [String: [CartonSpec]],
-                     highlight: String?, label: String?, legs: [RouteLeg], opts: SceneOptions, resetCamera: Bool) {
+                     highlight: String?, level: String?, label: String?, legs: [RouteLeg], opts: SceneOptions, resetCamera: Bool) {
             guard let v = view else { return }
-            let b = SceneBuilder(floor: floor, counts: counts, cartons: cartons, highlight: highlight, label: label, legs: legs, opts: opts)
+            let b = SceneBuilder(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: level, label: label, legs: legs, opts: opts)
             let scene = b.build()
             centers = b.centers
             floorCenter = SCNVector3(Float(b.W / 2), 0, Float(b.D / 2))
@@ -327,6 +329,7 @@ struct SceneBuilder {
     let counts: [String: (todo: Int, done: Int, low: Int)]
     let cartons: [String: [CartonSpec]]
     let highlight: String?
+    let highlightLevel: String?
     let label: String?
     let legs: [RouteLeg]
     let opts: SceneOptions
@@ -336,8 +339,8 @@ struct SceneBuilder {
     private(set) var centers: [String: SCNVector3] = [:]
 
     init(floor: Floor, counts: [String: (todo: Int, done: Int, low: Int)], cartons: [String: [CartonSpec]],
-         highlight: String?, label: String?, legs: [RouteLeg], opts: SceneOptions) {
-        self.floor = floor; self.counts = counts; self.cartons = cartons; self.highlight = highlight; self.label = label; self.legs = legs; self.opts = opts
+         highlight: String?, level: String?, label: String?, legs: [RouteLeg], opts: SceneOptions) {
+        self.floor = floor; self.counts = counts; self.cartons = cartons; self.highlight = highlight; self.highlightLevel = level; self.label = label; self.legs = legs; self.opts = opts
         var c: [String: SCNVector3] = [:]
         for z in floor.zones { c[z.id] = SCNVector3(Float(z.x + z.w / 2), Float(16), Float(z.y + z.h / 2)) }
         centers = c
@@ -537,10 +540,30 @@ struct SceneBuilder {
         }
         let usable = height - 3
         let lh = usable / CGFloat(n)
+        let hlIdx: Int? = isHL ? z.levels.firstIndex(where: { $0.id == highlightLevel }) : nil
+        let hlBeam = pbr(UIColor(red: 1, green: 0.78, blue: 0.25, alpha: 1), metal: 0.2, rough: 0.35, emissive: hl)
+        hlBeam.emission.intensity = 0.9
         for i in 0..<n {
             let y = 3 + CGFloat(i) * lh
-            for sz in [-1, 1] as [CGFloat] { put(box(zw - 1.6, 2.2, 1.0, beamM, chamfer: 0.2), 0, y, sz * (zh / 2 - 0.9), to: c) }
+            let bm = (hlIdx == i) ? hlBeam : beamM
+            for sz in [-1, 1] as [CGFloat] { put(box(zw - 1.6, 2.2, 1.0, bm, chamfer: 0.2), 0, y, sz * (zh / 2 - 0.9), to: c) }
             put(box(zw - 2.2, 0.5, zh - 2.0, deckM, chamfer: 0.1), 0, y + 0.9, 0, to: c)
+        }
+        if let hi = hlIdx {
+            // Alvéole ciblée : volume translucide pulsant + flèche d'entrée côté allée.
+            let slotM = pbr(hl, rough: 0.5, emissive: hl, alpha: 0.30)
+            slotM.isDoubleSided = true; slotM.writesToDepthBuffer = false
+            let sh = lh - 1.6
+            let slot = box(zw - 2.4, sh, zh - 2.2, slotM, chamfer: 0.2)
+            slot.runAction(.repeatForever(.customAction(duration: 1.4) { _, t in slotM.transparency = 0.22 + 0.22 * CGFloat(0.5 + 0.5 * sin(Double(t) / 1.4 * 2 * .pi)) }))
+            let cy = 3 + CGFloat(hi) * lh + 1.2 + sh / 2
+            put(slot, 0, cy, 0, to: c)
+            let arrow = SCNNode(geometry: SCNCone(topRadius: 0, bottomRadius: 2.6, height: 6))
+            arrow.geometry?.firstMaterial = pbr(hl, rough: 0.3, emissive: hl)
+            arrow.eulerAngles = v3(-.pi / 2, 0, 0)       // pointe vers le rack (-Z)
+            arrow.position = v3(0, cy, zh / 2 + 6)
+            arrow.runAction(.repeatForever(.sequence([.moveBy(x: 0, y: 0, z: -3, duration: 0.5), .moveBy(x: 0, y: 0, z: 3, duration: 0.5)])))
+            c.addChildNode(arrow)
         }
         put(box(zw - 1.6, 2.2, 1.0, beamM, chamfer: 0.2), 0, height - 1, -zh / 2 + 0.9, to: c)
         put(box(zw - 1.6, 2.2, 1.0, beamM, chamfer: 0.2), 0, height - 1, zh / 2 - 0.9, to: c)

@@ -62,20 +62,34 @@ enum Router {
         let ty0 = Int(Foundation.floor((target.y - pad) / cell)), ty1 = Int(ceil((target.y + target.h + pad) / cell))
         func adjacent(_ cx: Int, _ cy: Int) -> Bool { cx >= tx0 - 1 && cx <= tx1 + 1 && cy >= ty0 - 1 && cy <= ty1 + 1 }
 
+        // Pénalité de proximité des obstacles : le trajet reste au milieu des allées.
+        var near = [Bool](repeating: false, count: cols * rows)
+        for cy in 0..<rows { for cx in 0..<cols where blocked[cy * cols + cx] {
+            for dy in -1...1 { for dx in -1...1 {
+                let nx = cx + dx, ny = cy + dy
+                if nx >= 0, ny >= 0, nx < cols, ny < rows { near[ny * cols + nx] = true }
+            } }
+        } }
+
+        // Dijkstra (tas binaire), 8 voisins sans couper les angles.
+        var dist = [Double](repeating: .infinity, count: cols * rows)
         var prev = [Int](repeating: -1, count: cols * rows)
-        var visited = [Bool](repeating: false, count: cols * rows)
-        var queue = [startIdx]; visited[startIdx] = true
-        var head = 0, found = -1
-        while head < queue.count {
-            let cur = queue[head]; head += 1
+        var heap = MinHeap()
+        dist[startIdx] = 0; heap.push(0, startIdx)
+        var found = -1
+        let dirs: [(Int, Int, Double)] = [(1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1), (1, 1, 1.4142), (1, -1, 1.4142), (-1, 1, 1.4142), (-1, -1, 1.4142)]
+        while let (d, cur) = heap.pop() {
+            if d > dist[cur] { continue }
             let cx = cur % cols, cy = cur / cols
             if adjacent(cx, cy) && !blocked[cur] { found = cur; break }
-            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            for (dx, dy, w) in dirs {
                 let nx = cx + dx, ny = cy + dy
                 if nx < 0 || ny < 0 || nx >= cols || ny >= rows { continue }
                 let n = ny * cols + nx
-                if visited[n] || blocked[n] { continue }
-                visited[n] = true; prev[n] = cur; queue.append(n)
+                if blocked[n] { continue }
+                if dx != 0 && dy != 0 && (blocked[cy * cols + nx] || blocked[ny * cols + cx]) { continue }
+                let nd = d + w * (near[n] ? 1.7 : 1.0)
+                if nd < dist[n] { dist[n] = nd; prev[n] = cur; heap.push(nd, n) }
             }
         }
         let tc = target.center
@@ -84,18 +98,93 @@ enum Router {
         var cur = found
         while cur != -1 { cells.append(cur); cur = prev[cur] }
         cells.reverse()
-        var pts = cells.map { CGPoint(x: Double($0 % cols) * cell, y: Double($0 / cols) * cell) }
+
+        // Lissage par ligne de vue : on garde seulement les sommets nécessaires.
+        func clear(_ a: Int, _ b: Int) -> Bool {
+            let ax = Double(a % cols), ay = Double(a / cols), bx = Double(b % cols), by = Double(b / cols)
+            let steps = Int(max(abs(bx - ax), abs(by - ay)) * 2) + 1
+            for k in 0...steps {
+                let t = Double(k) / Double(steps)
+                let x = Int((ax + (bx - ax) * t).rounded()), y = Int((ay + (by - ay) * t).rounded())
+                if blocked[y * cols + x] { return false }
+            }
+            return true
+        }
+        var keep: [Int] = [cells[0]]
+        var i = 0
+        while i < cells.count - 1 {
+            var j = cells.count - 1
+            while j > i + 1 && !clear(cells[i], cells[j]) { j -= 1 }
+            keep.append(cells[j]); i = j
+        }
+        var pts = keep.map { CGPoint(x: Double($0 % cols) * cell, y: Double($0 / cols) * cell) }
         pts[0] = start
         pts.append(tc)
-        var out = [pts[0]]
-        if pts.count > 2 {
-            for i in 1..<(pts.count - 1) {
-                let a = out[out.count - 1], b = pts[i], c = pts[i + 1]
-                let collinear = (a.x == b.x && b.x == c.x) || (a.y == b.y && b.y == c.y)
-                if !collinear { out.append(b) }
-            }
+        return pts
+    }
+
+    struct MinHeap {
+        private var a: [(Double, Int)] = []
+        mutating func push(_ k: Double, _ v: Int) {
+            a.append((k, v)); var i = a.count - 1
+            while i > 0 { let p = (i - 1) / 2; if a[p].0 <= a[i].0 { break }; a.swapAt(p, i); i = p }
         }
-        out.append(pts[pts.count - 1])
+        mutating func pop() -> (Double, Int)? {
+            guard !a.isEmpty else { return nil }
+            let top = a[0], last = a.removeLast()
+            if !a.isEmpty {
+                a[0] = last; var i = 0
+                while true {
+                    let l = 2 * i + 1, r = l + 1; var m = i
+                    if l < a.count && a[l].0 < a[m].0 { m = l }
+                    if r < a.count && a[r].0 < a[m].0 { m = r }
+                    if m == i { break }
+                    a.swapAt(i, m); i = m
+                }
+            }
+            return top
+        }
+    }
+
+    // MARK: Instructions pas à pas
+    struct Step: Identifiable {
+        let id = UUID()
+        var legIndex: Int
+        var segIndex: Int          // segment points[segIndex] -> points[segIndex+1]
+        var icon: String
+        var text: String
+        var meters: Double
+    }
+
+    /// Transforme les trajets en consignes (tout droit / gauche / droite / demi-tour) avec distances en mètres.
+    static func steps(legs: [RouteLeg], unitCm: Double, arrival: String?) -> [Step] {
+        var out: [Step] = []
+        func fmt(_ m: Double) -> String { m < 10 ? String(format: "%.1f m", m) : String(format: "%.0f m", m.rounded()) }
+        for (li, leg) in legs.enumerated() {
+            let p = leg.points
+            guard p.count > 1 else { continue }
+            var si = 0
+            while si < p.count - 1 {
+                let a = p[si], b = p[si + 1]
+                let m = hypot(Double(b.x - a.x), Double(b.y - a.y)) * unitCm / 100
+                var icon = "arrow.up", verb = li == 0 && si == 0 ? "Avancez" : "Continuez"
+                if si > 0 {
+                    let o = p[si - 1]
+                    let v1 = (Double(a.x - o.x), Double(a.y - o.y)), v2 = (Double(b.x - a.x), Double(b.y - a.y))
+                    let cross = v1.0 * v2.1 - v1.1 * v2.0, dot = v1.0 * v2.0 + v1.1 * v2.1
+                    let ang = atan2(cross, dot) * 180 / .pi
+                    if abs(ang) < 20 { icon = "arrow.up"; verb = "Continuez tout droit" }
+                    else if abs(ang) > 150 { icon = "arrow.uturn.left"; verb = "Faites demi-tour" }
+                    else if ang > 0 { icon = abs(ang) > 100 ? "arrow.turn.down.right" : "arrow.turn.up.right"; verb = "Tournez à droite" }
+                    else { icon = abs(ang) > 100 ? "arrow.turn.down.left" : "arrow.turn.up.left"; verb = "Tournez à gauche" }
+                }
+                if m >= 0.2 || si == 0 { out.append(Step(legIndex: li, segIndex: si, icon: icon, text: "\(verb) sur \(fmt(m))", meters: m)) }
+                si += 1
+            }
+            let last = li == legs.count - 1
+            if last { out.append(Step(legIndex: li, segIndex: max(0, p.count - 2), icon: "mappin.circle.fill", text: arrival ?? "Vous êtes arrivé", meters: 0)) }
+            else { out.append(Step(legIndex: li, segIndex: max(0, p.count - 2), icon: "arrow.up.arrow.down", text: leg.title.components(separatedBy: " : ").last ?? leg.title, meters: 0)) }
+        }
         return out
     }
 
@@ -170,6 +259,7 @@ enum Router {
         var zone: Zone
         var floorId: String
         var levelLabel: String?
+        var levelId: String?
     }
 
     /// Ordonne les arrêts : étages par proximité (en nombre de changements), puis plus proche voisin.

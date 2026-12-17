@@ -28,9 +28,9 @@ struct LocationsView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("", selection: $mode) {
-                    Text("Racks").tag(0); Text("Pièces").tag(1)
+                    Text("Racks").tag(0); Text("Pièces").tag(1); Text("Stock réel").tag(2)
                 }.pickerStyle(.segmented).padding()
-                if mode == 0 { racksList } else { itemsList }
+                if mode == 0 { racksList } else if mode == 1 { itemsList } else { StockReelView() }
             }
             .scrollContentBackground(.hidden)
             .background(AppBackground())
@@ -195,12 +195,7 @@ struct RackDetailView: View {
     }
 
     private func route(to z: Zone, floor: Floor) {
-        let startFloor = store.activeFloor ?? floor
-        let start = RoutePosition(floorId: startFloor.id, point: Router.entrance(of: startFloor))
-        nav.legs = Router.legs(floors: store.floors, from: start, toZone: z, onFloor: floor.id, label: z.label)
-        nav.highlightZoneId = z.id; nav.highlightLabel = z.label
-        store.activeFloorId = nav.legs.first?.floorId ?? floor.id
-        nav.tab = .plan2D
+        nav.route(to: ZoneMatch(zone: z, floor: floor, level: nil), label: z.label, store: store)
     }
 }
 
@@ -232,6 +227,7 @@ struct QRSheet: View {
 // MARK: - Édition d'une pièce
 struct ItemEditor: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var odoo: Odoo
     @Environment(\.dismiss) var dismiss
     var item: Item?
     var presetCode: String = ""
@@ -239,54 +235,71 @@ struct ItemEditor: View {
     @State private var designation = ""
     @State private var code = ""
     @State private var loc = ""
-    @State private var qty = "1"
+    @State private var qty = 1.0
     @State private var loaded = false
-
-    private var allLocs: [String] {
-        store.allRacks.flatMap { r in r.zone.levels.isEmpty ? [r.zone.id] : r.zone.levels.map { $0.label } }
-    }
+    @State private var consume = false
+    @State private var lookupMsg: String?
+    @State private var confirmDelete = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Pièce") {
-                    TextField("Désignation", text: $designation)
-                    TextField("Code", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                    TextField("Quantité", text: $qty).keyboardType(.decimalPad)
+        SheetScaffold(title: item == nil ? "Nouvelle pièce" : "Modifier la pièce", canSave: !(designation.isEmpty && code.isEmpty), onSave: save) {
+            FormCard(title: "Pièce", icon: "shippingbox.fill") {
+                FieldRow(label: "Désignation", text: $designation, placeholder: "Ex. Roulement 6204")
+                FieldRow(label: "Code / référence", text: $code, placeholder: "Ex. RLT-6204", caps: true, mono: true)
+                if odoo.isConfigured && !code.isEmpty {
+                    Button { Task { await lookup() } } label: { Label("Renseigner depuis Odoo", systemImage: "arrow.down.doc") }
+                        .buttonStyle(.bordered).controlSize(.small)
+                    if let m = lookupMsg { Text(m).font(.caption).foregroundStyle(.secondary) }
                 }
-                Section("Emplacement") {
-                    TextField("Ex. A01B", text: $loc).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                    if let m = store.match(loc) { Label("\(m.zone.label) · \(m.floor.name)", systemImage: "checkmark.circle").foregroundStyle(.green) }
-                    else if !loc.isEmpty { Label("Emplacement inconnu du plan", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-                    Picker("Choisir dans le plan", selection: $loc) {
-                        Text("—").tag("")
-                        ForEach(allLocs, id: \.self) { Text($0).tag($0) }
+            }
+            FormCard(title: "Quantité", icon: "number", tint: Theme.route) {
+                QtyStepper(value: $qty, step: 1)
+                if let i = item, let o = i.odooQty {
+                    HStack {
+                        Label("Stock Odoo : \(odoo.fmt(o))", systemImage: "externaldrive.connected.to.line.below").font(.footnote.weight(.semibold))
+                            .foregroundStyle(o == qty ? Theme.route : Theme.warn)
+                        Spacer()
+                        if o != qty { Button("Aligner") { qty = o }.buttonStyle(.bordered).controlSize(.small) }
                     }
                 }
-                if let item = item {
-                    Section { Button("Supprimer la pièce", role: .destructive) { store.delete(item); dismiss() } }
+                if item != nil && odoo.isConfigured {
+                    PrimaryButton(title: "Consommer dans Odoo", icon: "minus.circle.fill", tint: Theme.highlight) { consume = true }
                 }
             }
-            .navigationTitle(item == nil ? "Nouvelle pièce" : "Modifier")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Enregistrer") { save() }.disabled(designation.isEmpty && code.isEmpty) }
+            FormCard(title: "Emplacement", icon: "mappin.and.ellipse", tint: Theme.highlight) {
+                LocationPicker(loc: $loc)
             }
-            .onAppear {
-                guard !loaded else { return }; loaded = true
-                if let i = item { designation = i.designation; code = i.code; loc = i.hasLocation ? i.loc : ""; qty = String(format: "%g", i.qty) }
-                else { code = presetCode; loc = presetLoc }
+            if let item = item {
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Label("Supprimer la pièce", systemImage: "trash").frame(maxWidth: .infinity).padding(.vertical, 12)
+                }.buttonStyle(.bordered).tint(.red)
+                .confirmationDialog("Supprimer cette pièce ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Supprimer", role: .destructive) { store.delete(item); dismiss() }
+                }
             }
+        }
+        .sheet(isPresented: $consume) { if let i = item { ConsumeSheet(itemId: i.id) } }
+        .onAppear {
+            guard !loaded else { return }; loaded = true
+            if let i = item { designation = i.designation; code = i.code; loc = i.hasLocation ? i.loc : ""; qty = i.qty }
+            else { code = presetCode; loc = presetLoc }
         }
     }
 
+    private func lookup() async {
+        do {
+            if let p = try await odoo.product(code: code) {
+                if designation.isEmpty { designation = p.name }
+                lookupMsg = "Trouvé : \(p.name) — \(odoo.fmt(p.onHand)) en stock."
+            } else { lookupMsg = "Aucun article Odoo avec ce code." }
+        } catch { lookupMsg = error.localizedDescription }
+    }
+
     private func save() {
-        let q = Double(qty.replacingOccurrences(of: ",", with: ".")) ?? 1
         let l = loc.trimmingCharacters(in: .whitespaces).uppercased()
-        if var i = item { i.designation = designation; i.code = code; i.loc = l.isEmpty ? "—" : l; i.qty = q; store.update(i) }
-        else { store.addItem(designation: designation, code: code, loc: l, qty: q) }
-        dismiss()
+        if var i = item { i.designation = designation; i.code = code; i.loc = l.isEmpty ? "—" : l; i.qty = qty; store.update(i) }
+        else { store.addItem(designation: designation, code: code, loc: l, qty: qty) }
+        Haptics.success(); dismiss()
     }
 }
 
@@ -305,39 +318,54 @@ struct RackEditor: View {
     @State private var floor = ""
     @State private var loaded = false
     @State private var error: String?
+    @State private var confirmDelete = false
+
+    private var previewLevels: [Level] {
+        let lv = levelsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() }.filter { !$0.isEmpty }
+        return lv.map { Level(id: $0, label: id.uppercased() + $0) }
+    }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("Identité") {
-                    TextField("Identifiant (ex. A01)", text: $id).textInputAutocapitalization(.characters).autocorrectionDisabled().disabled(rack != nil)
-                    if rack == nil {
-                        Picker("Étage", selection: $floor) { ForEach(store.floors) { Text($0.name).tag($0.id) } }
+        SheetScaffold(title: rack == nil ? "Nouveau rack" : "Modifier le rack", canSave: !id.isEmpty, onSave: save) {
+            FormCard(title: "Identité", icon: "square.grid.3x3.fill") {
+                FieldRow(label: "Identifiant", text: $id, placeholder: "Ex. A01", caps: true, mono: true, disabled: rack != nil)
+                if rack == nil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Étage").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach(store.floors) { f in Chip(text: f.name, selected: floor == f.id) { floor = f.id } } } }
                     }
-                    TextField("Niveaux (séparés par des virgules)", text: $levelsText).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                }
-                Section("Position sur le plan") {
-                    HStack { Text("X"); TextField("x", text: $x).keyboardType(.decimalPad); Text("Y"); TextField("y", text: $y).keyboardType(.decimalPad) }
-                    HStack { Text("Largeur"); TextField("w", text: $w).keyboardType(.decimalPad); Text("Hauteur"); TextField("h", text: $h).keyboardType(.decimalPad) }
-                }
-                if let e = error { Text(e).foregroundStyle(.red) }
-                if let r = rack {
-                    Section { Button("Supprimer le rack", role: .destructive) { store.deleteZone(r.id, floorId: floorId); dismiss() } }
                 }
             }
-            .navigationTitle(rack == nil ? "Nouveau rack" : "Modifier le rack")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Annuler") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Enregistrer") { save() }.disabled(id.isEmpty) }
-            }
-            .onAppear {
-                guard !loaded else { return }; loaded = true
-                floor = floorId
-                if let r = rack {
-                    id = r.id; x = fmt(r.x); y = fmt(r.y); w = fmt(r.w); h = fmt(r.h)
-                    levelsText = r.levels.map { $0.id }.joined(separator: ",")
+            FormCard(title: "Niveaux", icon: "square.stack.3d.up.fill", tint: Theme.highlight) {
+                HStack(alignment: .top, spacing: 14) {
+                    RackElevationView(rack: Zone(id: id.isEmpty ? "?" : id.uppercased(), x: 0, y: 0, w: 10, h: 10, levels: previewLevels), levelId: nil, pulse: false)
+                        .frame(width: 86, height: min(170, CGFloat(max(3, previewLevels.count)) * 28 + 12))
+                    VStack(alignment: .leading, spacing: 8) {
+                        FieldRow(label: "Niveaux (A = bas)", text: $levelsText, placeholder: "A,B,C,D,E", caps: true, mono: true)
+                        Text("\(previewLevels.count) niveau(x) — codes \(previewLevels.first?.label ?? "")…\(previewLevels.last?.label ?? "")").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
+            }
+            FormCard(title: "Position sur le plan", icon: "ruler", tint: Theme.route) {
+                HStack(spacing: 10) { FieldRow(label: "X", text: $x, keyboard: .decimalPad); FieldRow(label: "Y", text: $y, keyboard: .decimalPad) }
+                HStack(spacing: 10) { FieldRow(label: "Largeur", text: $w, keyboard: .decimalPad); FieldRow(label: "Hauteur", text: $h, keyboard: .decimalPad) }
+            }
+            if let e = error { Label(e, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
+            if let r = rack {
+                Button(role: .destructive) { confirmDelete = true } label: {
+                    Label("Supprimer le rack", systemImage: "trash").frame(maxWidth: .infinity).padding(.vertical, 12)
+                }.buttonStyle(.bordered).tint(.red)
+                .confirmationDialog("Supprimer ce rack ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Supprimer", role: .destructive) { store.deleteZone(r.id, floorId: floorId); dismiss() }
+                }
+            }
+        }
+        .onAppear {
+            guard !loaded else { return }; loaded = true
+            floor = floorId
+            if let r = rack {
+                id = r.id; x = fmt(r.x); y = fmt(r.y); w = fmt(r.w); h = fmt(r.h)
+                levelsText = r.levels.map { $0.id }.joined(separator: ",")
             }
         }
     }
@@ -356,6 +384,6 @@ struct RackEditor: View {
             if store.rackIdExists(ident) { error = "Cet identifiant existe déjà."; return }
             store.addRack(Zone(id: ident, x: num(x, 10), y: num(y, 10), w: max(8, num(w, 28)), h: max(8, num(h, 48)), levels: levels), floorId: floor)
         }
-        dismiss()
+        Haptics.success(); dismiss()
     }
 }

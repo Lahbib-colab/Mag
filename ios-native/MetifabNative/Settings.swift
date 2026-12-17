@@ -52,6 +52,9 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    NavigationLink { OdooSettingsView() } label: { Label("Connexion Odoo", systemImage: "link") }
+                } header: { Text("Stock réel") } footer: { Text("Lit le stock Odoo et consomme les articles (sortie, ordre de fabrication, inventaire).") }
+                Section {
                     Toggle("Grille magnétique", isOn: $settings.snapEnabled)
                     Picker("Pas de la grille", selection: $settings.gridSize) {
                         ForEach([1.0, 2.0, 5.0, 10.0], id: \.self) { Text("\(Int($0)) u · \(String(format: "%g", settings.metres($0))) m").tag($0) }

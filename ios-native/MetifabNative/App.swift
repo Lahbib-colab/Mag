@@ -5,6 +5,7 @@ struct MetifabNativeApp: App {
     @StateObject private var store = Store()
     @StateObject private var nav = Nav()
     @StateObject private var settings = Settings()
+    @StateObject private var odoo = Odoo()
 
     var body: some Scene {
         WindowGroup {
@@ -12,6 +13,7 @@ struct MetifabNativeApp: App {
                 .environmentObject(store)
                 .environmentObject(nav)
                 .environmentObject(settings)
+                .environmentObject(odoo)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
         }
@@ -28,7 +30,37 @@ final class Nav: ObservableObject {
     @Published var locationsMode = 0
     @Published var highlightZoneId: String?
     @Published var highlightLabel: String?
-    @Published var legs: [RouteLeg] = []
+    @Published var highlightLevelId: String?
+    @Published var legs: [RouteLeg] = [] { didSet { guideIndex = 0 } }
+    @Published var guideIndex = 0
+    @Published var startOverride: RoutePosition?
+    @Published var quickFind = false
+
+    /// Point de départ des itinéraires : position choisie sur le plan, sinon entrée de l'étage actif.
+    func startPosition(store: Store, fallback: Floor? = nil) -> RoutePosition? {
+        if let o = startOverride, store.floors.contains(where: { $0.id == o.floorId }) { return o }
+        guard let f = store.activeFloor ?? fallback else { return nil }
+        return RoutePosition(floorId: f.id, point: Router.entrance(of: f))
+    }
+
+    /// Calcule et affiche l'itinéraire vers un emplacement, avec le niveau d'étagère en surbrillance.
+    func route(to m: ZoneMatch, label: String, store: Store, tab: AppTab = .plan2D, from floor: Floor? = nil) {
+        var startPos = startPosition(store: store, fallback: m.floor)
+        if startOverride == nil, let f = floor { startPos = RoutePosition(floorId: f.id, point: Router.entrance(of: f)) }
+        guard let start = startPos else { return }
+        legs = Router.legs(floors: store.floors, from: start, toZone: m.zone, onFloor: m.floor.id, label: label)
+        highlightZoneId = m.zone.id; highlightLabel = label; highlightLevelId = m.level?.id
+        store.activeFloorId = legs.first?.floorId ?? m.floor.id
+        self.tab = tab
+    }
+
+    var guideSteps: [Router.Step] {
+        let arrival: String? = {
+            guard let l = highlightLabel else { return nil }
+            return "Arrivée : \(l)"
+        }()
+        return legs.isEmpty ? [] : Router.steps(legs: legs, unitCm: UserDefaults.standard.object(forKey: "unitCm") as? Double ?? 10, arrival: arrival)
+    }
 
     // Tournée guidée
     @Published var tourStops: [Router.Stop] = []
@@ -48,14 +80,15 @@ final class Nav: ObservableObject {
         }
     }
 
-    func show(zone: Zone, label: String? = nil, on tab: AppTab = .plan2D, store: Store, floorId: String) {
+    func show(zone: Zone, label: String? = nil, levelId: String? = nil, on tab: AppTab = .plan2D, store: Store, floorId: String) {
         store.activeFloorId = floorId
+        highlightLevelId = levelId
         highlightZoneId = zone.id
         highlightLabel = label ?? zone.label
         self.tab = tab
     }
 
-    func clearRoute() { legs = []; highlightZoneId = nil; highlightLabel = nil }
+    func clearRoute() { legs = []; highlightZoneId = nil; highlightLabel = nil; highlightLevelId = nil }
 
     // MARK: Tournée guidée
     var tourActive: Bool { !tourStops.isEmpty && tourIndex < tourStops.count }
@@ -66,10 +99,10 @@ final class Nav: ObservableObject {
         guard let sf = store.activeFloor else { return false }
         let stops: [Router.Stop] = store.items.filter { !$0.done }.compactMap { it in
             guard let m = store.match(it.loc) else { return nil }
-            return Router.Stop(item: it, zone: m.zone, floorId: m.floor.id, levelLabel: m.level?.label)
+            return Router.Stop(item: it, zone: m.zone, floorId: m.floor.id, levelLabel: m.level?.label, levelId: m.level?.id)
         }
         guard !stops.isEmpty else { return false }
-        let start = RoutePosition(floorId: sf.id, point: Router.entrance(of: sf))
+        let start = startPosition(store: store, fallback: sf) ?? RoutePosition(floorId: sf.id, point: Router.entrance(of: sf))
         tourStops = Router.order(stops: stops, floors: store.floors, start: start)
         tourIndex = 0; tourFinished = false; tourPos = start
         focusCurrent(store: store)
@@ -104,6 +137,7 @@ final class Nav: ObservableObject {
         legs = Router.legs(floors: store.floors, from: pos, toZone: s.zone, onFloor: s.floorId, label: label)
         highlightZoneId = s.zone.id
         highlightLabel = label
+        highlightLevelId = s.levelId
         store.activeFloorId = legs.first?.floorId ?? s.floorId
     }
 }
