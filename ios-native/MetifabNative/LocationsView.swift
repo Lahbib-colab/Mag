@@ -15,7 +15,6 @@ func qrImage(_ text: String) -> UIImage {
 struct LocationsView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var nav: Nav
-    @EnvironmentObject var nav: Nav
     @State private var mode = 0
     @State private var search = ""
     @State private var editingItem: Item?
