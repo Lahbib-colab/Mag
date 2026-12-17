@@ -4,12 +4,14 @@ import SwiftUI
 struct MetifabNativeApp: App {
     @StateObject private var store = Store()
     @StateObject private var nav = Nav()
+    @StateObject private var settings = Settings()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(store)
                 .environmentObject(nav)
+                .environmentObject(settings)
                 .preferredColorScheme(.dark)
                 .tint(Theme.accent)
         }
@@ -107,13 +109,56 @@ final class Nav: ObservableObject {
 }
 
 enum Haptics {
-    static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-    static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static var enabled = true
+    static func tap() { if enabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
+    static func tick() { if enabled { UISelectionFeedbackGenerator().selectionChanged() } }
+    static func success() { if enabled { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
+}
+
+struct FloatingTabBar: View {
+    @EnvironmentObject var nav: Nav
+    @Namespace private var ns
+    private let items: [(AppTab, String, String)] = [
+        (.home, "Accueil", "house.fill"), (.scan, "Scan", "qrcode.viewfinder"), (.locations, "Stock", "square.grid.3x3.square"),
+        (.plan, "Plan", "map.fill"), (.route, "Tournée", "figure.walk.motion")]
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items, id: \.0.rawValue) { item in
+                let on = nav.current == item.0
+                Button {
+                    if !on { Haptics.tick(); withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { nav.current = item.0 } }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: item.2).font(.system(size: 19, weight: .semibold))
+                        Text(item.1).font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(on ? Color.white : Color.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                    .background {
+                        if on { Capsule().fill(Theme.accent.gradient).matchedGeometryEffect(id: "tabpill", in: ns) }
+                    }
+                    .contentShape(Capsule())
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .glass(34)
+        .padding(.horizontal, 18).padding(.bottom, 4)
+    }
 }
 
 struct RootView: View {
     @EnvironmentObject var nav: Nav
     var body: some View {
+        ZStack(alignment: .bottom) {
+            tabs
+                .toolbar(.hidden, for: .tabBar)
+                .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 70) }
+            FloatingTabBar()
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $nav.current) {
             HomeView().tabItem { Label("Accueil", systemImage: "house.fill") }.tag(AppTab.home)
             ScanView().tabItem { Label("Scan", systemImage: "qrcode.viewfinder") }.tag(AppTab.scan)

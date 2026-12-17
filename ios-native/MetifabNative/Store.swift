@@ -13,6 +13,28 @@ final class Store: ObservableObject {
     @Published var activeFloorId: String = "" { didSet { scheduleSave() } }
     private var idCounter = 1
     private var saveWork: DispatchWorkItem?
+    private var undoStack: [[Floor]] = []
+    private var redoStack: [[Floor]] = []
+    @Published var canUndo = false
+    @Published var canRedo = false
+
+    /// À appeler juste avant une modification du plan pour pouvoir l'annuler.
+    func checkpoint() {
+        undoStack.append(floors)
+        if undoStack.count > 60 { undoStack.removeFirst() }
+        redoStack.removeAll()
+        canUndo = true; canRedo = false
+    }
+    func undo() {
+        guard let prev = undoStack.popLast() else { return }
+        redoStack.append(floors); floors = prev
+        canUndo = !undoStack.isEmpty; canRedo = true
+    }
+    func redo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(floors); floors = next
+        canUndo = true; canRedo = !redoStack.isEmpty
+    }
 
     private var fileURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("store.json")
@@ -123,10 +145,12 @@ final class Store: ObservableObject {
         floors[fi].zones[zi] = z
     }
     func addRack(_ z: Zone, floorId: String) {
+        checkpoint()
         guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }
         floors[fi].zones.append(z)
     }
     func deleteZone(_ id: String, floorId: String) {
+        checkpoint()
         guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }
         floors[fi].zones.removeAll { $0.id == id }
     }

@@ -14,6 +14,7 @@ struct HomeView: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var nav: Nav
     @State private var addingItem = false
+    @State private var showSettings = false
 
     private var greeting: String {
         let h = Calendar.current.component(.hour, from: Date())
@@ -103,7 +104,9 @@ struct HomeView: View {
             .background(AppBackground())
             .navigationTitle("Metifab")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showSettings = true } label: { Image(systemName: "gearshape.fill") } } }
             .sheet(isPresented: $addingItem) { ItemEditor(item: nil) }
+            .sheet(isPresented: $showSettings) { SettingsView() }
         }
     }
 
