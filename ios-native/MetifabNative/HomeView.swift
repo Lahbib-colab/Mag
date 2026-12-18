@@ -152,23 +152,21 @@ struct PlanTabView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         NavigationStack {
-            Group {
-                if nav.planMode == .d2 { Plan2DView() } else { Plan3DView() }
-            }
-            .safeAreaInset(edge: .top) {
+            VStack(spacing: 8) {
                 Picker("Mode", selection: $nav.planMode) {
                     Text("2D").tag(PlanMode.d2)
                     Text("3D").tag(PlanMode.d3)
                 }
-                .pickerStyle(.segmented).frame(maxWidth: 220).padding(.vertical, 6)
+                .pickerStyle(.segmented).frame(maxWidth: 240).padding(.top, 2)
+                Group {
+                    if nav.planMode == .d2 { Plan2DView() } else { Plan3DView() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NavPanel()
             }
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 8) {
-                    RackElevationCard()
-                    GuideCard()
-                    if nav.tourActive { TourCard().padding(.horizontal, Theme.gap) }
-                }.padding(.bottom, 4)
-            }
+            // Espace réservé explicitement sous la barre flottante : rien ne passe dessous.
+            .padding(.bottom, nav.barHeight + 6)
+            .background(AppBackground())
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { nav.quickFind = true } label: { Image(systemName: "magnifyingglass") }
@@ -177,5 +175,6 @@ struct PlanTabView: View {
             .sheet(isPresented: $nav.quickFind) { QuickFindSheet() }
             .navigationBarTitleDisplayMode(.inline)
         }
+        .animation(.snappy, value: nav.legs.isEmpty && nav.highlightZoneId == nil)
     }
 }

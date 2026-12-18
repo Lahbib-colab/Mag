@@ -35,6 +35,7 @@ final class Nav: ObservableObject {
     @Published var guideIndex = 0
     @Published var startOverride: RoutePosition?
     @Published var quickFind = false
+    @Published var barHeight: CGFloat = 76
 
     /// Point de départ des itinéraires : position choisie sur le plan, sinon entrée de l'étage actif.
     func startPosition(store: Store, fallback: Floor? = nil) -> RoutePosition? {
@@ -204,16 +205,17 @@ struct RootView: View {
                     // Le scan ne tourne que lorsqu'il est affiché ; les autres onglets gardent leur état.
                     if t == nav.current || (visited.contains(t) && t != .scan) {
                         page(t)
+                            // Les pages à liste réservent la barre ; le plan gère son propre espace (voir PlanTabView).
+                            .contentMargins(.bottom, (t == .plan || t == .scan) ? 0 : barHeight + 6, for: .scrollContent)
                             .opacity(t == nav.current ? 1 : 0)
                             .allowsHitTesting(t == nav.current)
                             .accessibilityHidden(t != nav.current)
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barHeight + 4) }
             FloatingTabBar()
         }
-        .onPreferenceChange(BarHeightKey.self) { barHeight = $0 }
+        .onPreferenceChange(BarHeightKey.self) { barHeight = $0; nav.barHeight = $0 }
         .onChange(of: nav.current) { _, t in visited.insert(t) }
     }
 

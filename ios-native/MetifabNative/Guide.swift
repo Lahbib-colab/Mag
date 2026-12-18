@@ -185,3 +185,132 @@ struct QuickFindSheet: View {
         }
     }
 }
+
+// MARK: - Panneau de navigation unique (cible + niveau + consignes + tournée)
+struct NavPanel: View {
+    @EnvironmentObject var store: Store
+    @EnvironmentObject var nav: Nav
+    @State private var collapsed = false
+
+    private var visible: Bool { !nav.legs.isEmpty || nav.highlightZoneId != nil || nav.tourActive }
+
+    var body: some View {
+        if visible { card.transition(.move(edge: .bottom).combined(with: .opacity)) }
+    }
+
+    private var rackInfo: (zone: Zone, level: Level)? {
+        guard let zid = nav.highlightZoneId, let f = store.zone(zid), f.zone.isRack, let lid = nav.highlightLevelId,
+              let lv = f.zone.levels.first(where: { $0.id == lid }) else { return nil }
+        return (f.zone, lv)
+    }
+
+    private func counts(_ z: Zone) -> [String: Int] {
+        Dictionary(grouping: store.items.filter { !$0.done }.compactMap { it -> String? in
+            guard let m = store.match(it.loc), m.zone.id == z.id else { return nil }
+            return m.level?.id
+        }, by: { $0 }).mapValues { $0.count }
+    }
+
+    private var card: some View {
+        let steps = nav.guideSteps
+        let stop = nav.currentStop
+        return HStack(alignment: .top, spacing: 12) {
+            if let r = rackInfo, !collapsed {
+                VStack(spacing: 4) {
+                    RackElevationView(rack: r.zone, levelId: r.level.id, counts: counts(r.zone))
+                        .frame(width: 54, height: min(96, CGFloat(max(3, r.zone.levels.count)) * 18 + 10))
+                    Text(r.level.label).font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Theme.highlight)
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                header(stop: stop)
+                if !collapsed, let r = rackInfo {
+                    Text("Rack \(r.zone.label) · niveau \((r.zone.levels.firstIndex(where: { $0.id == r.level.id }) ?? 0) + 1)/\(r.zone.levels.count) · \(hint(r))")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                if !steps.isEmpty { stepRow(steps) }
+                else if let z = nav.highlightZoneId, let f = store.zone(z) {
+                    Button { Haptics.tap(); nav.route(to: ZoneMatch(zone: f.zone, floor: f.floor, level: f.zone.levels.first(where: { $0.id == nav.highlightLevelId })), label: nav.highlightLabel ?? f.zone.label, store: store, tab: .plan) } label: {
+                        Label("Itinéraire jusqu'ici", systemImage: "figure.walk").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity)
+                    }.buttonStyle(.borderedProminent).tint(Theme.route).controlSize(.small)
+                }
+                if !collapsed, stop != nil { tourButtons }
+            }
+        }
+        .padding(12)
+        .glass(22)
+        .padding(.horizontal, Theme.gap)
+        .animation(.snappy, value: collapsed)
+    }
+
+    private func hint(_ r: (zone: Zone, level: Level)) -> String {
+        let n = r.zone.levels.count, idx = r.zone.levels.firstIndex(where: { $0.id == r.level.id }) ?? 0
+        if n <= 1 { return "étagère unique" }
+        if idx == 0 { return "tout en bas" }
+        if idx == n - 1 { return "tout en haut" }
+        return Double(idx) / Double(n - 1) < 0.5 ? "bas de rack" : "haut de rack"
+    }
+
+    private func header(stop: Router.Stop?) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                if let s = stop {
+                    Text("ARRÊT \(nav.tourIndex + 1)/\(nav.tourStops.count)").font(.system(size: 10, weight: .bold)).tracking(0.6).foregroundStyle(Theme.route)
+                    Text(s.item.designation).font(.subheadline.weight(.bold)).lineLimit(1)
+                } else {
+                    Text("DESTINATION").font(.system(size: 10, weight: .bold)).tracking(0.6).foregroundStyle(Theme.highlight)
+                    Text(nav.highlightLabel ?? "Cible").font(.subheadline.weight(.bold)).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if rackInfo != nil || nav.tourActive {
+                Button { Haptics.tick(); collapsed.toggle() } label: { Image(systemName: collapsed ? "chevron.up" : "chevron.down").font(.footnote.weight(.bold)) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).frame(width: 28, height: 28)
+            }
+            Button { Haptics.tap(); if nav.tourActive { nav.endTour() } else { nav.clearRoute() } } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)) }
+                .buttonStyle(.plain).foregroundStyle(.secondary).frame(width: 28, height: 28)
+        }
+    }
+
+    private func stepRow(_ steps: [Router.Step]) -> some View {
+        let i = min(nav.guideIndex, steps.count - 1)
+        let s = steps[i]
+        let remaining = steps[i...].reduce(0) { $0 + $1.meters }
+        return HStack(spacing: 10) {
+            Image(systemName: s.icon).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 38, height: 38).background(Theme.route.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(s.text).font(.footnote.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text("\(i + 1)/\(steps.count) · reste \(dist(remaining))").font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 2)
+            HStack(spacing: 6) {
+                stepButton("chevron.left", enabled: i > 0) { move(-1, steps) }
+                stepButton("chevron.right", enabled: i < steps.count - 1) { move(1, steps) }
+            }
+        }
+    }
+
+    private func stepButton(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 13, weight: .bold)).frame(width: 34, height: 34)
+                .background(Color.primary.opacity(enabled ? 0.10 : 0.04), in: Circle())
+        }.buttonStyle(.plain).disabled(!enabled).foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.5))
+    }
+
+    private var tourButtons: some View {
+        HStack(spacing: 8) {
+            Button { Haptics.success(); nav.completeStop(store: store) } label: { Label("Récupérée", systemImage: "checkmark").font(.footnote.weight(.semibold)).frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).tint(Theme.route)
+            Button { Haptics.tap(); nav.skipStop(store: store) } label: { Text("Passer").font(.footnote.weight(.semibold)) }.buttonStyle(.bordered)
+        }.controlSize(.small)
+    }
+
+    private func dist(_ m: Double) -> String { m < 10 ? String(format: "%.1f m", m) : "\(Int(m.rounded())) m" }
+    private func move(_ d: Int, _ steps: [Router.Step]) {
+        Haptics.tick()
+        let n = min(max(0, nav.guideIndex + d), steps.count - 1)
+        nav.guideIndex = n
+        if nav.legs.indices.contains(steps[n].legIndex) { store.activeFloorId = nav.legs[steps[n].legIndex].floorId }
+    }
+}

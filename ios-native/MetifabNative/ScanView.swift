@@ -130,6 +130,7 @@ struct ScanView: View {
                     .padding(14).glass(20)
                 }
                 .padding()
+                .padding(.bottom, nav.barHeight)
             }
             .navigationTitle("Scanner")
             .navigationBarTitleDisplayMode(.inline)
