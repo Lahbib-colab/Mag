@@ -163,10 +163,10 @@ struct PlanTabView: View {
                 .pickerStyle(.segmented).frame(maxWidth: 220).padding(.vertical, 6)
             }
             .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 6) {
+                VStack(spacing: 8) {
                     RackElevationCard()
                     GuideCard()
-                    if nav.tourActive { TourCard().padding(.horizontal, 10) }
+                    if nav.tourActive { TourCard().padding(.horizontal, Theme.gap) }
                 }.padding(.bottom, 4)
             }
             .toolbar {

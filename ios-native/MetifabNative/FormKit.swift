@@ -38,8 +38,8 @@ struct FieldRow: View {
                 .font(mono ? .body.monospaced() : .body)
                 .disabled(disabled)
                 .padding(.horizontal, 14).padding(.vertical, 12)
-                .background(.white.opacity(disabled ? 0.03 : 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.10), lineWidth: 0.7))
+                .background(Color.primary.opacity(disabled ? 0.03 : 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.7))
         }
     }
 }
@@ -64,7 +64,7 @@ struct QtyStepper: View {
     private func roundButton(_ icon: String, _ action: @escaping () -> Void) -> some View {
         Button { Haptics.tick(); action() } label: {
             Image(systemName: icon).font(.system(size: 18, weight: .bold)).frame(width: 48, height: 48)
-                .background(.white.opacity(0.09), in: Circle()).overlay(Circle().strokeBorder(.white.opacity(0.12)))
+                .background(Color.primary.opacity(0.09), in: Circle()).overlay(Circle().strokeBorder(Color.primary.opacity(0.12)))
         }.buttonStyle(.plain)
     }
 }
@@ -78,8 +78,8 @@ struct Chip: View {
         Button { Haptics.tick(); action() } label: {
             Text(text).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 8)
                 .foregroundStyle(selected ? Color.white : Color.primary.opacity(0.85))
-                .background { Capsule().fill(selected ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(Color.white.opacity(0.08))) }
-                .overlay(Capsule().strokeBorder(.white.opacity(selected ? 0 : 0.10), lineWidth: 0.7))
+                .background { Capsule().fill(selected ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(Color.primary.opacity(0.08))) }
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(selected ? 0 : 0.10), lineWidth: 0.7))
         }.buttonStyle(.plain)
     }
 }
@@ -137,7 +137,7 @@ extension View {
     /// Habille un Form standard : fond de l'app, sections en verre.
     func premiumForm() -> some View {
         self.scrollContentBackground(.hidden).background(AppBackground())
-            .listRowBackground(Color.white.opacity(0.06))
+            .listRowBackground(Color.primary.opacity(0.06))
     }
 }
 

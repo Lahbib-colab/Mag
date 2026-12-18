@@ -12,7 +12,7 @@ struct FloorPicker: View {
                             Text(f.name).font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14).padding(.vertical, 7)
                                 .foregroundStyle(on ? Color.white : Color.secondary)
-                                .background(on ? Theme.accent : Color.white.opacity(0.08), in: Capsule())
+                                .background(on ? Theme.accent : Color.primary.opacity(0.08), in: Capsule())
                         }.buttonStyle(.plain)
                     }
                 }.padding(.horizontal)
@@ -44,6 +44,7 @@ struct Plan2DView: View {
     @State private var editingZone: QRItem?
     @State private var showFloors = false
     @State private var showSettings = false
+    @Environment(\.colorScheme) private var scheme
 
     private static let addable: [(String, String, Double, Double)] = [
         ("rack", "Rack", 28, 48), ("wall", "Mur", 80, 8), ("door", "Porte", 24, 8), ("stairs", "Escalier", 32, 44),
@@ -119,11 +120,16 @@ struct Plan2DView: View {
                 .offset(offset)
 
                 scaleBar(fit: fit)
-                VStack(spacing: 10) {
+                VStack(spacing: 0) {
                     zoomButton("plus") { setScale(scale * 1.4) }
+                    Divider().frame(width: 22)
                     zoomButton("minus") { setScale(scale / 1.4) }
+                    Divider().frame(width: 22)
                     zoomButton("scope") { resetView() }
                 }
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.8))
+                .opacity(0.92)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(10)
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -148,17 +154,17 @@ struct Plan2DView: View {
                 }
             )
         }
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.bg.opacity(0.6)))
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.floor.opacity(0.55)))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
-        .padding(.horizontal, 10)
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+        .padding(.horizontal, Theme.gap)
     }
 
     private func setScale(_ s: CGFloat) { withAnimation(.spring(response: 0.3)) { scale = min(8, max(0.6, s)); lastScale = scale } }
 
     private func zoomButton(_ icon: String, _ action: @escaping () -> Void) -> some View {
         Button { Haptics.tap(); action() } label: {
-            Image(systemName: icon).font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38).glass(19)
+            Image(systemName: icon).font(.system(size: 14, weight: .bold)).frame(width: 40, height: 38).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 
@@ -170,7 +176,7 @@ struct Plan2DView: View {
         let w = max(24, m * perMetre * unitPx)
         return VStack(alignment: .leading, spacing: 3) {
             Text("\(Int(m)) m").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-            Rectangle().fill(.white.opacity(0.8)).frame(width: w, height: 2)
+            Rectangle().fill(Color.primary.opacity(0.8)).frame(width: w, height: 2)
         }.padding(10)
     }
 
@@ -247,7 +253,7 @@ struct Plan2DView: View {
                     }
                     Menu {
                         ForEach([1.0, 2.0, 5.0, 10.0], id: \.self) { g in Button("Grille \(Int(g)) u") { settings.gridSize = g; settings.showGrid = true } }
-                    } label: { Text("\(Int(settings.gridSize)) u").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4).background(.white.opacity(0.1), in: Capsule()) }
+                    } label: { Text("\(Int(settings.gridSize)) u").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4).background(Color.primary.opacity(0.1), in: Capsule()) }
                     if let id = editSelected, let f = store.zone(id) {
                         Divider().frame(height: 20)
                         Text(f.zone.label).font(.caption.bold()).foregroundStyle(Theme.accent)
@@ -291,28 +297,29 @@ struct Plan2DView: View {
     // MARK: Légende
     private var legend: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let l = nav.highlightLabel { Label("Cible : \(l)", systemImage: "mappin.and.ellipse").font(.footnote.weight(.semibold)).foregroundStyle(Theme.highlight) }
-            if !nav.legs.isEmpty {
-                let m = settings.metres(Router.totalLength(nav.legs))
-                Text("≈ \(Int(m.rounded())) m · ~\(max(1, Int((m / 1.3 / 5).rounded()) * 5)) s à pied").font(.caption.weight(.semibold)).foregroundStyle(Theme.route)
+            if nav.legs.count > 1 {
+                // Trajet multi-étages : accès direct à chaque tronçon
                 ForEach(nav.legs) { leg in
                     Button { store.activeFloorId = leg.floorId } label: {
                         Text("• " + leg.title).font(.caption).foregroundStyle(leg.floorId == store.activeFloorId ? Theme.route : .secondary).multilineTextAlignment(.leading)
                     }
                 }
-            } else if !editMode {
+            } else if nav.legs.isEmpty && !editMode {
                 HStack(spacing: 12) {
                     dot(Color(red: 0.25, green: 0.50, blue: 0.95), "À récupérer"); dot(Color(red: 0.85, green: 0.55, blue: 0.15), "Stock faible"); dot(Color(red: 0.20, green: 0.62, blue: 0.40), "Récupéré")
                 }.font(.caption2)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(12).glass(16).padding(.horizontal, 10).padding(.bottom, 4)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, nav.legs.count > 1 || (nav.legs.isEmpty && !editMode) ? 10 : 0)
+        .glass(16).padding(.horizontal, Theme.gap).padding(.bottom, 4)
+        .opacity(nav.legs.count > 1 || (nav.legs.isEmpty && !editMode) ? 1 : 0).frame(height: nav.legs.count > 1 || (nav.legs.isEmpty && !editMode) ? nil : 0)
     }
     private func dot(_ c: Color, _ t: String) -> some View { HStack(spacing: 4) { Circle().fill(c).frame(width: 8, height: 8); Text(t).foregroundStyle(.secondary) } }
 
     // MARK: Dessin
     private func planCanvas(floor: Floor, fit: CGFloat, origin: CGPoint, phase: Double) -> some View {
         let legs = nav.legs.filter { $0.floorId == floor.id }
+        let dark = scheme == .dark
         let hl = nav.highlightZoneId
         let hlLevel = nav.highlightLevelId
         let startPt: CGPoint? = (nav.startOverride?.floorId == floor.id) ? nav.startOverride?.point : nil
@@ -336,7 +343,7 @@ struct Plan2DView: View {
             let dim = floor.dimensions
             let floorRect = CGRect(x: origin.x, y: origin.y, width: dim.width * fit, height: dim.height * fit)
             ctx.fill(Path(roundedRect: floorRect, cornerRadius: 10),
-                     with: .linearGradient(Gradient(colors: [Color(red: 0.13, green: 0.14, blue: 0.19), Color(red: 0.08, green: 0.09, blue: 0.13)]),
+                     with: .linearGradient(Gradient(colors: dark ? [Color(red: 0.13, green: 0.14, blue: 0.19), Color(red: 0.08, green: 0.09, blue: 0.13)] : [Color(red: 0.97, green: 0.975, blue: 0.99), Color(red: 0.90, green: 0.92, blue: 0.96)]),
                                            startPoint: floorRect.origin, endPoint: CGPoint(x: floorRect.maxX, y: floorRect.maxY)))
             // Grille
             if showGrid && gridSize * Double(fit) >= 4 {
@@ -355,8 +362,8 @@ struct Plan2DView: View {
                     if isMajor { major.addPath(l) } else { minor.addPath(l) }
                     i += gridSize
                 }
-                ctx.stroke(minor, with: .color(.white.opacity(0.05)), lineWidth: 0.5)
-                ctx.stroke(major, with: .color(.white.opacity(0.11)), lineWidth: 0.7)
+                ctx.stroke(minor, with: .color(Color.primary.opacity(0.05)), lineWidth: 0.5)
+                ctx.stroke(major, with: .color(Color.primary.opacity(0.11)), lineWidth: 0.7)
             }
             let ordered = floor.zones.sorted { a, b in
                 func w(_ z: Zone) -> Int { z.type == "room" ? 0 : z.type == "wall" ? 1 : z.isRack ? 3 : 2 }
@@ -398,7 +405,7 @@ struct Plan2DView: View {
                     } else {
                         arc.addArc(center: CGPoint(x: rect.midX, y: rect.minY), radius: rect.height, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
                     }
-                    c.stroke(arc, with: .color(.white.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    c.stroke(arc, with: .color(Color.primary.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 case "stairs":
                     c.fill(path, with: .color(base.opacity(0.9)))
                     let n = 8
@@ -407,18 +414,18 @@ struct Plan2DView: View {
                         if rect.height >= rect.width { let y = rect.minY + rect.height * CGFloat(i) / CGFloat(n); st.move(to: CGPoint(x: rect.minX, y: y)); st.addLine(to: CGPoint(x: rect.maxX, y: y)) }
                         else { let x = rect.minX + rect.width * CGFloat(i) / CGFloat(n); st.move(to: CGPoint(x: x, y: rect.minY)); st.addLine(to: CGPoint(x: x, y: rect.maxY)) }
                     }
-                    c.stroke(st, with: .color(.white.opacity(0.4)), lineWidth: 0.7)
+                    c.stroke(st, with: .color(Color.primary.opacity(0.4)), lineWidth: 0.7)
                 case "lift":
                     c.fill(path, with: .color(base.opacity(0.9)))
                     var x = Path(); x.move(to: CGPoint(x: rect.minX, y: rect.minY)); x.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
                     x.move(to: CGPoint(x: rect.maxX, y: rect.minY)); x.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
-                    c.stroke(x, with: .color(.white.opacity(0.4)), lineWidth: 0.8)
+                    c.stroke(x, with: .color(Color.primary.opacity(0.4)), lineWidth: 0.8)
                 case "wall":
                     c.fill(path, with: .color(Color(red: 0.62, green: 0.66, blue: 0.76)))
                 default:
                     c.fill(path, with: .linearGradient(Gradient(colors: [fill.opacity(0.95), fill.opacity(0.7)]), startPoint: CGPoint(x: rect.minX, y: rect.minY), endPoint: CGPoint(x: rect.maxX, y: rect.maxY)))
                 }
-                let strokeColor: Color = isSel ? (collide ? .red : Theme.accent) : (isHL ? Theme.highlight : .white.opacity(0.22))
+                let strokeColor: Color = isSel ? (collide ? .red : Theme.accent) : (isHL ? Theme.highlight : Color.primary.opacity(0.22))
                 c.stroke(path, with: .color(isHL ? Theme.highlight.opacity(0.5 + 0.5 * pulse) : strokeColor), style: StrokeStyle(lineWidth: isSel ? 2.2 : (isHL ? 3 : 0.7), dash: isSel ? [5, 3] : []))
 
                 if z.isRack, rect.width > 12 {
@@ -427,7 +434,7 @@ struct Plan2DView: View {
                         for i in 1..<n {
                             let yy = rect.minY + rect.height * CGFloat(i) / CGFloat(n)
                             var l = Path(); l.move(to: CGPoint(x: rect.minX + 1, y: yy)); l.addLine(to: CGPoint(x: rect.maxX - 1, y: yy))
-                            c.stroke(l, with: .color(.white.opacity(0.16)), lineWidth: 0.5)
+                            c.stroke(l, with: .color(Color.primary.opacity(0.16)), lineWidth: 0.5)
                         }
                     }
                     if isHL, let lid = hlLevel, let idx = z.levels.firstIndex(where: { $0.id == lid }), rect.height > 14 {

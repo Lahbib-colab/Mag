@@ -24,6 +24,16 @@ final class Settings: ObservableObject {
     @Published var autoOrbit: Bool { didSet { d.set(autoOrbit, forKey: "autoOrbit") } }
     // Interface
     @Published var haptics: Bool { didSet { d.set(haptics, forKey: "haptics"); Haptics.enabled = haptics } }
+    @Published var appearance: Int { didSet { d.set(appearance, forKey: "appearance") } }          // 0 système, 1 sombre, 2 clair
+    @Published var barOpacity: Double { didSet { d.set(barOpacity, forKey: "barOpacity") } }       // opacité de la barre d'onglets
+    @Published var barLabels: Bool { didSet { d.set(barLabels, forKey: "barLabels") } }
+    @Published var swipeLead1: String { didSet { d.set(swipeLead1, forKey: "swipeLead1") } }
+    @Published var swipeLead2: String { didSet { d.set(swipeLead2, forKey: "swipeLead2") } }
+    @Published var swipeTrail1: String { didSet { d.set(swipeTrail1, forKey: "swipeTrail1") } }
+    @Published var swipeTrail2: String { didSet { d.set(swipeTrail2, forKey: "swipeTrail2") } }
+    @Published var fullSwipe: Bool { didSet { d.set(fullSwipe, forKey: "fullSwipe") } }
+
+    var colorScheme: ColorScheme? { appearance == 1 ? .dark : appearance == 2 ? .light : nil }
 
     init() {
         func b(_ k: String, _ v: Bool) -> Bool { UserDefaults.standard.object(forKey: k) as? Bool ?? v }
@@ -34,6 +44,11 @@ final class Settings: ObservableObject {
         shadows3D = b("shadows3D", true); props3D = b("props3D", true); bloom3D = b("bloom3D", true)
         ambiance3D = Int(n("ambiance3D", 0)); autoOrbit = b("autoOrbit", false)
         haptics = b("haptics", true)
+        appearance = Int(n("appearance", 0)); barOpacity = n("barOpacity", 0.85); barLabels = b("barLabels", true)
+        let sd = UserDefaults.standard
+        swipeLead1 = sd.string(forKey: "swipeLead1") ?? "done"; swipeLead2 = sd.string(forKey: "swipeLead2") ?? "route"
+        swipeTrail1 = sd.string(forKey: "swipeTrail1") ?? "delete"; swipeTrail2 = sd.string(forKey: "swipeTrail2") ?? "edit"
+        fullSwipe = b("fullSwipe", true)
         Haptics.enabled = haptics
     }
 
@@ -83,7 +98,25 @@ struct SettingsView: View {
                     Toggle("Rotation automatique", isOn: $settings.autoOrbit)
                 }
 
-                Section("Interface") { Toggle("Retours haptiques", isOn: $settings.haptics) }
+                Section {
+                    Picker("Thème", selection: $settings.appearance) {
+                        Text("Système").tag(0); Text("Sombre").tag(1); Text("Clair").tag(2)
+                    }.pickerStyle(.segmented)
+                    VStack(alignment: .leading, spacing: 4) {
+                        LabeledContent("Transparence de la barre", value: "\(Int((1 - settings.barOpacity) * 100)) %")
+                        Slider(value: $settings.barOpacity, in: 0.15...1)
+                    }
+                    Toggle("Libellés de la barre", isOn: $settings.barLabels)
+                    Toggle("Retours haptiques", isOn: $settings.haptics)
+                } header: { Text("Apparence") }
+
+                Section {
+                    Picker("Glisser → (1re action)", selection: $settings.swipeLead1) { ForEach(SwipeKind.allCases) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) } }
+                    Picker("Glisser → (2e action)", selection: $settings.swipeLead2) { ForEach(SwipeKind.allCases) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) } }
+                    Picker("← Glisser (1re action)", selection: $settings.swipeTrail1) { ForEach(SwipeKind.allCases) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) } }
+                    Picker("← Glisser (2e action)", selection: $settings.swipeTrail2) { ForEach(SwipeKind.allCases) { Label($0.title, systemImage: $0.icon).tag($0.rawValue) } }
+                    Toggle("Balayage complet = 1re action", isOn: $settings.fullSwipe)
+                } header: { Text("Gestes de balayage") } footer: { Text("S'applique aux listes de pièces : stock, rack, tournée et stock réel.") }
 
                 Section("Données") {
                     Button { showImporter = true } label: { Label("Importer une sauvegarde Metifab (.json)", systemImage: "square.and.arrow.down") }

@@ -127,9 +127,10 @@ struct LocationsView: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { editingItem = it }
-                .swipeActions { Button(role: .destructive) { store.delete(it) } label: { Label("Supprimer", systemImage: "trash") } }
+                .itemSwipes(it)
             }
         }
+        .listStyle(.insetGrouped)
         .overlay { if store.items.isEmpty { ContentUnavailableView("Aucune pièce", systemImage: "shippingbox", description: Text("Ajoutez une pièce ou importez votre sauvegarde Metifab.")) } }
     }
 }
@@ -155,6 +156,7 @@ struct RackDetailView: View {
                     Button { route(to: z, floor: found.floor) } label: { Label("Itinéraire jusqu'à ce rack", systemImage: "arrow.triangle.turn.up.right.diamond") }
                     Button { qrText = z.id } label: { Label("QR code du rack", systemImage: "qrcode") }
                 }
+                .listRowBackground(Theme.card)
                 ForEach(z.levels) { lv in
                     Section {
                         let list = store.items(inRack: z.id).filter { store.match($0.loc)?.level?.id == lv.id }
@@ -167,6 +169,7 @@ struct RackDetailView: View {
                                 }
                                 Spacer(); Text("×" + String(format: "%g", it.qty)).foregroundStyle(.secondary)
                             }
+                            .itemSwipes(it)
                         }
                     } header: {
                         HStack {
@@ -184,7 +187,9 @@ struct RackDetailView: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden).background(AppBackground())
             .navigationTitle(z.label)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Modifier") { editing = true } }
             .sheet(isPresented: $editing) { RackEditor(rack: z, floorId: found.floor.id) }
             .sheet(item: $addLevel) { lv in ItemEditor(item: nil, presetLoc: lv.label) }

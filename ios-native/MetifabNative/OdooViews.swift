@@ -22,7 +22,7 @@ struct OdooSettingsView: View {
                             Button { showKey.toggle() } label: { Image(systemName: showKey ? "eye.slash" : "eye").foregroundStyle(.secondary) }
                         }
                         .padding(.horizontal, 14).padding(.vertical, 12)
-                        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         Text("Stockée dans le trousseau sécurisé de l'iPhone, jamais dans les sauvegardes ni dans l'export JSON.").font(.caption2).foregroundStyle(.secondary)
                     }
                     PrimaryButton(title: "Tester la connexion", icon: "bolt.horizontal.fill", busy: odoo.busy,
@@ -277,12 +277,7 @@ struct StockReelView: View {
                             } else { Text("non lié").font(.caption2).foregroundStyle(.tertiary) }
                         }
                     }
-                    .swipeActions(edge: .trailing) {
-                        if odoo.isConfigured { Button { consuming = it } label: { Label("Consommer", systemImage: "minus.circle") }.tint(Theme.highlight) }
-                    }
-                    .swipeActions(edge: .leading) {
-                        if let o = o, o != it.qty { Button { store.setQty(it.id, o) } label: { Label("Aligner", systemImage: "equal.circle") }.tint(Theme.route) }
-                    }
+                    .itemSwipes(it)
                 }
             }
         }

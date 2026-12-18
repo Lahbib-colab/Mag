@@ -54,19 +54,15 @@ struct Plan3DView: View {
                         controls
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.08), lineWidth: 1))
-                    .padding(.horizontal, 10)
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+                    .padding(.horizontal, Theme.gap)
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
                 }
-                Group {
-                    if let l = nav.highlightLabel {
-                        Label("Cible : \(l)", systemImage: "mappin.and.ellipse").font(.footnote.weight(.semibold)).foregroundStyle(Theme.highlight)
-                    } else {
-                        Text("1 doigt : tourner · 2 doigts : déplacer · pincer : zoom · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
-                    }
+                if nav.highlightLabel == nil {
+                    Text("1 doigt : tourner · 2 doigts : déplacer · pincer : zoom · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 8).glass(14).padding(.horizontal, Theme.gap).padding(.bottom, 4)
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 8).glass(14).padding(.horizontal, 10).padding(.bottom, 4)
             }
             .navigationTitle("Plan 3D")
             .navigationBarTitleDisplayMode(.inline)

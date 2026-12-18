@@ -58,6 +58,8 @@ struct RouteView: View {
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                     }
                 }
+                .buttonStyle(.plain)
+                .itemSwipes(entry.item)
             }
         }
         .searchable(text: $search, prompt: "Pièce, code ou emplacement")

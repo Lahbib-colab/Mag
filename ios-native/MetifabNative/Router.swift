@@ -119,7 +119,7 @@ enum Router {
         }
         var pts = keep.map { CGPoint(x: Double($0 % cols) * cell, y: Double($0 / cols) * cell) }
         pts[0] = start
-        pts.append(tc)
+        if pts.count < 2 { pts.append(tc) }   // déjà devant la cible
         return pts
     }
 

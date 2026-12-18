@@ -14,7 +14,7 @@ struct MetifabNativeApp: App {
                 .environmentObject(nav)
                 .environmentObject(settings)
                 .environmentObject(odoo)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accent)
         }
     }
@@ -149,8 +149,14 @@ enum Haptics {
     static func success() { if enabled { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
 }
 
+struct BarHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 76
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct FloatingTabBar: View {
     @EnvironmentObject var nav: Nav
+    @EnvironmentObject var settings: Settings
     @Namespace private var ns
     private let items: [(AppTab, String, String)] = [
         (.home, "Accueil", "house.fill"), (.scan, "Scan", "qrcode.viewfinder"), (.locations, "Stock", "square.grid.3x3.square"),
@@ -164,10 +170,10 @@ struct FloatingTabBar: View {
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: item.2).font(.system(size: 19, weight: .semibold))
-                        Text(item.1).font(.system(size: 10, weight: .semibold))
+                        if settings.barLabels { Text(item.1).font(.system(size: 10, weight: .semibold)) }
                     }
                     .foregroundStyle(on ? Color.white : Color.secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, 9)
+                    .frame(maxWidth: .infinity).padding(.vertical, settings.barLabels ? 9 : 13)
                     .background {
                         if on { Capsule().fill(Theme.accent.gradient).matchedGeometryEffect(id: "tabpill", in: ns) }
                     }
@@ -176,29 +182,48 @@ struct FloatingTabBar: View {
             }
         }
         .padding(6)
-        .glass(34)
+        .background(Capsule().fill(.ultraThinMaterial).opacity(settings.barOpacity))
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12 * settings.barOpacity), lineWidth: 0.8))
+        .shadow(color: .black.opacity(0.18 * settings.barOpacity), radius: 14, y: 6)
         .padding(.horizontal, 18).padding(.bottom, 4)
+        .background(GeometryReader { g in Color.clear.preference(key: BarHeightKey.self, value: g.size.height) })
     }
 }
 
 struct RootView: View {
     @EnvironmentObject var nav: Nav
+    @State private var barHeight: CGFloat = 76
+    @State private var visited: Set<AppTab> = [.home]
+    private let order: [AppTab] = [.home, .scan, .locations, .plan, .route]
+
     var body: some View {
         ZStack(alignment: .bottom) {
-            tabs
-                .toolbar(.hidden, for: .tabBar)
-                .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 70) }
+            AppBackground()
+            ZStack {
+                ForEach(order, id: \.rawValue) { t in
+                    // Le scan ne tourne que lorsqu'il est affiché ; les autres onglets gardent leur état.
+                    if t == nav.current || (visited.contains(t) && t != .scan) {
+                        page(t)
+                            .opacity(t == nav.current ? 1 : 0)
+                            .allowsHitTesting(t == nav.current)
+                            .accessibilityHidden(t != nav.current)
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: barHeight + 4) }
             FloatingTabBar()
         }
+        .onPreferenceChange(BarHeightKey.self) { barHeight = $0 }
+        .onChange(of: nav.current) { _, t in visited.insert(t) }
     }
 
-    private var tabs: some View {
-        TabView(selection: $nav.current) {
-            HomeView().tabItem { Label("Accueil", systemImage: "house.fill") }.tag(AppTab.home)
-            ScanView().tabItem { Label("Scan", systemImage: "qrcode.viewfinder") }.tag(AppTab.scan)
-            LocationsView().tabItem { Label("Stock", systemImage: "square.grid.3x3.square") }.tag(AppTab.locations)
-            PlanTabView().tabItem { Label("Plan", systemImage: "map.fill") }.tag(AppTab.plan)
-            RouteView().tabItem { Label("Tournée", systemImage: "figure.walk.motion") }.tag(AppTab.route)
+    @ViewBuilder private func page(_ t: AppTab) -> some View {
+        switch t {
+        case .home: HomeView()
+        case .scan: ScanView()
+        case .locations: LocationsView()
+        case .plan, .plan2D, .plan3D: PlanTabView()
+        case .route: RouteView()
         }
     }
 }
@@ -206,8 +231,14 @@ struct RootView: View {
 // MARK: - Design : verre, fond, couleurs
 enum Theme {
     static let accent = Color(red: 0.36, green: 0.64, blue: 1.0)
-    static let bg = Color(red: 0.03, green: 0.035, blue: 0.055)
-    static let floor = Color(red: 0.09, green: 0.10, blue: 0.14)
+    static func dyn(_ dark: UIColor, _ light: UIColor) -> Color { Color(UIColor { $0.userInterfaceStyle == .dark ? dark : light }) }
+    static let bg = dyn(UIColor(red: 0.03, green: 0.035, blue: 0.055, alpha: 1), UIColor(red: 0.945, green: 0.953, blue: 0.972, alpha: 1))
+    static let floor = dyn(UIColor(red: 0.09, green: 0.10, blue: 0.14, alpha: 1), UIColor(red: 0.90, green: 0.92, blue: 0.96, alpha: 1))
+    static let card = Color.primary.opacity(0.06)
+    static let hairline = Color.primary.opacity(0.10)
+    // Espacements harmonisés
+    static let pad: CGFloat = 14
+    static let gap: CGFloat = 10
     static let route = Color(red: 0.20, green: 0.85, blue: 0.55)
     static let highlight = Color(red: 1.0, green: 0.55, blue: 0.10)
     static let warn = Color(red: 0.95, green: 0.62, blue: 0.18)
@@ -236,11 +267,13 @@ enum Theme {
 }
 
 struct AppBackground: View {
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
+        let k = scheme == .dark ? 1.0 : 0.55
         ZStack {
             Theme.bg
-            RadialGradient(colors: [Theme.accent.opacity(0.20), .clear], center: .topLeading, startRadius: 10, endRadius: 460)
-            RadialGradient(colors: [Color(red: 0.55, green: 0.35, blue: 0.95).opacity(0.12), .clear], center: .bottomTrailing, startRadius: 10, endRadius: 480)
+            RadialGradient(colors: [Theme.accent.opacity(0.20 * k), .clear], center: .topLeading, startRadius: 10, endRadius: 460)
+            RadialGradient(colors: [Color(red: 0.55, green: 0.35, blue: 0.95).opacity(0.12 * k), .clear], center: .bottomTrailing, startRadius: 10, endRadius: 480)
         }
         .ignoresSafeArea()
     }
@@ -262,8 +295,8 @@ struct GlassModifier: ViewModifier {
     }
     private func fallback(_ c: Content) -> some View {
         c.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.14), lineWidth: 0.8))
-            .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.8))
+            .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
     }
 }
 
@@ -316,8 +349,8 @@ struct TourCard: View {
                         .buttonStyle(.bordered)
                 }
             }
-            .padding(14)
-            .glass(24)
+            .padding(12)
+            .glass(20)
         }
     }
 }

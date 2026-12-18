@@ -19,7 +19,7 @@ struct RackElevationView: View {
                 let x0 = post, x1 = size.width - post
                 let glow = 0.5 + 0.5 * sin(t * 4)
                 // fond
-                ctx.fill(Path(roundedRect: CGRect(x: 0, y: top - 2, width: size.width, height: usable + 4), cornerRadius: 4), with: .color(.white.opacity(0.04)))
+                ctx.fill(Path(roundedRect: CGRect(x: 0, y: top - 2, width: size.width, height: usable + 4), cornerRadius: 4), with: .color(Color.primary.opacity(0.04)))
                 // alvéole ciblée
                 if let lid = levelId, let idx = rack.levels.firstIndex(where: { $0.id == lid }) {
                     let y = top + usable - CGFloat(idx + 1) * lh
@@ -54,7 +54,7 @@ struct RackElevationView: View {
                 for (i, lv) in rack.levels.enumerated() {
                     let y = top + usable - CGFloat(i) * lh - lh / 2
                     let on = lv.id == levelId
-                    ctx.draw(Text(String(lv.label.suffix(max(1, lv.label.count - rack.id.count)))).font(.system(size: on ? 13 : 10, weight: .bold)).foregroundStyle(on ? Color.white : Color.white.opacity(0.55)),
+                    ctx.draw(Text(String(lv.label.suffix(max(1, lv.label.count - rack.id.count)))).font(.system(size: on ? 13 : 10, weight: .bold)).foregroundStyle(on ? Color.primary : Color.primary.opacity(0.55)),
                              at: CGPoint(x: size.width / 2, y: y - (counts[lv.id] ?? 0 > 0 ? 0 : 0)))
                 }
             }
@@ -75,17 +75,17 @@ struct RackElevationCard: View {
             let idx = f.zone.levels.firstIndex(where: { $0.id == lid }) ?? 0
             HStack(spacing: 14) {
                 RackElevationView(rack: f.zone, levelId: lid, counts: counts)
-                    .frame(width: 86, height: min(150, CGFloat(max(3, f.zone.levels.count)) * 26 + 12))
+                    .frame(width: 64, height: min(108, CGFloat(max(3, f.zone.levels.count)) * 20 + 10))
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Étagère à viser", systemImage: "scope").font(.caption.weight(.semibold)).foregroundStyle(Theme.highlight)
-                    Text(lv.label).font(.system(.largeTitle, design: .rounded, weight: .bold)).foregroundStyle(.white)
+                    Text(lv.label).font(.system(.title, design: .rounded, weight: .bold)).foregroundStyle(.primary)
                     Text("Rack \(f.zone.label) · niveau \(idx + 1) sur \(f.zone.levels.count)")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Text(heightHint(idx: idx, n: f.zone.levels.count)).font(.footnote.weight(.medium)).foregroundStyle(.white.opacity(0.85))
+                    Text(heightHint(idx: idx, n: f.zone.levels.count)).font(.footnote.weight(.medium)).foregroundStyle(.primary.opacity(0.85))
                 }
                 Spacer(minLength: 0)
             }
-            .padding(12).glass(22).padding(.horizontal, 10)
+            .padding(10).glass(20).padding(.horizontal, Theme.gap)
         }
     }
     private func heightHint(idx: Int, n: Int) -> String {
@@ -123,7 +123,7 @@ struct GuideCard: View {
                 Button { move(1, steps) } label: { Image(systemName: "chevron.right") }.disabled(i >= steps.count - 1)
             }
             .buttonStyle(.bordered).controlSize(.small)
-            .padding(10).glass(20).padding(.horizontal, 10)
+            .padding(10).glass(20).padding(.horizontal, Theme.gap)
         }
     }
     private func fmt(_ m: Double) -> String { m < 10 ? String(format: "%.1f m", m) : "\(Int(m.rounded())) m" }
