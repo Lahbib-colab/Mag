@@ -1,39 +1,46 @@
 import SwiftUI
 
-// MARK: - Formats d'étiquettes (203 DPI = 8 points/mm, tête B1 limitée à 384 px)
+// MARK: - Formats d'étiquettes (points/mm selon la résolution, largeur limitée à la tête d'impression)
 struct NiimbotSize: Identifiable, Hashable {
     let id: Int
     let wmm: Int, hmm: Int
     var name: String { "\(wmm) × \(hmm) mm" }
-    var px: CGSize { CGSize(width: min(NiimbotProtocol.headWidthPx, wmm * 8), height: hmm * 8) }
+    static var ppm: Double { Double(NiimbotProtocol.dpi) / 25.4 }
+    var px: CGSize {
+        CGSize(width: min(Double(NiimbotProtocol.headWidthPx), (Double(wmm) * Self.ppm).rounded()), height: (Double(hmm) * Self.ppm).rounded())
+    }
     static let all: [NiimbotSize] = [
         .init(id: 0, wmm: 50, hmm: 30), .init(id: 1, wmm: 40, hmm: 30), .init(id: 2, wmm: 50, hmm: 20),
         .init(id: 3, wmm: 40, hmm: 20), .init(id: 4, wmm: 30, hmm: 20), .init(id: 5, wmm: 50, hmm: 50), .init(id: 6, wmm: 40, hmm: 60),
     ]
 }
 
-/// Étiquette dessinée au pixel près : QR + code + désignation + emplacement.
+/// Étiquette centrée et remplie : QR à gauche, code en gras, désignation, emplacement en pastille noire.
 struct NiimbotLabelView: View {
     let item: Item
     let size: CGSize
     var body: some View {
-        let s = min(size.width, size.height) / 240
-        let pad = 10 * s
-        let side = min(size.height - pad * 2, size.width * 0.5)
-        HStack(alignment: .center, spacing: 12 * s) {
+        let m = CGFloat(NiimbotSize.ppm)               // pixels par mm
+        let pad = 2.4 * m
+        let side = min(size.height - pad * 2, size.width * 0.46)
+        let hasLoc = item.loc != "—" && !item.loc.isEmpty
+        HStack(alignment: .center, spacing: 3 * m) {
             Image(uiImage: qrImage(item.code)).interpolation(.none).resizable().scaledToFit().frame(width: side, height: side)
-            VStack(alignment: .leading, spacing: 4 * s) {
-                Text(item.code).font(.system(size: 30 * s, weight: .heavy, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.45)
-                Text(item.designation).font(.system(size: 22 * s, weight: .semibold)).lineLimit(size.height > 200 ? 4 : 2).minimumScaleFactor(0.7)
+            VStack(alignment: .leading, spacing: 1.2 * m) {
+                Text(item.code).font(.system(size: 4.8 * m, weight: .heavy, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.4)
+                Text(item.designation).font(.system(size: 3.5 * m, weight: .semibold)).lineLimit(side > 12 * m ? 3 : 2).minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                if item.loc != "—" && !item.loc.isEmpty {
-                    Text(item.loc).font(.system(size: 28 * s, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.5)
+                if hasLoc {
+                    Text(item.loc).font(.system(size: 4.6 * m, weight: .heavy, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.5)
+                        .foregroundStyle(.white).padding(.horizontal, 2 * m).padding(.vertical, 0.8 * m)
+                        .background(Color.black, in: RoundedRectangle(cornerRadius: 1.2 * m))
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: side, maxHeight: side, alignment: .topLeading)
         }
-        .padding(pad)
-        .frame(width: size.width, height: size.height)
+        .padding(.horizontal, pad)
+        .frame(width: size.width, height: size.height, alignment: .center)
         .foregroundStyle(.black)
         .background(Color.white)
         .environment(\.colorScheme, .light)
@@ -65,6 +72,7 @@ struct NiimbotConnectView: View {
     @AppStorage("niimbotSize") private var sizeId = 0
     @AppStorage("niimbotDensity") private var density = 3
     @AppStorage("niimbotRotate") private var rotate = false
+    @AppStorage("niimbotDPI") private var dpi = 300
     @State private var testing = false
     @State private var result: String?
 
@@ -103,9 +111,10 @@ struct NiimbotConnectView: View {
             }
             FormCard(title: "Réglages d'impression", icon: "slider.horizontal.3", tint: .purple) {
                 Picker("Étiquette", selection: $sizeId) { ForEach(NiimbotSize.all) { Text($0.name).tag($0.id) } }
+                Picker("Résolution", selection: $dpi) { Text("300 DPI (B1 récente)").tag(300); Text("203 DPI (B1 classique)").tag(203) }
                 Stepper("Densité : \(density) / 5", value: $density, in: 1...5)
                 Toggle("Pivoter de 90°", isOn: $rotate)
-                Text("Pivoter si votre format est chargé dans le sens de la longueur. Rouleau B1 courant : 50 × 30 mm.").font(.footnote).foregroundStyle(.secondary)
+                Text("Si l'impression paraît trop petite ou coupée, changez la résolution. Pivoter si le rouleau est chargé dans l'autre sens.").font(.footnote).foregroundStyle(.secondary)
             }
             if printer.isConnected {
                 PrimaryButton(title: "Imprimer une étiquette de test", icon: "printer", busy: testing) { Task { await test() } }

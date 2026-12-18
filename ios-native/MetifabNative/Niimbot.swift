@@ -23,7 +23,9 @@ enum NiimbotError: LocalizedError {
 struct NPacket { let cmd: UInt8; let data: [UInt8] }
 
 enum NiimbotProtocol {
-    static let headWidthPx = 384            // B1 : tête de 48 mm à 203 DPI
+    /// Résolution : 300 DPI (tête 576 px) par défaut, 203 DPI (tête 384 px) sur les B1 classiques.
+    static var dpi: Int { let v = UserDefaults.standard.integer(forKey: "niimbotDPI"); return v == 203 ? 203 : 300 }
+    static var headWidthPx: Int { dpi == 203 ? 384 : 576 }
     static let candidateServices = ["E7810A71-73AE-499D-8C15-FAA9AEF0C3F2", "49535343-FE7D-4AE5-8FA9-9FAFD205E455", "0000FF00-0000-1000-8000-00805F9B34FB"].map { CBUUID(string: $0) }
 
     enum Cmd {
