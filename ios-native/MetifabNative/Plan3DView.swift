@@ -51,6 +51,13 @@ struct Plan3DView: View {
     @State private var selected: String?
     @State private var command: CameraCommand?
     @State private var showSettings = false
+    @State private var imm = false
+    @State private var imPlaying = true
+    @State private var imWasPlaying = true
+    @State private var imProgress = 0.0
+    @State private var imSpeed = 1.0
+    @State private var imChase = false
+    @State private var imSeek = UUID()
 
     private func cartons(for floor: Floor) -> [String: [CartonSpec]] {
         var out: [String: [CartonSpec]] = [:]
@@ -80,18 +87,21 @@ struct Plan3DView: View {
                                        autoOrbit: settings.autoOrbit,
                                        freeOrbit: settings.free3D,
                                        ortho: settings.ortho3D,
+                                       immersive: imm, immPlaying: imPlaying, immSpeed: imSpeed, immChase: imChase, immSeekId: imSeek,
+                                       immProgress: $imProgress,
                                        command: command,
                                        onSelect: { selected = $0 })
                             .id(floor.id)
-                        controls
+                        if !imm { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
                     }
+                    .overlay(alignment: .bottom) { if imm { immHUD(legs: nav.legs.filter { $0.floorId == floor.id }) } }
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
                     .padding(.horizontal, Theme.gap)
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
                 }
-                if nav.highlightLabel == nil {
+                if nav.highlightLabel == nil && !imm {
                     Text(settings.free3D ? "1 doigt : tourner · 2 doigts : déplacer · pincer : zoom · double-tap : cadrer" : "Glisser : déplacer · pincer : zoom · ↺ ↻ : pivoter de 90° · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 8).glass(14).padding(.horizontal, Theme.gap).padding(.bottom, 4)
                 }
@@ -108,11 +118,68 @@ struct Plan3DView: View {
                 ZoneSheet(zoneId: s.text).presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false } }
+            .onChange(of: store.activeFloor?.id) { _, _ in imm = false }
         }
     }
 
-    private var controls: some View {
+    private func startImmersion() {
+        imProgress = 0; imPlaying = true; imWasPlaying = true; imSeek = UUID(); imm = true; Haptics.success()
+    }
+
+    /// Distance (unités) au début de chaque consigne, pour afficher l'étape en cours.
+    private func currentStep(legs: [RouteLeg], dist: Double) -> Router.Step? {
+        let steps = Router.steps(legs: legs, unitCm: settings.unitCm, arrival: nav.highlightLabel)
+        var legStart: [Double] = []; var acc = 0.0
+        for l in legs { legStart.append(acc); acc += Router.length(l.points) }
+        var best: Router.Step?
+        for s in steps where s.legIndex < legs.count {
+            let pts = legs[s.legIndex].points
+            let start: Double
+            if s.meters == 0 { start = legStart[s.legIndex] + Router.length(pts) }
+            else { start = legStart[s.legIndex] + Router.length(Array(pts.prefix(s.segIndex + 1))) }
+            if start <= dist + 0.5 { best = s }
+        }
+        return best ?? steps.first
+    }
+
+    private func immHUD(legs: [RouteLeg]) -> some View {
+        let total = max(1, legs.reduce(0.0) { $0 + Router.length($1.points) })
+        let dist = imProgress * total
+        let remaining = settings.metres(max(0, total - dist))
+        let arrived = imProgress >= 0.999
+        let step = currentStep(legs: legs, dist: dist)
+        return VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: arrived ? "mappin.circle.fill" : (step?.icon ?? "figure.walk")).font(.system(size: 26, weight: .bold)).foregroundStyle(arrived ? Theme.highlight : Theme.route).frame(width: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(arrived ? "Arrivé · \(nav.highlightLabel ?? "destination")" : (step?.text ?? "En route")).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text(arrived ? "Itinéraire terminé" : "\(String(format: remaining < 10 ? "%.1f" : "%.0f", remaining)) m restants · \(Int(imProgress * 100)) %").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Button { imm = false; Haptics.tap() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 34).background(Color.primary.opacity(0.1), in: Circle()) }.buttonStyle(.plain)
+            }
+            Slider(value: $imProgress, in: 0...1) { editing in
+                if editing { imWasPlaying = imPlaying; imPlaying = false } else { imPlaying = imWasPlaying && imProgress < 0.999 }
+            }.tint(Theme.route)
+            HStack(spacing: 22) {
+                Button { imProgress = 0; imSeek = UUID(); imPlaying = true; Haptics.tap() } label: { Image(systemName: "arrow.counterclockwise") }
+                Button {
+                    if arrived { imProgress = 0; imSeek = UUID(); imPlaying = true } else { imPlaying.toggle() }
+                    Haptics.tap()
+                } label: { Image(systemName: imPlaying && !arrived ? "pause.fill" : "play.fill").font(.system(size: 22)).frame(width: 44, height: 44).background(Theme.route.opacity(0.25), in: Circle()) }
+                Menu {
+                    ForEach([0.5, 1.0, 2.0, 3.0], id: \.self) { v in Button { imSpeed = v } label: { Label("\(v == 0.5 ? "0,5" : String(Int(v))) ×", systemImage: imSpeed == v ? "checkmark" : "speedometer") } }
+                } label: { Text("\(imSpeed == 0.5 ? "0,5" : String(Int(imSpeed))) ×").font(.subheadline.weight(.bold)).frame(width: 44, height: 34).background(Color.primary.opacity(0.1), in: Capsule()) }
+                Button { imChase.toggle(); imSeek = UUID(); Haptics.tap() } label: { Image(systemName: imChase ? "person.fill.viewfinder" : "eye.fill").foregroundStyle(imChase ? Theme.accent : Color.primary) }
+            }.font(.system(size: 17)).buttonStyle(.plain)
+        }
+        .padding(14).glass(22).padding(10)
+    }
+
+    private func controls(hasRoute: Bool) -> some View {
         VStack(spacing: 10) {
+            if hasRoute { Button { startImmersion() } label: { Image(systemName: "figure.walk").font(.system(size: 16, weight: .bold)).frame(width: 38, height: 38).foregroundStyle(Theme.route).glass(19) }.buttonStyle(.plain).accessibilityLabel("Immersion dans l'itinéraire") }
             ctl("rotate.left", "Pivoter à gauche de 90°") { command = CameraCommand(kind: .rotL) }
             ctl("rotate.right", "Pivoter à droite de 90°") { command = CameraCommand(kind: .rotR) }
             ctl("chevron.up", "Plus de dessus") { command = CameraCommand(kind: .tiltUp) }
@@ -159,6 +226,12 @@ struct SceneContainer: UIViewRepresentable {
     var autoOrbit: Bool
     var freeOrbit: Bool
     var ortho: Bool
+    var immersive: Bool
+    var immPlaying: Bool
+    var immSpeed: Double
+    var immChase: Bool
+    var immSeekId: UUID
+    @Binding var immProgress: Double
     var command: CameraCommand?
     var onSelect: (String) -> Void
 
@@ -188,6 +261,18 @@ struct SceneContainer: UIViewRepresentable {
         co.autoOrbit = autoOrbit
         if co.freeOrbit != freeOrbit { co.freeOrbit = freeOrbit; if !freeOrbit { co.snapView() } }
         if co.ortho != ortho { co.ortho = ortho; co.refreshCamera() }
+        co.immPlaying = immPlaying; co.immSpeed = immSpeed
+        if co.immChase != immChase { co.immChase = immChase }
+        if immersive != co.imm {
+            if immersive {
+                let b = $immProgress
+                co.startImmersion(legs: legs, progress: immProgress, report: { p in b.wrappedValue = p })
+                co.lastSeek = immSeekId
+            } else { co.stopImmersion() }
+        } else if immersive {
+            if co.lastSeek != immSeekId { co.lastSeek = immSeekId; co.seek(immProgress) }
+            else if !immPlaying && abs(immProgress - co.immProgress) > 0.0005 { co.seek(immProgress) }
+        }
         let sig = signature()
         if sig != co.signature {
             co.signature = sig
@@ -250,7 +335,7 @@ struct SceneContainer: UIViewRepresentable {
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
 
         @objc func orbitPan(_ g: UIPanGestureRecognizer) {
-            guard let v = g.view else { return }
+            guard let v = g.view, !imm else { return }
             interacting = g.state == .began || g.state == .changed
             let t = g.translation(in: v); g.setTranslation(.zero, in: v)
             if freeOrbit {
@@ -267,7 +352,7 @@ struct SceneContainer: UIViewRepresentable {
         }
 
         @objc func movePan(_ g: UIPanGestureRecognizer) {
-            guard let v = g.view else { return }
+            guard let v = g.view, !imm else { return }
             interacting = g.state == .began || g.state == .changed
             let t = g.translation(in: v); g.setTranslation(.zero, in: v)
             let k = dist * 0.0016
@@ -278,6 +363,7 @@ struct SceneContainer: UIViewRepresentable {
         }
 
         @objc func zoom(_ g: UIPinchGestureRecognizer) {
+            guard !imm else { return }
             interacting = g.state == .began || g.state == .changed
             dist = min(floorSpan * 3, max(30, dist / Float(g.scale)))
             g.scale = 1
@@ -309,6 +395,7 @@ struct SceneContainer: UIViewRepresentable {
 
         // MARK: Caméra
         private func applyCamera() {
+            if imm { return }
             let cp = cos(pitch), sp = sin(pitch)
             cam?.position = SCNVector3(target.x + dist * cp * sin(yaw), target.y + dist * sp, target.z + dist * cp * cos(yaw))
             // Vecteur « haut » exact de la caméra orbitale : jamais de roulis, plan toujours à l'endroit (turntable CAO).
@@ -352,6 +439,109 @@ struct SceneContainer: UIViewRepresentable {
         }
 
         func refreshCamera() { applyCamera() }
+
+        // MARK: Immersion (visite guidée de l'itinéraire à la première personne ou en suivi)
+        var imm = false
+        var immPlaying = true
+        var immSpeed = 1.0
+        var immChase = false
+        var immProgress = 0.0
+        var lastSeek: UUID?
+        private var immPath: [SCNVector3] = []
+        private var immCum: [Float] = []
+        private var immDir = SCNVector3(0, 0, -1)
+        private var immInit = false
+        private var immAvatar: SCNNode?
+        var immReport: (Double) -> Void = { _ in }
+        private var lastReport: TimeInterval = 0
+        var immTotal: Float { immCum.last ?? 0 }
+
+        func startImmersion(legs: [RouteLeg], progress: Double, report: @escaping (Double) -> Void) {
+            var pts: [SCNVector3] = []
+            for l in legs { for p in l.points {
+                let v = SCNVector3(Float(p.x), 0, Float(p.y))
+                if let last = pts.last, hypot(v.x - last.x, v.z - last.z) < 0.01 { continue }
+                pts.append(v)
+            } }
+            guard pts.count > 1 else { return }
+            var cum: [Float] = [0]
+            for i in 1..<pts.count { cum.append(cum[i - 1] + hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z)) }
+            immPath = pts; immCum = cum; immReport = report
+            imm = true; immProgress = progress; immInit = false
+            cam?.camera?.usesOrthographicProjection = false
+            cam?.camera?.zNear = 0.5
+            ensureAvatar()
+            immApply(dt: 1)
+        }
+
+        func stopImmersion() {
+            imm = false
+            immAvatar?.removeFromParentNode(); immAvatar = nil
+            cam?.camera?.fieldOfView = 45
+            cam?.camera?.zNear = 1
+            applyCamera()
+        }
+
+        func seek(_ p: Double) { immProgress = min(1, max(0, p)); immInit = false; immApply(dt: 1) }
+
+        private func ensureAvatar() {
+            guard immAvatar == nil, let root = view?.scene?.rootNode else { return }
+            let n = SCNNode()
+            let body = SCNCapsule(capRadius: 2.2, height: 9)
+            let hl = UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
+            let m = SCNMaterial(); m.lightingModel = .physicallyBased; m.diffuse.contents = hl; m.emission.contents = hl.withAlphaComponent(0.6); m.roughness.contents = 0.4
+            body.materials = [m]
+            let b = SCNNode(geometry: body); b.position = SCNVector3(0, 4.6, 0); n.addChildNode(b)
+            let cone = SCNCone(topRadius: 0, bottomRadius: 1.8, height: 4); cone.materials = [m]
+            let c = SCNNode(geometry: cone); c.eulerAngles = SCNVector3(Float.pi / 2, 0, 0); c.position = SCNVector3(0, 5, 3.6); n.addChildNode(c)
+            root.addChildNode(n); immAvatar = n
+        }
+
+        private func immPoint(at d: Float) -> SCNVector3 {
+            let total = immTotal
+            let n = immPath.count
+            if d >= total {
+                let a = immPath[n - 2], b = immPath[n - 1]
+                let L = max(0.001, immCum[n - 1] - immCum[n - 2]), k = (d - total) / L
+                return SCNVector3(b.x + (b.x - a.x) * k, 0, b.z + (b.z - a.z) * k)
+            }
+            let dd = max(0, d)
+            var i = 1
+            while i < n - 1 && immCum[i] < dd { i += 1 }
+            let seg = max(0.001, immCum[i] - immCum[i - 1]), t = (dd - immCum[i - 1]) / seg
+            let a = immPath[i - 1], b = immPath[i]
+            return SCNVector3(a.x + (b.x - a.x) * t, 0, a.z + (b.z - a.z) * t)
+        }
+
+        private func immApply(dt: Float) {
+            guard imm, let camNode = cam, immPath.count > 1 else { return }
+            let d = Float(immProgress) * immTotal
+            let p = immPoint(at: d)
+            let ahead = immPoint(at: d + (immChase ? 22 : 34))
+            var dx = ahead.x - p.x, dz = ahead.z - p.z
+            let l = hypot(dx, dz)
+            if l > 0.001 { dx /= l; dz /= l } else { dx = immDir.x; dz = immDir.z }
+            if !immInit { immDir = SCNVector3(dx, 0, dz); immInit = true }
+            else {
+                let k = 1 - exp(-dt * 4.5)
+                var nx = immDir.x + (dx - immDir.x) * k, nz = immDir.z + (dz - immDir.z) * k
+                let nl = hypot(nx, nz)
+                if nl > 0.001 { nx /= nl; nz /= nl } else { nx = dx; nz = dz }
+                immDir = SCNVector3(nx, 0, nz)
+            }
+            let up = SCNVector3(0, 1, 0), front = SCNVector3(0, 0, -1)
+            camNode.camera?.fieldOfView = immChase ? 55 : 72
+            if immChase {
+                camNode.position = SCNVector3(p.x - immDir.x * 34, 26, p.z - immDir.z * 34)
+                camNode.look(at: SCNVector3(p.x + immDir.x * 14, 6, p.z + immDir.z * 14), up: up, localFront: front)
+            } else {
+                camNode.position = SCNVector3(p.x, 17, p.z)
+                camNode.look(at: SCNVector3(p.x + immDir.x * 30, 14.5, p.z + immDir.z * 30), up: up, localFront: front)
+            }
+            immAvatar?.position = SCNVector3(p.x, 0, p.z)
+            immAvatar?.isHidden = !immChase
+            immAvatar?.eulerAngles = SCNVector3(0, atan2(immDir.x, immDir.z), 0)
+        }
         private func snappedYaw() -> Float { (yaw / (.pi / 4)).rounded() * (.pi / 4) }
 
         private func applyPreset(_ p: ViewPreset) {
@@ -371,6 +561,15 @@ struct SceneContainer: UIViewRepresentable {
         func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
             let dt = lastTime == 0 ? 0 : Float(time - lastTime)
             lastTime = time
+            if imm {
+                let step = dt < 0.2 ? dt : 0
+                if immPlaying && immProgress < 1 {
+                    immProgress = min(1, immProgress + Double(step) * immSpeed * 22 / Double(max(1, immTotal)))
+                }
+                immApply(dt: step)
+                if time - lastReport > 0.1 || immProgress >= 1 { lastReport = time; let p = immProgress; DispatchQueue.main.async { [weak self] in self?.immReport(p) } }
+                return
+            }
             if autoOrbit && !interacting && dt < 0.2 { yaw += dt * 0.18; applyCamera() }
         }
 
@@ -399,6 +598,7 @@ struct SceneContainer: UIViewRepresentable {
             v.scene = scene
             v.pointOfView = camNode
             applyCamera()
+            if imm { immAvatar = nil; ensureAvatar(); immInit = false; immApply(dt: 1) }
         }
     }
 }
