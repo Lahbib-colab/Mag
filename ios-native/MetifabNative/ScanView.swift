@@ -147,7 +147,8 @@ struct ScanView: View {
     }
 
     private func handle(_ raw: String) {
-        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var code = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if code.lowercased().hasPrefix("art:") { code = String(code.dropFirst(4)).trimmingCharacters(in: .whitespaces) }
         guard !code.isEmpty else { return }
         let norm = code.uppercased().replacingOccurrences(of: " ", with: "")
         func n(_ s: String) -> String { s.uppercased().replacingOccurrences(of: " ", with: "") }

@@ -28,16 +28,15 @@ struct LocationsView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("", selection: $mode) {
-                    Text("Racks").tag(0); Text("Pièces").tag(1); Text("Stock réel").tag(2)
+                    Text("Pièces").tag(1); Text("Racks").tag(0); Text("Stock réel").tag(2)
                 }.pickerStyle(.segmented).padding()
-                if mode == 0 { racksList } else if mode == 1 { itemsList } else { StockReelView() }
+                if mode == 0 { racksList } else if mode == 1 { PiecesView() } else { StockReelView() }
             }
             .scrollContentBackground(.hidden)
             .background(AppBackground())
             .onAppear { mode = nav.locationsMode }
             .onChange(of: nav.locationsMode) { _, v in mode = v }
             .navigationTitle("Stock")
-            .searchable(text: $search, prompt: mode == 0 ? "Rechercher un rack" : "Code, désignation, emplacement")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
@@ -73,6 +72,13 @@ struct LocationsView: View {
 
     private var racksList: some View {
         List {
+            Section {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Rechercher un rack", text: $search).autocorrectionDisabled()
+                }
+                .padding(.horizontal, 14).padding(.vertical, 11).background(Theme.card, in: Capsule())
+            }.listRowBackground(Color.clear).listRowSeparator(.hidden)
             ForEach(store.floors) { f in
                 let racks = f.zones.filter { $0.isRack && (search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) || $0.label.localizedCaseInsensitiveContains(search)) }
                 if !racks.isEmpty {

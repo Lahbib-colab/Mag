@@ -27,7 +27,7 @@ enum PlanMode: Int { case d2, d3 }
 final class Nav: ObservableObject {
     @Published var current: AppTab = .home
     @Published var planMode: PlanMode = .d2
-    @Published var locationsMode = 0
+    @Published var locationsMode = 1
     @Published var highlightZoneId: String?
     @Published var highlightLabel: String?
     @Published var highlightLevelId: String?

@@ -178,13 +178,34 @@ final class Store: ObservableObject {
     }
 
     // MARK: Pièces
-    func addItem(designation: String, code: String, loc: String, qty: Double) {
-        items.append(Item(id: idCounter, designation: designation, code: code, loc: loc.isEmpty ? "—" : loc, qty: qty))
-        idCounter += 1
+    /// Comme la web app : jamais de doublon de code ; une pièce déjà connue est mise à jour et repasse « à récupérer ».
+    func addItem(designation: String, code: String, loc: String, qty: Double = 1) {
+        let d = designation.trimmingCharacters(in: .whitespaces).isEmpty ? "Sans nom" : designation.trimmingCharacters(in: .whitespaces)
+        let c = code.trimmingCharacters(in: .whitespaces).isEmpty ? "—" : code.trimmingCharacters(in: .whitespaces)
+        let l = loc.trimmingCharacters(in: .whitespaces).isEmpty ? "—" : loc.trimmingCharacters(in: .whitespaces)
+        if c != "—", let i = items.firstIndex(where: { $0.code.lowercased() == c.lowercased() }) {
+            items[i].designation = d; items[i].loc = l; items[i].done = false
+        } else {
+            items.append(Item(id: idCounter, designation: d, code: c, loc: l, qty: qty))
+            idCounter += 1
+        }
+        remember(code: c, designation: d, loc: l)
     }
     func update(_ item: Item) {
         if let i = items.firstIndex(where: { $0.id == item.id }) { items[i] = item }
+        remember(code: item.code, designation: item.designation, loc: item.loc)
     }
+    /// Mémorisation silencieuse (banque de codes), comme rememberCode() de la web app.
+    func remember(code: String, designation: String, loc: String) {
+        let c = code.trimmingCharacters(in: .whitespaces)
+        guard !c.isEmpty, c != "—" else { return }
+        bank[c.lowercased()] = BankEntry(code: c, designation: designation, loc: loc == "—" ? "" : loc)
+    }
+    func markAll(_ ids: [Int], done: Bool) {
+        let set = Set(ids)
+        for i in items.indices where set.contains(items[i].id) { items[i].done = done }
+    }
+    func clearDone() { items.removeAll { $0.done } }
     func delete(_ item: Item) { items.removeAll { $0.id == item.id } }
     func toggleDone(_ item: Item) {
         if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].done.toggle() }

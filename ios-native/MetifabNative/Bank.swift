@@ -20,23 +20,23 @@ struct BankView: View {
         List {
             Section {
                 Button { showImporter = true } label: { Label("Importer depuis la web app (.json)", systemImage: "square.and.arrow.down") }
-                Text("Dans la web app : Réglages > Données > « Exporter les emplacements mémorisés ». Les fichiers se fusionnent : rien n'est effacé.")
+                Text("Retrouve l'emplacement de n'importe quel code déjà scanné ou ajouté un jour — même supprimé ou récupéré de ta liste. Import : web app > Réglages > Données > « Exporter les emplacements mémorisés ».")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section("\(rows.count) emplacement(s)") {
                 ForEach(rows) { e in
                     let inList = store.items.contains { $0.code.lowercased() == e.id }
                     let m = store.match(e.loc)
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(e.designation.isEmpty ? e.code : e.designation).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Text(e.code).font(.caption.monospaced()).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        (Text(e.code).font(.system(.subheadline, design: .monospaced, weight: .bold)) + Text(e.designation.isEmpty ? "" : " — " + e.designation).font(.subheadline).foregroundStyle(.secondary))
+                            .lineLimit(2)
+                        Spacer(minLength: 4)
+                        if !e.loc.isEmpty {
+                            Label(e.loc, systemImage: "mappin.and.ellipse").font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                                .foregroundStyle(m == nil ? Theme.warn : Color.purple).padding(.horizontal, 10).padding(.vertical, 4)
+                                .background((m == nil ? Theme.warn : Color.purple).opacity(0.14), in: Capsule())
                         }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(e.loc.isEmpty ? "—" : e.loc).font(.subheadline.monospaced()).foregroundStyle(m == nil && !e.loc.isEmpty ? Theme.warn : Theme.accent)
-                            if inList { Text("dans la liste").font(.caption2).foregroundStyle(.secondary) }
-                        }
+                        if inList { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.route) }
                     }
                     .contentShape(Rectangle())
                     .onTapGesture {
