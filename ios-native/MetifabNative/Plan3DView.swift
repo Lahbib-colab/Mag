@@ -2,7 +2,7 @@ import SwiftUI
 import SceneKit
 
 struct CameraCommand: Equatable {
-    enum Kind: Equatable { case iso, top, front, focus }
+    enum Kind: Equatable { case iso, top, front, focus, rotL, rotR, tiltUp, tiltDown }
     var id = UUID()
     var kind: Kind
 }
@@ -48,6 +48,7 @@ struct Plan3DView: View {
                                        legs: nav.legs.filter { $0.floorId == floor.id },
                                        opts: SceneOptions(shadows: settings.shadows3D, props: settings.props3D, bloom: settings.bloom3D, labels: settings.showLabels, ambiance: settings.ambiance3D),
                                        autoOrbit: settings.autoOrbit,
+                                       freeOrbit: settings.free3D,
                                        command: command,
                                        onSelect: { selected = $0 })
                             .id(floor.id)
@@ -60,7 +61,7 @@ struct Plan3DView: View {
                     ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
                 }
                 if nav.highlightLabel == nil {
-                    Text("1 doigt : tourner · 2 doigts : déplacer · pincer : zoom · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
+                    Text(settings.free3D ? "1 doigt : tourner · 2 doigts : déplacer · pincer : zoom · double-tap : cadrer" : "Glisser : déplacer · pincer : zoom · ↺ ↻ : pivoter de 90° · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 8).glass(14).padding(.horizontal, Theme.gap).padding(.bottom, 4)
                 }
             }
@@ -81,7 +82,11 @@ struct Plan3DView: View {
 
     private var controls: some View {
         VStack(spacing: 10) {
-            ctl("cube.transparent", "Vue isométrique") { command = CameraCommand(kind: .iso) }
+            ctl("rotate.left", "Pivoter à gauche de 90°") { command = CameraCommand(kind: .rotL) }
+            ctl("rotate.right", "Pivoter à droite de 90°") { command = CameraCommand(kind: .rotR) }
+            ctl("chevron.up", "Plus de dessus") { command = CameraCommand(kind: .tiltUp) }
+            ctl("chevron.down", "Plus de face") { command = CameraCommand(kind: .tiltDown) }
+            ctl("cube.transparent", "Vue d'ensemble") { command = CameraCommand(kind: .iso) }
             ctl("arrow.down.to.line", "Vue de dessus") { command = CameraCommand(kind: .top) }
             ctl("rectangle.portrait.arrowtriangle.2.outward", "Vue de face") { command = CameraCommand(kind: .front) }
             if nav.highlightZoneId != nil { ctl("scope", "Cadrer la cible") { command = CameraCommand(kind: .focus) } }
@@ -110,6 +115,7 @@ struct SceneContainer: UIViewRepresentable {
     var legs: [RouteLeg]
     var opts: SceneOptions
     var autoOrbit: Bool
+    var freeOrbit: Bool
     var command: CameraCommand?
     var onSelect: (String) -> Void
 
@@ -126,7 +132,7 @@ struct SceneContainer: UIViewRepresentable {
         v.delegate = co
         co.installGestures(on: v)
         co.onSelect = onSelect
-        co.autoOrbit = autoOrbit
+        co.autoOrbit = autoOrbit; co.freeOrbit = freeOrbit
         co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: highlightLevel, label: highlightLabel, legs: legs, opts: opts, resetCamera: true)
         co.signature = signature()
         co.lastHighlight = highlight
@@ -137,6 +143,7 @@ struct SceneContainer: UIViewRepresentable {
         let co = context.coordinator
         co.onSelect = onSelect
         co.autoOrbit = autoOrbit
+        if co.freeOrbit != freeOrbit { co.freeOrbit = freeOrbit; if !freeOrbit { co.snapView() } }
         let sig = signature()
         if sig != co.signature {
             co.signature = sig
@@ -168,14 +175,15 @@ struct SceneContainer: UIViewRepresentable {
         var lastHighlight: String?
         var lastCommand: UUID?
         var autoOrbit = false
+        var freeOrbit = false
         private var interacting = false
         private var lastTime: TimeInterval = 0
 
         private var cam: SCNNode?
         private var animNode = SCNNode()
         private var target = SCNVector3(0, 0, 0)
-        private var yaw: Float = .pi / 4
-        private var pitch: Float = 0.75
+        private var yaw: Float = 0
+        private var pitch: Float = 0.85
         private var dist: Float = 400
         private var centers: [String: SCNVector3] = [:]
         private var floorCenter = SCNVector3(0, 0, 0)
@@ -200,8 +208,16 @@ struct SceneContainer: UIViewRepresentable {
             guard let v = g.view else { return }
             interacting = g.state == .began || g.state == .changed
             let t = g.translation(in: v); g.setTranslation(.zero, in: v)
-            yaw -= Float(t.x) * 0.008
-            pitch = min(1.52, max(0.05, pitch + Float(t.y) * 0.006))
+            if freeOrbit {
+                yaw -= Float(t.x) * 0.008
+                pitch = min(1.52, max(0.05, pitch + Float(t.y) * 0.006))
+            } else {
+                // Mode droit : un doigt déplace le plan, la vue reste alignée sur les axes
+                let k = dist * 0.0016
+                let right = SCNVector3(cos(yaw), 0, -sin(yaw)), fwd = SCNVector3(-sin(yaw), 0, -cos(yaw))
+                target.x += -right.x * Float(t.x) * k + fwd.x * Float(t.y) * k
+                target.z += -right.z * Float(t.x) * k + fwd.z * Float(t.y) * k
+            }
             applyCamera()
         }
 
@@ -272,12 +288,21 @@ struct SceneContainer: UIViewRepresentable {
 
         func run(_ kind: CameraCommand.Kind, highlight: String?) {
             switch kind {
-            case .iso: animate(target: floorCenter, yaw: .pi / 4, pitch: 0.75, dist: floorSpan * 1.25)
-            case .top: animate(target: floorCenter, yaw: 0, pitch: 1.5, dist: floorSpan * 1.15)
-            case .front: animate(target: floorCenter, yaw: 0, pitch: 0.2, dist: floorSpan * 1.1)
+            case .iso: animate(target: floorCenter, yaw: freeOrbit ? .pi / 4 : 0, pitch: 0.85, dist: floorSpan * 1.25)
+            case .top: animate(target: floorCenter, yaw: snappedYaw(), pitch: 1.5, dist: floorSpan * 1.15)
+            case .front: animate(target: floorCenter, yaw: snappedYaw(), pitch: 0.2, dist: floorSpan * 1.1)
+            case .rotL: animate(target: target, yaw: snappedYaw() - .pi / 2, pitch: pitch, dist: dist, duration: 0.55)
+            case .rotR: animate(target: target, yaw: snappedYaw() + .pi / 2, pitch: pitch, dist: dist, duration: 0.55)
+            case .tiltUp: animate(target: target, yaw: yaw, pitch: min(1.5, pitch + 0.25), dist: dist, duration: 0.4)
+            case .tiltDown: animate(target: target, yaw: yaw, pitch: max(0.2, pitch - 0.25), dist: dist, duration: 0.4)
             case .focus: if let h = highlight { focus(zoneId: h) } else { run(.iso, highlight: nil) }
             }
         }
+
+        private func snappedYaw() -> Float { (yaw / (.pi / 2)).rounded() * (.pi / 2) }
+
+        /// Remet la vue d'aplomb (alignée sur les axes) quand on quitte la rotation libre.
+        func snapView() { animate(target: target, yaw: snappedYaw(), pitch: min(1.5, max(0.3, pitch)), dist: dist, duration: 0.5) }
 
         func focus(zoneId: String) {
             guard let c = centers[zoneId] else { return }
@@ -310,7 +335,7 @@ struct SceneContainer: UIViewRepresentable {
             scene.rootNode.addChildNode(camNode)
             self.cam = camNode
             if resetCamera || dist < 1 {
-                target = floorCenter; yaw = .pi / 4; pitch = 0.75; dist = floorSpan * 1.25
+                target = floorCenter; yaw = 0; pitch = 0.85; dist = floorSpan * 1.25
             }
             v.scene = scene
             v.pointOfView = camNode

@@ -22,6 +22,7 @@ final class Settings: ObservableObject {
     @Published var bloom3D: Bool { didSet { d.set(bloom3D, forKey: "bloom3D") } }
     @Published var ambiance3D: Int { didSet { d.set(ambiance3D, forKey: "ambiance3D") } }
     @Published var autoOrbit: Bool { didSet { d.set(autoOrbit, forKey: "autoOrbit") } }
+    @Published var free3D: Bool { didSet { d.set(free3D, forKey: "free3D") } }
     // Interface
     @Published var haptics: Bool { didSet { d.set(haptics, forKey: "haptics"); Haptics.enabled = haptics } }
     @Published var appearance: Int { didSet { d.set(appearance, forKey: "appearance") } }          // 0 système, 1 sombre, 2 clair
@@ -42,7 +43,7 @@ final class Settings: ObservableObject {
         gridSize = n("gridSize", 5); showGrid = b("showGrid", false); rotationStep = n("rotationStep", 90)
         unitCm = n("unitCm", 10); showLabels = b("showLabels", true); showBadges = b("showBadges", true); animateRoute = b("animateRoute", true)
         shadows3D = b("shadows3D", true); props3D = b("props3D", true); bloom3D = b("bloom3D", true)
-        ambiance3D = Int(n("ambiance3D", 0)); autoOrbit = b("autoOrbit", false)
+        ambiance3D = Int(n("ambiance3D", 0)); autoOrbit = b("autoOrbit", false); free3D = b("free3D", false)
         haptics = b("haptics", true)
         appearance = Int(n("appearance", 0)); barOpacity = n("barOpacity", 0.85); barLabels = b("barLabels", true)
         let sd = UserDefaults.standard
@@ -96,6 +97,7 @@ struct SettingsView: View {
                     Toggle("Ombres portées", isOn: $settings.shadows3D)
                     Toggle("Cartons et accessoires", isOn: $settings.props3D)
                     Toggle("Éclat lumineux (bloom)", isOn: $settings.bloom3D)
+                    Toggle("Rotation libre (1 doigt)", isOn: $settings.free3D)
                     Toggle("Rotation automatique", isOn: $settings.autoOrbit)
                 }
 
