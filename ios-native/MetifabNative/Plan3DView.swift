@@ -1,8 +1,38 @@
 import SwiftUI
 import SceneKit
 
+/// Vues normalisées comme dans un logiciel de CAO (axe vertical fixe, plan jamais retourné).
+enum ViewPreset: String, CaseIterable, Identifiable {
+    case top = "Dessus", front = "Face", back = "Arrière", left = "Gauche", right = "Droite"
+    case isoSE = "Isométrique SE", isoSW = "Isométrique SO", isoNE = "Isométrique NE", isoNW = "Isométrique NO"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .top: return "square.dashed"
+        case .front, .back, .left, .right: return "rectangle"
+        default: return "cube"
+        }
+    }
+    /// (lacet, inclinaison) en radians — isométrique réel : 45° / 35,264°.
+    var angles: (Float, Float) {
+        let iso: Float = 0.61548
+        switch self {
+        case .top: return (0, .pi / 2)
+        case .front: return (0, 0)
+        case .back: return (.pi, 0)
+        case .right: return (.pi / 2, 0)
+        case .left: return (-.pi / 2, 0)
+        case .isoSE: return (.pi / 4, iso)
+        case .isoSW: return (-.pi / 4, iso)
+        case .isoNE: return (3 * .pi / 4, iso)
+        case .isoNW: return (-3 * .pi / 4, iso)
+        }
+    }
+    var lateral: Bool { self == .front || self == .back || self == .left || self == .right }
+}
+
 struct CameraCommand: Equatable {
-    enum Kind: Equatable { case iso, top, front, focus, rotL, rotR, tiltUp, tiltDown }
+    enum Kind: Equatable { case iso, top, front, focus, rotL, rotR, tiltUp, tiltDown, preset(ViewPreset) }
     var id = UUID()
     var kind: Kind
 }
@@ -49,6 +79,7 @@ struct Plan3DView: View {
                                        opts: SceneOptions(shadows: settings.shadows3D, props: settings.props3D, bloom: settings.bloom3D, labels: settings.showLabels, ambiance: settings.ambiance3D),
                                        autoOrbit: settings.autoOrbit,
                                        freeOrbit: settings.free3D,
+                                       ortho: settings.ortho3D,
                                        command: command,
                                        onSelect: { selected = $0 })
                             .id(floor.id)
@@ -86,9 +117,20 @@ struct Plan3DView: View {
             ctl("rotate.right", "Pivoter à droite de 90°") { command = CameraCommand(kind: .rotR) }
             ctl("chevron.up", "Plus de dessus") { command = CameraCommand(kind: .tiltUp) }
             ctl("chevron.down", "Plus de face") { command = CameraCommand(kind: .tiltDown) }
-            ctl("cube.transparent", "Vue d'ensemble") { command = CameraCommand(kind: .iso) }
-            ctl("arrow.down.to.line", "Vue de dessus") { command = CameraCommand(kind: .top) }
-            ctl("rectangle.portrait.arrowtriangle.2.outward", "Vue de face") { command = CameraCommand(kind: .front) }
+            Menu {
+                Section("Vues normalisées") {
+                    ForEach([ViewPreset.top, .front, .back, .left, .right]) { p in Button { command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
+                }
+                Section("Isométrique") {
+                    ForEach([ViewPreset.isoSE, .isoSW, .isoNE, .isoNW]) { p in Button { command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
+                }
+            } label: {
+                Image(systemName: "cube.transparent").font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38).glass(19)
+            }
+            Button { settings.ortho3D.toggle(); Haptics.tap() } label: {
+                Image(systemName: settings.ortho3D ? "square.grid.3x3.square" : "perspective").font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38)
+                    .foregroundStyle(settings.ortho3D ? Theme.accent : Color.primary).glass(19)
+            }.buttonStyle(.plain).accessibilityLabel("Projection orthographique")
             if nav.highlightZoneId != nil { ctl("scope", "Cadrer la cible") { command = CameraCommand(kind: .focus) } }
             Button { settings.autoOrbit.toggle(); Haptics.tap() } label: {
                 Image(systemName: "rotate.3d").font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38)
@@ -116,6 +158,7 @@ struct SceneContainer: UIViewRepresentable {
     var opts: SceneOptions
     var autoOrbit: Bool
     var freeOrbit: Bool
+    var ortho: Bool
     var command: CameraCommand?
     var onSelect: (String) -> Void
 
@@ -132,7 +175,7 @@ struct SceneContainer: UIViewRepresentable {
         v.delegate = co
         co.installGestures(on: v)
         co.onSelect = onSelect
-        co.autoOrbit = autoOrbit; co.freeOrbit = freeOrbit
+        co.autoOrbit = autoOrbit; co.freeOrbit = freeOrbit; co.ortho = ortho
         co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: highlightLevel, label: highlightLabel, legs: legs, opts: opts, resetCamera: true)
         co.signature = signature()
         co.lastHighlight = highlight
@@ -144,6 +187,7 @@ struct SceneContainer: UIViewRepresentable {
         co.onSelect = onSelect
         co.autoOrbit = autoOrbit
         if co.freeOrbit != freeOrbit { co.freeOrbit = freeOrbit; if !freeOrbit { co.snapView() } }
+        if co.ortho != ortho { co.ortho = ortho; co.refreshCamera() }
         let sig = signature()
         if sig != co.signature {
             co.signature = sig
@@ -176,14 +220,15 @@ struct SceneContainer: UIViewRepresentable {
         var lastCommand: UUID?
         var autoOrbit = false
         var freeOrbit = false
+        var ortho = false
         private var interacting = false
         private var lastTime: TimeInterval = 0
 
         private var cam: SCNNode?
         private var animNode = SCNNode()
         private var target = SCNVector3(0, 0, 0)
-        private var yaw: Float = 0
-        private var pitch: Float = 0.85
+        private var yaw: Float = .pi / 4
+        private var pitch: Float = 0.61548
         private var dist: Float = 400
         private var centers: [String: SCNVector3] = [:]
         private var floorCenter = SCNVector3(0, 0, 0)
@@ -210,7 +255,7 @@ struct SceneContainer: UIViewRepresentable {
             let t = g.translation(in: v); g.setTranslation(.zero, in: v)
             if freeOrbit {
                 yaw -= Float(t.x) * 0.008
-                pitch = min(1.52, max(0.05, pitch + Float(t.y) * 0.006))
+                pitch = min(.pi / 2, max(0, pitch + Float(t.y) * 0.006))
             } else {
                 // Mode droit : un doigt déplace le plan, la vue reste alignée sur les axes
                 let k = dist * 0.0016
@@ -266,7 +311,13 @@ struct SceneContainer: UIViewRepresentable {
         private func applyCamera() {
             let cp = cos(pitch), sp = sin(pitch)
             cam?.position = SCNVector3(target.x + dist * cp * sin(yaw), target.y + dist * sp, target.z + dist * cp * cos(yaw))
-            cam?.look(at: target)
+            // Vecteur « haut » exact de la caméra orbitale : jamais de roulis, plan toujours à l'endroit (turntable CAO).
+            let up = SCNVector3(-sp * sin(yaw), cp, -sp * cos(yaw))
+            cam?.look(at: target, up: up, localFront: SCNVector3(0, 0, -1))
+            if let c = cam?.camera {
+                c.usesOrthographicProjection = ortho
+                if ortho { c.orthographicScale = Double(dist) * tan(22.5 * Double.pi / 180) }
+            }
         }
 
         private func animate(target t: SCNVector3, yaw ny: Float, pitch np: Float, dist nd: Float, duration: Double = 0.8) {
@@ -288,21 +339,29 @@ struct SceneContainer: UIViewRepresentable {
 
         func run(_ kind: CameraCommand.Kind, highlight: String?) {
             switch kind {
-            case .iso: animate(target: floorCenter, yaw: freeOrbit ? .pi / 4 : 0, pitch: 0.85, dist: floorSpan * 1.25)
-            case .top: animate(target: floorCenter, yaw: snappedYaw(), pitch: 1.5, dist: floorSpan * 1.15)
-            case .front: animate(target: floorCenter, yaw: snappedYaw(), pitch: 0.2, dist: floorSpan * 1.1)
+            case .iso: applyPreset(.isoSE)
+            case .top: applyPreset(.top)
+            case .front: applyPreset(.front)
+            case .preset(let p): applyPreset(p)
             case .rotL: animate(target: target, yaw: snappedYaw() - .pi / 2, pitch: pitch, dist: dist, duration: 0.55)
             case .rotR: animate(target: target, yaw: snappedYaw() + .pi / 2, pitch: pitch, dist: dist, duration: 0.55)
-            case .tiltUp: animate(target: target, yaw: yaw, pitch: min(1.5, pitch + 0.25), dist: dist, duration: 0.4)
-            case .tiltDown: animate(target: target, yaw: yaw, pitch: max(0.2, pitch - 0.25), dist: dist, duration: 0.4)
+            case .tiltUp: animate(target: target, yaw: yaw, pitch: min(.pi / 2, pitch + 0.25), dist: dist, duration: 0.4)
+            case .tiltDown: animate(target: target, yaw: yaw, pitch: max(0, pitch - 0.25), dist: dist, duration: 0.4)
             case .focus: if let h = highlight { focus(zoneId: h) } else { run(.iso, highlight: nil) }
             }
         }
 
-        private func snappedYaw() -> Float { (yaw / (.pi / 2)).rounded() * (.pi / 2) }
+        func refreshCamera() { applyCamera() }
+        private func snappedYaw() -> Float { (yaw / (.pi / 4)).rounded() * (.pi / 4) }
+
+        private func applyPreset(_ p: ViewPreset) {
+            let (y, pt) = p.angles
+            let t = SCNVector3(floorCenter.x, p.lateral ? 16 : 0, floorCenter.z)
+            animate(target: t, yaw: y, pitch: pt, dist: floorSpan * (p == .top ? 1.15 : p.lateral ? 1.1 : 1.25))
+        }
 
         /// Remet la vue d'aplomb (alignée sur les axes) quand on quitte la rotation libre.
-        func snapView() { animate(target: target, yaw: snappedYaw(), pitch: min(1.5, max(0.3, pitch)), dist: dist, duration: 0.5) }
+        func snapView() { animate(target: target, yaw: snappedYaw(), pitch: min(.pi / 2, max(0, pitch)), dist: dist, duration: 0.5) }
 
         func focus(zoneId: String) {
             guard let c = centers[zoneId] else { return }
@@ -335,7 +394,7 @@ struct SceneContainer: UIViewRepresentable {
             scene.rootNode.addChildNode(camNode)
             self.cam = camNode
             if resetCamera || dist < 1 {
-                target = floorCenter; yaw = 0; pitch = 0.85; dist = floorSpan * 1.25
+                target = floorCenter; yaw = .pi / 4; pitch = 0.61548; dist = floorSpan * 1.25
             }
             v.scene = scene
             v.pointOfView = camNode
