@@ -42,6 +42,7 @@ struct CartonSpec: Hashable { var level: Int; var status: Int; var seed: Int }
 struct SceneOptions: Equatable {
     var shadows = true, props = true, bloom = true, labels = true
     var ambiance = 0
+    var ceiling: CGFloat = 40
 }
 
 struct Plan3DView: View {
@@ -83,7 +84,7 @@ struct Plan3DView: View {
                                        highlightLabel: nav.highlightLabel,
                                        highlightLevel: nav.highlightLevelId,
                                        legs: nav.legs.filter { $0.floorId == floor.id },
-                                       opts: SceneOptions(shadows: settings.shadows3D, props: settings.props3D, bloom: settings.bloom3D, labels: settings.showLabels, ambiance: settings.ambiance3D),
+                                       opts: SceneOptions(shadows: settings.shadows3D, props: settings.props3D, bloom: settings.bloom3D, labels: settings.showLabels, ambiance: settings.ambiance3D, ceiling: CGFloat(settings.ceilingM * 100 / max(1, settings.unitCm))),
                                        autoOrbit: settings.autoOrbit,
                                        freeOrbit: settings.free3D,
                                        ortho: settings.ortho3D,
@@ -293,7 +294,7 @@ struct SceneContainer: UIViewRepresentable {
         let k = cartons.keys.sorted().map { "\($0):\(cartons[$0]!.count)" }.joined(separator: ",")
         let l = legs.map { "\($0.points.count)-\(Int(Router.length($0.points)))" }.joined(separator: ",")
         let z = floor.zones.map { "\($0.id)@\($0.x),\($0.y),\($0.w),\($0.h),\($0.rot)" }.joined(separator: ";")
-        return "\(floor.id)|\(z)|\(highlight ?? "")|\(highlightLevel ?? "")|\(c)|\(k)|\(l)|\(opts.shadows)\(opts.props)\(opts.bloom)\(opts.labels)\(opts.ambiance)"
+        return "\(floor.id)|\(z)|\(highlight ?? "")|\(highlightLevel ?? "")|\(c)|\(k)|\(l)|\(opts.shadows)\(opts.props)\(opts.bloom)\(opts.labels)\(opts.ambiance)\(opts.ceiling)"
     }
 
     // MARK: - Coordinateur : caméra orbitale maison + sélection
@@ -731,6 +732,11 @@ struct SceneBuilder {
     }
 
     // MARK: Zones
+    private func defaultHeight(_ t: String) -> CGFloat {
+        if ["wall", "stairs", "lift", "pillar"].contains(t) { return opts.ceiling }
+        return Furniture.kind(t).map { CGFloat($0.height) } ?? SceneBuilder.heights[t] ?? 20
+    }
+
     private func buildZone(_ z: Zone) -> SCNNode {
         let zw = CGFloat(z.w), zh = CGFloat(z.h)
         let container = SCNNode()
@@ -738,7 +744,7 @@ struct SceneBuilder {
         container.position = v3(CGFloat(z.x) + zw / 2, 0, CGFloat(z.y) + zh / 2)
         container.eulerAngles = v3(0, -CGFloat(z.rot) * .pi / 180, 0)
         let isHL = highlight == z.id
-        let height = (z.height3d.flatMap { $0 > 0 ? $0 : nil }).map { CGFloat($0) } ?? (SceneBuilder.heights[z.type] ?? Furniture.kind(z.type).map { CGFloat($0.height) } ?? 20)
+        let height = (z.height3d.flatMap { $0 > 0 ? $0 : nil }).map { CGFloat($0) } ?? defaultHeight(z.type)
         let hl = UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
 
         switch z.type {
@@ -779,7 +785,7 @@ struct SceneBuilder {
     }
 
     private func room(_ z: Zone, _ container: SCNNode) {
-        let zw = CGFloat(z.w), zh = CGFloat(z.h), t: CGFloat = 4, H: CGFloat = 40
+        let zw = CGFloat(z.w), zh = CGFloat(z.h), t: CGFloat = 2.5, H: CGFloat = opts.ceiling
         let glass = pbr(UIColor(red: 0.72, green: 0.78, blue: 0.90, alpha: 1), metal: 0.1, rough: 0.25, alpha: 0.18)
         let base = pbr(UIColor(red: 0.22, green: 0.24, blue: 0.30, alpha: 1), rough: 0.6)
         let cap = pbr(UIColor(white: 0.9, alpha: 1), rough: 0.4)
@@ -882,15 +888,31 @@ struct SceneBuilder {
 
     private func door(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height: CGFloat, isHL: Bool, hl: UIColor) {
         along(c, zw, zh) { n, L, T in
+            // Bloc-porte : huisserie 7 cm, vantail 4 cm, hauteur 2,04 m, poignée à 1,05 m, seuil à barre de seuil.
             let frame = self.pbr(UIColor(red: 0.30, green: 0.22, blue: 0.15, alpha: 1), rough: 0.6, emissive: isHL ? hl.withAlphaComponent(0.5) : nil)
             let leaf = self.pbr(UIColor(red: 0.58, green: 0.40, blue: 0.24, alpha: 1), metal: 0.05, rough: 0.55)
-            self.put(self.box(2.4, height, T + 1, frame), -L / 2 + 1.2, height / 2, 0, to: n)
-            self.put(self.box(2.4, height, T + 1, frame), L / 2 - 1.2, height / 2, 0, to: n)
-            self.put(self.box(L, 2.4, T + 1, frame), 0, height - 1.2, 0, to: n)
-            let pivot = SCNNode(); pivot.position = self.v3(-L / 2 + 2.4, 0, 0); pivot.eulerAngles = self.v3(0, -1.15, 0)
-            self.put(self.box(L - 4.8, height - 2.6, 1.1, leaf, chamfer: 0.2), (L - 4.8) / 2, (height - 2.6) / 2, 0, to: pivot)
-            self.put(self.box(0.8, 0.8, 1.6, self.pbr(UIColor(white: 0.85, alpha: 1), metal: 0.95, rough: 0.2)), L - 4.8 - 1.5, height * 0.45, 0, to: pivot)
-            n.addChildNode(pivot)
+            let steel = self.pbr(UIColor(white: 0.85, alpha: 1), metal: 0.95, rough: 0.2)
+            let glass = self.pbr(UIColor(red: 0.6, green: 0.8, blue: 0.95, alpha: 1), metal: 0.8, rough: 0.05, alpha: 0.35)
+            let fw: CGFloat = 0.7
+            self.put(self.box(fw, height, T + 0.4, frame, chamfer: 0.05), -L / 2 + fw / 2, height / 2, 0, to: n)
+            self.put(self.box(fw, height, T + 0.4, frame, chamfer: 0.05), L / 2 - fw / 2, height / 2, 0, to: n)
+            self.put(self.box(L, fw, T + 0.4, frame, chamfer: 0.05), 0, height - fw / 2, 0, to: n)
+            self.put(self.box(L, 0.2, T, steel, chamfer: 0.05), 0, 0.1, 0, to: n)
+            let clear = L - fw * 2
+            let double = L > 11                       // au-delà de 1,10 m : porte à deux vantaux
+            let lh = height - fw - 0.2
+            func vantail(_ w: CGFloat, left: Bool) {
+                let pivot = SCNNode()
+                pivot.position = self.v3(left ? -L / 2 + fw : L / 2 - fw, 0.2, 0)
+                pivot.eulerAngles = self.v3(0, left ? -1.05 : 1.05, 0)
+                let dir: CGFloat = left ? 1 : -1
+                self.put(self.box(w, lh, 0.4, leaf, chamfer: 0.08), dir * w / 2, lh / 2, 0, to: pivot)
+                self.put(self.box(w * 0.9, 0.9, 0.45, steel, chamfer: 0.05), dir * w / 2, 0.45, 0, to: pivot)       // plaque de propreté
+                self.put(self.box(min(3.5, w * 0.35), 5.5, 0.1, glass, chamfer: 0), dir * w / 2, lh * 0.72, 0.21, to: pivot)  // oculus
+                self.put(self.box(0.3, 0.3, 1.2, steel, chamfer: 0.05), dir * (w - 0.9), 10.5, 0.4, to: pivot)       // poignée à 1,05 m
+                n.addChildNode(pivot)
+            }
+            if double { vantail(clear / 2, left: true); vantail(clear / 2, left: false) } else { vantail(clear, left: true) }
         }
     }
 
@@ -898,40 +920,62 @@ struct SceneBuilder {
         along(c, zw, zh) { n, L, T in
             let frame = self.pbr(UIColor(white: 0.35, alpha: 1), metal: 0.6, rough: 0.4)
             let slat = self.pbr(UIColor(red: 0.82, green: 0.58, blue: 0.26, alpha: 1), metal: 0.5, rough: 0.45)
-            self.put(self.box(3, height, T + 1, frame), -L / 2 + 1.5, height / 2, 0, to: n)
-            self.put(self.box(3, height, T + 1, frame), L / 2 - 1.5, height / 2, 0, to: n)
-            self.put(self.box(L, 3, T + 1.5, frame), 0, height - 1.5, 0, to: n)
-            for i in 0..<5 { self.put(self.box(L - 6, 1.6, 1.2, slat, chamfer: 0.2), 0, height - 5 - CGFloat(i) * 1.9, 0, to: n) }
+            let rub = self.pbr(UIColor(white: 0.08, alpha: 1), rough: 0.9)
+            let yel = self.pbr(UIColor(red: 0.95, green: 0.78, blue: 0.1, alpha: 1), rough: 0.5)
+            self.put(self.box(1.2, height, T + 0.6, frame), -L / 2 + 0.6, height / 2, 0, to: n)
+            self.put(self.box(1.2, height, T + 0.6, frame), L / 2 - 0.6, height / 2, 0, to: n)
+            self.put(self.box(L, 1.2, T + 0.8, frame), 0, height - 0.6, 0, to: n)
+            // tablier sectionnel partiellement relevé (panneaux de 50 cm)
+            let panels = max(3, Int((height * 0.3) / 0.5))
+            for i in 0..<panels { self.put(self.box(L - 2.4, 0.46, 0.5, slat, chamfer: 0.08), 0, height - 1.4 - CGFloat(i) * 0.5, 0, to: n) }
+            // butoirs de quai + bandes de sécurité
+            for sx in [-1, 1] as [CGFloat] {
+                self.put(self.box(1.4, 2.0, 1.0, rub, chamfer: 0.15), sx * (L / 2 - 1.4), 12, T / 2 + 0.6, to: n)
+                self.put(self.box(0.4, height * 0.9, 0.2, yel, chamfer: 0), sx * (L / 2 + 0.2), height * 0.45, T / 2 + 0.4, to: n)
+            }
         }
     }
 
     private func window(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat) {
         along(c, zw, zh) { n, L, T in
+            // Allège 0,90 m, ouvrant 1,35 m, linteau jusqu'au plafond.
+            let ceil = self.opts.ceiling, sill: CGFloat = 9, wh: CGFloat = 13.5, head = sill + wh
             let wall = self.pbr(UIColor(white: 0.85, alpha: 1), metal: 0, rough: 0.8)
             let frame = self.pbr(UIColor(white: 0.92, alpha: 1), metal: 0.3, rough: 0.35)
             let glass = self.pbr(UIColor(red: 0.55, green: 0.78, blue: 0.95, alpha: 1), metal: 0.9, rough: 0.05, alpha: 0.30)
-            self.put(self.box(L, 10, T, wall, chamfer: 0.1), 0, 5, 0, to: n)
-            self.put(self.box(L, 12, T, wall, chamfer: 0.1), 0, 34, 0, to: n)
-            self.put(self.box(L - 1, 18, 0.5, glass, chamfer: 0), 0, 19, 0, to: n)
-            for sx in [-1, 1] as [CGFloat] { self.put(self.box(1.2, 18.6, T + 0.4, frame), sx * (L / 2 - 0.6), 19, 0, to: n) }
-            for sy in [10.3, 27.7] as [CGFloat] { self.put(self.box(L, 1.0, T + 0.5, frame), 0, sy, 0, to: n) }
-            self.put(self.box(0.7, 18, T + 0.3, frame), 0, 19, 0, to: n)
+            self.put(self.box(L, sill, T, wall, chamfer: 0.1), 0, sill / 2, 0, to: n)
+            self.put(self.box(L, max(1, ceil - head), T, wall, chamfer: 0.1), 0, head + max(1, ceil - head) / 2, 0, to: n)
+            self.put(self.box(L - 1, wh, 0.4, glass, chamfer: 0), 0, sill + wh / 2, 0, to: n)
+            for sx in [-1, 1] as [CGFloat] { self.put(self.box(0.6, wh + 0.6, T + 0.3, frame), sx * (L / 2 - 0.3), sill + wh / 2, 0, to: n) }
+            for sy in [sill + 0.3, head - 0.3] as [CGFloat] { self.put(self.box(L, 0.6, T + 0.3, frame), 0, sy, 0, to: n) }
+            if L > 9 { self.put(self.box(0.5, wh, T + 0.2, frame), 0, sill + wh / 2, 0, to: n) }
+            self.put(self.box(L + 0.6, 0.4, T + 0.8, frame, chamfer: 0.1), 0, sill - 0.2, 0, to: n)   // appui de fenêtre
         }
     }
 
     private func stairs(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height: CGFloat, color: UIColor) {
-        let steps = 10
+        // Contremarche ≤ 17 cm ; main courante à 0,90 m ; premier et dernier nez de marche contrastés.
+        let steps = max(3, Int((height / 1.7).rounded(.up)))
         let m = pbr(color, metal: 0.2, rough: 0.6)
+        let yel = pbr(UIColor(red: 0.95, green: 0.78, blue: 0.1, alpha: 1), rough: 0.5)
+        let run = zh / CGFloat(steps)
         for i in 0..<steps {
             let sh = height * CGFloat(i + 1) / CGFloat(steps)
-            put(box(zw, sh, zh / CGFloat(steps), m, chamfer: 0.15), 0, sh / 2, -zh / 2 + zh / CGFloat(steps) * (CGFloat(i) + 0.5), to: c)
+            put(box(zw, sh, run, m, chamfer: 0.08), 0, sh / 2, -zh / 2 + run * (CGFloat(i) + 0.5), to: c)
+            if i == 0 || i == steps - 1 { put(box(zw, 0.06, 0.5, yel, chamfer: 0), 0, sh + 0.03, -zh / 2 + run * (CGFloat(i) + 1) - 0.25, to: c) }
         }
         let rail = pbr(UIColor(white: 0.85, alpha: 1), metal: 0.9, rough: 0.25)
         let ang = atan2(height, zh), len = hypot(height, zh)
         for sx in [-1, 1] as [CGFloat] {
-            let r = box(0.8, 0.8, len, rail, chamfer: 0.2)
-            r.position = v3(sx * (zw / 2 - 0.5), height / 2 + 8, 0); r.eulerAngles = v3(-ang, 0, 0)
+            let r = box(0.5, 0.5, len, rail, chamfer: 0.15)
+            r.position = v3(sx * (zw / 2 - 0.4), height / 2 + 9, 0); r.eulerAngles = v3(-ang, 0, 0)
             c.addChildNode(r)
+            var i = 0
+            while i < steps {
+                let sh = height * CGFloat(i + 1) / CGFloat(steps)
+                put(box(0.3, 9, 0.3, rail, chamfer: 0.05), sx * (zw / 2 - 0.4), sh + 4.5, -zh / 2 + run * (CGFloat(i) + 0.5), to: c)
+                i += 3
+            }
         }
     }
 
@@ -952,10 +996,14 @@ struct SceneBuilder {
     }
 
     private func pallet(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat) {
+        // Palette Europe : 80 × 120 cm, hauteur 14,4 cm (3 semelles, 9 chevrons, 5 planches de dessus).
         let wood = pbr(UIColor(red: 0.70, green: 0.55, blue: 0.34, alpha: 1), rough: 0.85)
-        for i in 0..<5 { put(box(zw, 0.9, zh / 7, wood, chamfer: 0.1), 0, 5.3, -zh / 2 + zh / 10 + CGFloat(i) * zh / 5.2, to: c) }
-        for sx in [-1, 0, 1] as [CGFloat] { put(box(zw / 8, 3.6, zh, wood, chamfer: 0.1), sx * (zw / 2 - zw / 16), 3, 0, to: c) }
-        for i in 0..<3 { put(box(zw, 0.9, zh / 7, wood, chamfer: 0.1), 0, 0.5, -zh / 2 + zh / 10 + CGFloat(i) * zh / 2.4, to: c) }
+        let tb: CGFloat = 0.22, bh: CGFloat = 1.0
+        for i in 0..<5 { put(box(zw, tb, zh / 8, wood, chamfer: 0.04), 0, tb / 2 + tb + bh, -zh / 2 + zh / 16 + CGFloat(i) * (zh - zh / 8) / 4, to: c) }
+        for i in 0..<3 { put(box(zw, tb, zh / 6, wood, chamfer: 0.04), 0, tb / 2, -zh / 2 + zh / 12 + CGFloat(i) * (zh - zh / 6) / 2, to: c) }
+        for ix in [-1, 0, 1] as [CGFloat] { for iz in [-1, 0, 1] as [CGFloat] {
+            put(box(zw * 0.13, bh, zh * 0.12, wood, chamfer: 0.04), ix * (zw / 2 - zw * 0.065), tb + bh / 2, iz * (zh / 2 - zh * 0.06), to: c)
+        } }
     }
 
     private func addPin(to c: SCNNode, height: CGFloat) {
@@ -1230,16 +1278,17 @@ extension SceneBuilder {
     }
 
     func cartPro(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat) {
+        // Chariot plateforme : plateau à 24 cm, roulettes Ø 20 cm, dossier de poussée à 1 m.
         let frame = paintM(0.30, 0.34, 0.40, metal: 0.7, rough: 0.35)
         let steel = pbr(UIColor(white: 0.7, alpha: 1), metal: 0.9, rough: 0.25)
-        put(box(zw, 1.6, zh, frame, chamfer: 0.3), 0, 5, 0, to: c)
-        put(box(zw - 1.2, 0.5, zh - 1.6, frame, chamfer: 0.1), 0, 2.9, 0, to: c)
+        put(box(zw, 0.5, zh, frame, chamfer: 0.1), 0, 2.4, 0, to: c)
+        for sx in [-1, 1] as [CGFloat] { put(box(0.25, 0.7, zh, steel, chamfer: 0.05), sx * (zw / 2 - 0.12), 2.9, 0, to: c) }
         for (sx, sz) in corners4 {
-            let wheel = cylN(1.8, 1.2, pbr(.black, rough: 0.9)); wheel.eulerAngles = v3(0, 0, .pi / 2)
-            put(wheel, sx * (zw / 2 - 2), 1.8, sz * (zh / 2 - 3), to: c)
-            put(box(0.5, 2.2, 0.5, steel), sx * (zw / 2 - 2), 3.1, sz * (zh / 2 - 3), to: c)
+            let wheel = cylN(1.0, 0.6, pbr(.black, rough: 0.9)); wheel.eulerAngles = v3(0, 0, .pi / 2)
+            put(wheel, sx * (zw / 2 - 0.9), 1.0, sz * (zh / 2 - 1.2), to: c)
+            put(box(0.3, 1.0, 0.6, steel), sx * (zw / 2 - 0.9), 2.0, sz * (zh / 2 - 1.2), to: c)
         }
-        for sx in [-1, 1] as [CGFloat] { put(box(0.7, 9, 0.7, frame), sx * (zw / 2 - 0.8), 9.8, -zh / 2 + 0.6, to: c) }
-        put(box(zw - 0.8, 0.8, 0.8, steel), 0, 14.2, -zh / 2 + 0.6, to: c)
+        for sx in [-1, 1] as [CGFloat] { put(box(0.4, 7.6, 0.4, frame), sx * (zw / 2 - 0.5), 6.4, -zh / 2 + 0.5, to: c) }
+        put(box(zw - 0.6, 0.4, 0.4, steel), 0, 10.2, -zh / 2 + 0.5, to: c)
     }
 }

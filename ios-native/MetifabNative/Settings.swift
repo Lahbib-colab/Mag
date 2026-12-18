@@ -22,6 +22,7 @@ final class Settings: ObservableObject {
     @Published var bloom3D: Bool { didSet { d.set(bloom3D, forKey: "bloom3D") } }
     @Published var ambiance3D: Int { didSet { d.set(ambiance3D, forKey: "ambiance3D") } }
     @Published var autoOrbit: Bool { didSet { d.set(autoOrbit, forKey: "autoOrbit") } }
+    @Published var ceilingM: Double { didSet { d.set(ceilingM, forKey: "ceilingM") } }
     @Published var free3D: Bool { didSet { d.set(free3D, forKey: "free3D") } }
     @Published var ortho3D: Bool { didSet { d.set(ortho3D, forKey: "ortho3D") } }
     // Interface
@@ -44,7 +45,7 @@ final class Settings: ObservableObject {
         gridSize = n("gridSize", 5); showGrid = b("showGrid", false); rotationStep = n("rotationStep", 90)
         unitCm = n("unitCm", 10); showLabels = b("showLabels", true); showBadges = b("showBadges", true); animateRoute = b("animateRoute", true)
         shadows3D = b("shadows3D", true); props3D = b("props3D", true); bloom3D = b("bloom3D", true)
-        ambiance3D = Int(n("ambiance3D", 0)); autoOrbit = b("autoOrbit", false); free3D = b("free3D", false); ortho3D = b("ortho3D", false)
+        ambiance3D = Int(n("ambiance3D", 0)); autoOrbit = b("autoOrbit", false); ceilingM = n("ceilingM", 4); free3D = b("free3D", false); ortho3D = b("ortho3D", false)
         haptics = b("haptics", true)
         appearance = Int(n("appearance", 0)); barOpacity = n("barOpacity", 0.85); barLabels = b("barLabels", true)
         let sd = UserDefaults.standard
@@ -98,6 +99,9 @@ struct SettingsView: View {
                     Toggle("Ombres portées", isOn: $settings.shadows3D)
                     Toggle("Cartons et accessoires", isOn: $settings.props3D)
                     Toggle("Éclat lumineux (bloom)", isOn: $settings.bloom3D)
+                    Picker("Hauteur sous plafond", selection: $settings.ceilingM) {
+                        Text("2,50 m").tag(2.5); Text("3,00 m").tag(3.0); Text("4,00 m").tag(4.0); Text("5,00 m").tag(5.0); Text("6,00 m").tag(6.0)
+                    }
                     Toggle("Rotation libre (1 doigt)", isOn: $settings.free3D)
                     Toggle("Projection orthographique (CAO)", isOn: $settings.ortho3D)
                     Toggle("Rotation automatique", isOn: $settings.autoOrbit)

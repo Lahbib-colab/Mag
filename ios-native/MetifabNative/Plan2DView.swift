@@ -455,6 +455,12 @@ struct Plan2DView: View {
         guard let f = store.activeFloor else { return }
         let prefix: String = type == "rack" ? "R" : label.prefix(3).uppercased().folding(options: .diacriticInsensitive, locale: .current)
         let id = store.newZoneId(prefix: prefix)
+        let k = 10 / max(1, settings.unitCm)               // les tailles du catalogue sont en unités de 10 cm
+        var w = w * k, h = h * k
+        if type == "stairs" {                              // marche ≤ 17 cm, giron 28 cm, largeur 1,40 m
+            let n = (settings.ceilingM * 100 / 17).rounded(.up)
+            w = 140 / settings.unitCm; h = (n * 28 / settings.unitCm).rounded()
+        }
         let dim = f.dimensions
         let g = settings.snapEnabled ? settings.gridSize : 1
         let z = Zone(id: id, label: id, type: type, x: Snap.grid(dim.width / 2 - w / 2, g), y: Snap.grid(dim.height / 2 - h / 2, g), w: w, h: h)
@@ -845,6 +851,7 @@ struct PolyMeasure {
 struct ZoneSheet: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var nav: Nav
+    @EnvironmentObject var settings: Settings
     @Environment(\.dismiss) var dismiss
     let zoneId: String
 
@@ -859,6 +866,18 @@ struct ZoneSheet: View {
                         LabeledContent("Étage", value: found.floor.name)
                         if z.isConnector, let t = z.connectsToFloorId, let tf = store.floor(t) {
                             Button { store.activeFloorId = tf.id; dismiss() } label: { Label("Aller à « \(tf.name) »", systemImage: "arrow.up.arrow.down") }
+                        }
+                    }
+                    let checks = norms(z)
+                    if !checks.isEmpty {
+                        Section {
+                            ForEach(checks, id: \.text) { ch in
+                                Label { Text(ch.text).font(.footnote) } icon: {
+                                    Image(systemName: ch.ok ? "checkmark.seal.fill" : "exclamationmark.triangle.fill").foregroundStyle(ch.ok ? Color.green : Theme.warn)
+                                }
+                            }
+                        } header: { Text("Repères réglementaires (France)") } footer: {
+                            Text("Indicatif : Code du travail (dégagements, art. R4216-5) et arrêté du 20 avril 2017 (accessibilité ERP). Ne remplace pas un contrôle de conformité.")
                         }
                     }
                     Section {
@@ -893,6 +912,26 @@ struct ZoneSheet: View {
                     ToolbarItem(placement: .topBarTrailing) { Button("Fermer") { dismiss() } }
                 }
             }
+        }
+    }
+
+    private func norms(_ z: Zone) -> [(ok: Bool, text: String)] {
+        let u = settings.unitCm / 100
+        func m(_ v: Double) -> String { String(format: "%.2f", v).replacingOccurrences(of: ".", with: ",") + " m" }
+        switch z.type {
+        case "door":
+            let len = max(z.w, z.h) * u
+            var out: [(ok: Bool, text: String)] = [(len >= 0.90, len >= 0.90 ? "Passage \(m(len)) : conforme à l'unité de passage de 0,90 m." : "Passage \(m(len)) : inférieur aux 0,90 m exigés pour une unité de passage.")]
+            if len > 1.20 && len < 1.40 { out.append((false, "Entre 1,20 m et 1,40 m : deux unités de passage portent la largeur à 1,40 m.")) }
+            return out
+        case "stairs":
+            let hCm = (z.height3d.flatMap { $0 > 0 ? $0 : nil } ?? settings.ceilingM * 100 / settings.unitCm) * settings.unitCm
+            let n = max(1, Int((hCm / 16).rounded(.up)))
+            let giron = z.h * settings.unitCm / Double(n)
+            let width = z.w * u
+            return [(width >= 1.20, "Largeur \(m(width)) : 1,20 m minimum entre mains courantes."),
+                    (giron >= 28, "\(n) marches de \(Int((hCm / Double(n)).rounded())) cm, giron \(Int(giron.rounded())) cm (exigé : hauteur ≤ 16 cm, giron ≥ 28 cm).")]
+        default: return []
         }
     }
 
