@@ -136,6 +136,7 @@ struct NiimbotPrintSheet: View {
     @AppStorage("niimbotSize") private var sizeId = 0
     @AppStorage("niimbotDensity") private var density = 3
     @AppStorage("niimbotRotate") private var rotate = false
+    @AppStorage("niimbotDPI") private var dpi = 300
     @State private var copies = 1
     @State private var showConnect = false
     @State private var busy = false
@@ -164,6 +165,7 @@ struct NiimbotPrintSheet: View {
             }
             FormCard(title: "Options", icon: "slider.horizontal.3", tint: .purple) {
                 Picker("Format", selection: $sizeId) { ForEach(NiimbotSize.all) { Text($0.name).tag($0.id) } }
+                Picker("Résolution", selection: $dpi) { Text("300 DPI").tag(300); Text("203 DPI").tag(203) }.pickerStyle(.segmented)
                 Stepper("Exemplaires : \(copies)", value: $copies, in: 1...20)
                 Stepper("Densité : \(density) / 5", value: $density, in: 1...5)
                 Toggle("Pivoter de 90°", isOn: $rotate)
