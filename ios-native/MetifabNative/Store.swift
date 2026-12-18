@@ -234,6 +234,21 @@ final class Store: ObservableObject {
               let zi = floors[fi].zones.firstIndex(where: { $0.id == z.id }) else { return }
         floors[fi].zones[zi] = z
     }
+    /// Redimensionne la pièce de l'étage (la crée si elle n'existe pas) et ajuste l'emprise du plan.
+    func setRoomSize(floorId: String, w: Double, h: Double) {
+        checkpoint()
+        guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }
+        var ox = 6.0, oy = 6.0
+        if let zi = floors[fi].zones.firstIndex(where: { $0.type == "room" }) {
+            floors[fi].zones[zi].w = w; floors[fi].zones[zi].h = h
+            ox = floors[fi].zones[zi].x; oy = floors[fi].zones[zi].y
+        } else {
+            floors[fi].zones.insert(Zone(id: "_\(floorId)-room", label: "Pièce", type: "room", x: ox, y: oy, w: w, h: h, isPerimeter: true), at: 0)
+        }
+        floors[fi].width = ox + w + 8
+        floors[fi].height = oy + h + 8
+    }
+
     func addRack(_ z: Zone, floorId: String) {
         checkpoint()
         guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }

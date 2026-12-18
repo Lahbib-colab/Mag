@@ -44,6 +44,7 @@ struct Plan2DView: View {
     @State private var editingZone: QRItem?
     @State private var showFloors = false
     @State private var showSettings = false
+    @State private var showRoom = false
     @AppStorage("planShowDims") private var showDims = true
     @Environment(\.colorScheme) private var scheme
 
@@ -70,6 +71,7 @@ struct Plan2DView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { editMode.toggle(); editSelected = nil; Haptics.tap() } label: { Label(editMode ? "Terminer l'édition" : "Éditer le plan", systemImage: editMode ? "checkmark" : "pencil.and.ruler") }
+                        Button { showRoom = true } label: { Label("Taille de la pièce", systemImage: "ruler") }
                         Button { showFloors = true } label: { Label("Gérer les étages", systemImage: "square.3.layers.3d") }
                         Button { settings.showGrid.toggle() } label: { Label(settings.showGrid ? "Masquer la grille" : "Afficher la grille", systemImage: "grid") }
                         Button { showSettings = true } label: { Label("Réglages", systemImage: "gearshape") }
@@ -84,6 +86,7 @@ struct Plan2DView: View {
                 ZoneSheet(zoneId: s.text).presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showFloors) { FloorsSheet() }
+            .sheet(isPresented: $showRoom) { if let f = store.activeFloor { RoomSizeSheet(floorId: f.id).presentationDetents([.medium, .large]) } }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(item: $editingZone) { e in
                 if let f = store.zone(e.text) {
