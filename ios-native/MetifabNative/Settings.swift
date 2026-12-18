@@ -119,6 +119,7 @@ struct SettingsView: View {
                 } header: { Text("Gestes de balayage") } footer: { Text("S'applique aux listes de pièces : stock, rack, tournée et stock réel.") }
 
                 Section("Données") {
+                    NavigationLink { BankView() } label: { LabeledContent { Text("\(store.bank.count)").foregroundStyle(.secondary) } label: { Label("Emplacements mémorisés", systemImage: "bookmark") } }
                     Button { showImporter = true } label: { Label("Importer une sauvegarde Metifab (.json)", systemImage: "square.and.arrow.down") }
                     if let url = store.exportURL() { ShareLink(item: url) { Label("Exporter les données", systemImage: "square.and.arrow.up") } }
                     Button(role: .destructive) { confirmSample = true } label: { Label("Recharger le plan d'exemple", systemImage: "wand.and.stars") }

@@ -10659,6 +10659,10 @@
           <div class="settings-list-icon">${svg('clock')}</div>
           <span class="settings-list-label">Export historique CSV</span>${svg('chevronRight','icon-sm')}
         </button>
+        <button class="settings-list-row settings-list-btn" id="btnExportBank">
+          <div class="settings-list-icon">${svg('mapPin')}</div>
+          <span class="settings-list-label">Exporter les emplacements mémorisés</span>${svg('chevronRight','icon-sm')}
+        </button>
         <button class="settings-list-row settings-list-btn" id="btnBackup">
           <div class="settings-list-icon">${svg('save')}</div>
           <span class="settings-list-label">Sauvegarder en JSON</span>${svg('chevronRight','icon-sm')}
@@ -10687,6 +10691,7 @@
     document.getElementById('btnImport').onclick = () => document.getElementById('importFile').click();
     document.getElementById('btnExportHistory').onclick = exportHistoryCSV;
     document.getElementById('btnBackup').onclick = backupJSON;
+    document.getElementById('btnExportBank').onclick = exportBankJSON;
     document.getElementById('btnRestore').onclick = () => document.getElementById('restoreFile').click();
     const logoutBtn = document.getElementById('btnLogout');
     if(logoutBtn) logoutBtn.onclick = logoutUser;
@@ -10949,6 +10954,35 @@
     if(e.target.files[0]) importCSV(e.target.files[0]);
     e.target.value = '';
   });
+  // Exporte la banque d'emplacements mémorisés (code → désignation + emplacement) pour l'importer
+  // dans l'application iOS native (Réglages > Données > Emplacements mémorisés). Réunit la banque
+  // permanente et les pièces de la liste active ; la liste active prime en cas de doublon.
+  async function exportBankJSON(){
+    const map = new Map();
+    Object.values(state.codeBank || {}).forEach(c => {
+      if(c && c.code) map.set(String(c.code).trim().toLowerCase(), { code: String(c.code).trim(), designation: c.designation || '', loc: (c.loc || '').trim() });
+    });
+    (state.items || []).forEach(i => {
+      if(i && i.code && String(i.code).trim()) map.set(String(i.code).trim().toLowerCase(), { code: String(i.code).trim(), designation: i.designation || '', loc: (i.loc || '').trim() });
+    });
+    const list = [...map.values()].sort((a,b) => a.code.localeCompare(b.code, 'fr', {numeric:true}));
+    if(!list.length){ toast('Aucun emplacement mémorisé à exporter', false); return; }
+    const payload = { app: 'metifab', type: 'emplacements-memorises', version: 1, exportedAt: new Date().toISOString(), count: list.length, emplacements: list };
+    const text = JSON.stringify(payload, null, 2);
+    const file = new File([text], 'emplacements-metifab.json', { type: 'application/json' });
+    // Feuille de partage native (AirDrop, Fichiers, Mail…) quand elle est disponible, sinon téléchargement.
+    try{
+      if(navigator.canShare && navigator.canShare({ files: [file] })){
+        await navigator.share({ files: [file], title: 'Emplacements mémorisés Metifab' });
+        toast(list.length + ' emplacement(s) partagé(s)', true);
+        return;
+      }
+    }catch(e){ if(e && e.name === 'AbortError') return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = 'emplacements-metifab.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast(list.length + ' emplacement(s) exporté(s)', true);
+  }
   function backupJSON(){
     const blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
     const a = document.createElement('a');

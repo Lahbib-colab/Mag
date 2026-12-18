@@ -238,12 +238,30 @@ struct ScanResultSheet: View {
 
     private func unknownView(_ code: String) -> some View {
         List {
-            Section {
-                Label("Code inconnu", systemImage: "questionmark.circle").font(.headline)
-                Text(code).font(.body.monospaced())
-            }
-            Section {
-                Button { showEditor = true } label: { Label("Créer une pièce avec ce code", systemImage: "plus.circle") }
+            if let b = store.remembered(code) {
+                Section {
+                    Label("Emplacement mémorisé", systemImage: "bookmark.fill").font(.headline).foregroundStyle(Theme.accent)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(b.designation.isEmpty ? "Sans désignation" : b.designation).font(.title3.bold())
+                        Text(b.code).font(.subheadline.monospaced()).foregroundStyle(.secondary)
+                    }
+                    LabeledContent("Emplacement", value: b.loc.isEmpty ? "Non défini" : b.loc)
+                }
+                Section {
+                    if let m = store.match(b.loc) {
+                        Button { goPlan(m, b.loc, .plan2D) } label: { Label("Voir sur le plan 2D", systemImage: "map") }
+                        Button { buildRoute(m, label: "\(b.loc) (\(b.designation))") } label: { Label("Itinéraire jusqu'à l'emplacement", systemImage: "arrow.triangle.turn.up.right.diamond") }
+                    }
+                    Button { store.addItem(designation: b.designation, code: b.code, loc: b.loc, qty: 1); Haptics.success(); dismiss() } label: { Label("Ajouter à la liste", systemImage: "plus.circle") }
+                }
+            } else {
+                Section {
+                    Label("Code inconnu", systemImage: "questionmark.circle").font(.headline)
+                    Text(code).font(.body.monospaced())
+                }
+                Section {
+                    Button { showEditor = true } label: { Label("Créer une pièce avec ce code", systemImage: "plus.circle") }
+                }
             }
         }
         .navigationTitle("Résultat")

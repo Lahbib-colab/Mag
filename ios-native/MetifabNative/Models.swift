@@ -151,14 +151,32 @@ struct Item: Codable, Identifiable, Hashable {
     var hasLocation: Bool { !loc.trimmingCharacters(in: .whitespaces).isEmpty && loc != "—" }
 }
 
+/// Emplacement mémorisé (banque de codes de la web app) : code → désignation + emplacement.
+struct BankEntry: Codable, Hashable, Identifiable {
+    var code: String
+    var designation: String
+    var loc: String
+    var id: String { code.lowercased() }
+
+    enum CodingKeys: String, CodingKey { case code, designation, loc }
+    init(code: String, designation: String, loc: String) { self.code = code; self.designation = designation; self.loc = loc }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        code = (c.flexString(.code) ?? "").trimmingCharacters(in: .whitespaces)
+        designation = c.flexString(.designation) ?? ""
+        loc = (c.flexString(.loc) ?? "").trimmingCharacters(in: .whitespaces)
+    }
+}
+
 /// Racine de la sauvegarde (compatible avec le JSON « Sauvegarder » de la PWA Metifab).
 struct StoreFile: Codable {
     var items: [Item]
     var floors: [Floor]
     var activeFloorId: String?
     var idCounter: Int
+    var bank: [BankEntry] = []
 
-    enum CodingKeys: String, CodingKey { case items, floors, activeFloorId, idCounter, mapZones }
+    enum CodingKeys: String, CodingKey { case items, floors, activeFloorId, idCounter, mapZones, bank, codeBank }
 
     init(items: [Item], floors: [Floor], activeFloorId: String?, idCounter: Int) {
         self.items = items; self.floors = floors; self.activeFloorId = activeFloorId; self.idCounter = idCounter
@@ -174,6 +192,12 @@ struct StoreFile: Codable {
         floors = fl
         activeFloorId = c.flexString(.activeFloorId)
         idCounter = Int(c.flexDouble(.idCounter) ?? Double((items.map { $0.id }.max() ?? 0) + 1))
+        var b = (try? c.decode([BankEntry].self, forKey: .bank)) ?? []
+        if b.isEmpty {
+            if let d = try? c.decode([String: BankEntry].self, forKey: .codeBank) { b = Array(d.values) }
+            else if let a = try? c.decode([BankEntry].self, forKey: .codeBank) { b = a }
+        }
+        bank = b.filter { !$0.code.isEmpty }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -182,5 +206,6 @@ struct StoreFile: Codable {
         try c.encode(floors, forKey: .floors)
         try c.encode(activeFloorId, forKey: .activeFloorId)
         try c.encode(idCounter, forKey: .idCounter)
+        try c.encode(bank, forKey: .bank)
     }
 }

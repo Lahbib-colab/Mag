@@ -11,6 +11,7 @@ final class Store: ObservableObject {
     @Published var items: [Item] = [] { didSet { scheduleSave() } }
     @Published var floors: [Floor] = [] { didSet { scheduleSave() } }
     @Published var activeFloorId: String = "" { didSet { scheduleSave() } }
+    @Published var bank: [String: BankEntry] = [:] { didSet { scheduleSave() } }
     private var idCounter = 1
     private var saveWork: DispatchWorkItem?
     private var undoStack: [[Floor]] = []
@@ -52,6 +53,7 @@ final class Store: ObservableObject {
         items = f.items
         floors = f.floors
         idCounter = max(f.idCounter, (f.items.map { $0.id }.max() ?? 0) + 1)
+        if !f.bank.isEmpty { bank = Dictionary(f.bank.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b }) }
         activeFloorId = floors.contains(where: { $0.id == f.activeFloorId }) ? (f.activeFloorId ?? floors[0].id) : (floors.first?.id ?? "")
     }
 
@@ -63,7 +65,9 @@ final class Store: ObservableObject {
     }
 
     func snapshot() -> StoreFile {
-        StoreFile(items: items, floors: floors, activeFloorId: activeFloorId, idCounter: idCounter)
+        var f = StoreFile(items: items, floors: floors, activeFloorId: activeFloorId, idCounter: idCounter)
+        f.bank = bank.values.sorted { $0.code.lowercased() < $1.code.lowercased() }
+        return f
     }
 
     func saveNow() {
@@ -78,6 +82,54 @@ final class Store: ObservableObject {
         let f = try JSONDecoder().decode(StoreFile.self, from: data)
         guard !f.floors.isEmpty else { throw NSError(domain: "Metifab", code: 1, userInfo: [NSLocalizedDescriptionKey: "Aucun plan trouvé dans ce fichier."]) }
         apply(f)
+    }
+
+    // MARK: Emplacements mémorisés (banque de codes de la web app)
+    struct BankImport { var added = 0; var updated = 0; var skipped = 0 }
+
+    func remembered(_ code: String) -> BankEntry? {
+        let k = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return bank[k]
+    }
+
+    /// Fusionne un fichier « emplacements mémorisés » (export dédié de la web app) ou une sauvegarde JSON complète.
+    @discardableResult
+    func importBank(from url: URL) throws -> BankImport {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let data = try Data(contentsOf: url)
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "Metifab", code: 2, userInfo: [NSLocalizedDescriptionKey: "Fichier JSON illisible."])
+        }
+        func entry(_ any: Any) -> BankEntry? {
+            guard let d = any as? [String: Any] else { return nil }
+            func s(_ k: String) -> String { (d[k] as? String) ?? (d[k] as? NSNumber)?.stringValue ?? "" }
+            let code = s("code").trimmingCharacters(in: .whitespaces)
+            guard !code.isEmpty else { return nil }
+            return BankEntry(code: code, designation: s("designation"), loc: s("loc").trimmingCharacters(in: .whitespaces))
+        }
+        var found: [BankEntry] = []
+        if let arr = root["emplacements"] as? [Any] { found += arr.compactMap(entry) }
+        if let dict = root["codeBank"] as? [String: Any] { found += dict.values.compactMap(entry) }
+        else if let arr = root["codeBank"] as? [Any] { found += arr.compactMap(entry) }
+        if let arr = root["items"] as? [Any], root["emplacements"] == nil { found += arr.compactMap(entry) }
+        guard !found.isEmpty else {
+            throw NSError(domain: "Metifab", code: 3, userInfo: [NSLocalizedDescriptionKey: "Aucun emplacement mémorisé dans ce fichier."])
+        }
+        var res = BankImport()
+        var merged = bank
+        for e in found {
+            let k = e.id
+            if let old = merged[k] {
+                if old.loc == e.loc && (old.designation == e.designation || e.designation.isEmpty) { res.skipped += 1; continue }
+                var n = old
+                if !e.loc.isEmpty { n.loc = e.loc }
+                if !e.designation.isEmpty { n.designation = e.designation }
+                merged[k] = n; res.updated += 1
+            } else { merged[k] = e; res.added += 1 }
+        }
+        bank = merged
+        return res
     }
 
     func exportURL() -> URL? {
