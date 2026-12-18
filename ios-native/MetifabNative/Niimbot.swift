@@ -269,7 +269,8 @@ final class NiimbotPrinter: NSObject, ObservableObject {
         typealias C = NiimbotProtocol.Cmd
         try await transceive(C.density, [UInt8(max(1, min(5, density)))])
         try await transceive(C.labelType, [UInt8(labelType & 0xFF)])
-        try await transceive(C.startPrint, [0x00, UInt8(q >> 8 & 0xFF), UInt8(q & 0xFF), 0, 0, 0, 0])
+        // B1 : total de pages (u16), 4 octets à zéro, couleur de page (0 = monochrome)
+        try await transceive(C.startPrint, [UInt8(q >> 8 & 0xFF), UInt8(q & 0xFF), 0, 0, 0, 0, 0])
         try await transceive(C.startPage, [0x01])
         try await transceive(C.setDimension, [UInt8(bmp.h >> 8 & 0xFF), UInt8(bmp.h & 0xFF), UInt8(bmp.w >> 8 & 0xFF), UInt8(bmp.w & 0xFF), UInt8(q >> 8 & 0xFF), UInt8(q & 0xFF)])
         for (y, row) in bmp.rows.enumerated() {
