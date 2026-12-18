@@ -62,6 +62,7 @@ struct SettingsView: View {
     @State private var showImporter = false
     @State private var message: String?
     @State private var confirmSample = false
+    @State private var showNiimbot = false
 
     var body: some View {
         NavigationStack {
@@ -119,6 +120,7 @@ struct SettingsView: View {
                 } header: { Text("Gestes de balayage") } footer: { Text("S'applique aux listes de pièces : stock, rack, tournée et stock réel.") }
 
                 Section("Données") {
+                    Button { showNiimbot = true } label: { Label("Imprimante Niimbot", systemImage: "printer.dotmatrix") }
                     NavigationLink { BankView() } label: { LabeledContent { Text("\(store.bank.count)").foregroundStyle(.secondary) } label: { Label("Emplacements mémorisés", systemImage: "bookmark") } }
                     Button { showImporter = true } label: { Label("Importer une sauvegarde Metifab (.json)", systemImage: "square.and.arrow.down") }
                     if let url = store.exportURL() { ShareLink(item: url) { Label("Exporter les données", systemImage: "square.and.arrow.up") } }
@@ -134,6 +136,7 @@ struct SettingsView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AppBackground())
+            .sheet(isPresented: $showNiimbot) { NiimbotConnectView().presentationDetents([.large]) }
             .navigationTitle("Réglages")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("OK") { dismiss() } }

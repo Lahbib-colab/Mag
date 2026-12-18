@@ -22,6 +22,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSCameraUsageDescription: "Scanner les QR codes et codes-barres des pièces et emplacements."
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Se connecter à l'imprimante d'étiquettes Niimbot B1."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Dicter un code de pièce à la voix."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Reconnaître le code de pièce que vous dictez."
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES

@@ -6,6 +6,7 @@ struct MetifabNativeApp: App {
     @StateObject private var nav = Nav()
     @StateObject private var settings = Settings()
     @StateObject private var odoo = Odoo()
+    @StateObject private var printer = NiimbotPrinter()
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +15,7 @@ struct MetifabNativeApp: App {
                 .environmentObject(nav)
                 .environmentObject(settings)
                 .environmentObject(odoo)
+                .environmentObject(printer)
                 .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accent)
         }

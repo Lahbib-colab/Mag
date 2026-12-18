@@ -16,6 +16,7 @@ struct PiecesView: View {
     @State private var showBank = false
     @State private var showLabels = false
     @State private var editing: Item?
+    @State private var printing: Item?
     @State private var adding: String?
     @State private var addingBlank = false
     @State private var confirmClear = false
@@ -63,6 +64,7 @@ struct PiecesView: View {
         .sheet(isPresented: $showScanner) { ScannerSheet(onCode: { process($0) }, feedback: feedback?.text, count: sessionScans) }
         .sheet(isPresented: $showBank) { NavigationStack { BankView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fermer") { showBank = false } } } } }
         .sheet(isPresented: $showLabels) { LabelsSheet(visible: visible) }
+        .sheet(item: $printing) { NiimbotPrintSheet(items: [$0]).presentationDetents([.large]) }
         .sheet(item: $editing) { ItemEditor(item: $0) }
         .sheet(isPresented: Binding(get: { adding != nil }, set: { if !$0 { adding = nil } })) { ItemEditor(item: nil, presetCode: adding ?? "") }
         .sheet(isPresented: $addingBlank) { ItemEditor(item: nil) }
@@ -191,6 +193,7 @@ struct PiecesView: View {
                 Text(it.designation).font(.subheadline).strikethrough(it.done).foregroundStyle(it.done ? .secondary : .primary).lineLimit(2)
             }
             Spacer(minLength: 4)
+            Button { printing = it } label: { Image(systemName: "printer").font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 34, height: 34) }.buttonStyle(.plain)
             Button { editing = it } label: { Image(systemName: "pencil").font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 34, height: 34) }.buttonStyle(.plain)
             Button { deleting = it } label: { Image(systemName: "trash").font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 34, height: 34) }.buttonStyle(.plain)
         }
@@ -290,6 +293,7 @@ struct LabelsSheet: View {
     @State private var cols = 2
     @State private var pdf: URL?
     @State private var busy = false
+    @State private var showNiimbot = false
 
     private var items: [Item] {
         let base = scope == 0 ? visible : scope == 1 ? store.items.filter { !$0.done } : store.items
@@ -308,12 +312,15 @@ struct LabelsSheet: View {
                     ForEach(items.prefix(6)) { LabelCell(item: $0).background(.white, in: RoundedRectangle(cornerRadius: 6)) }
                 }
             }
+            Button { showNiimbot = true } label: { Label("Imprimer sur Niimbot B1", systemImage: "printer.dotmatrix").frame(maxWidth: .infinity).padding(.vertical, 14) }
+                .buttonStyle(.borderedProminent).tint(Theme.accent).disabled(items.isEmpty)
             if let url = pdf {
                 ShareLink(item: url) { Label("Partager / imprimer le PDF", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity).padding(.vertical, 14) }
                     .buttonStyle(.borderedProminent).tint(Theme.route)
             }
             PrimaryButton(title: pdf == nil ? "Générer le PDF" : "Régénérer", icon: "doc.richtext", busy: busy, disabled: items.isEmpty) { make() }
         }
+        .sheet(isPresented: $showNiimbot) { NiimbotPrintSheet(items: items).presentationDetents([.large]) }
         .onChange(of: scope) { _, _ in pdf = nil }
         .onChange(of: cols) { _, _ in pdf = nil }
     }
