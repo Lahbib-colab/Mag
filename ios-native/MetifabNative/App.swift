@@ -31,7 +31,8 @@ final class Nav: ObservableObject {
     @Published var highlightZoneId: String?
     @Published var highlightLabel: String?
     @Published var highlightLevelId: String?
-    @Published var legs: [RouteLeg] = [] { didSet { guideIndex = 0 } }
+    @Published var legs: [RouteLeg] = [] { didSet { guideIndex = 0; routeStartedAt = Date() } }
+    var routeStartedAt = Date()
     @Published var guideIndex = 0
     @Published var startOverride: RoutePosition?
     @Published var quickFind = false

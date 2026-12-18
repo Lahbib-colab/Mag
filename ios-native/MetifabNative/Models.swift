@@ -48,12 +48,13 @@ struct Zone: Codable, Identifiable, Hashable {
     var height3d: Double?
     var connectsToFloorId: String?
     var isPerimeter: Bool
+    var locked: Bool = false
 
     var center: CGPoint { CGPoint(x: x + w / 2, y: y + h / 2) }
     var isRack: Bool { type == "rack" }
     var isConnector: Bool { type == "stairs" || type == "lift" }
 
-    enum CodingKeys: String, CodingKey { case id, label, type, x, y, w, h, rot, levels, height3d, connectsToFloorId, isPerimeter }
+    enum CodingKeys: String, CodingKey { case id, label, type, x, y, w, h, rot, levels, height3d, connectsToFloorId, isPerimeter, locked }
 
     init(id: String, label: String? = nil, type: String = "rack", x: Double, y: Double, w: Double, h: Double,
          rot: Double = 0, levels: [Level]? = nil, height3d: Double? = nil, connectsToFloorId: String? = nil, isPerimeter: Bool = false) {
@@ -78,6 +79,7 @@ struct Zone: Codable, Identifiable, Hashable {
         height3d = c.flexDouble(.height3d)
         connectsToFloorId = c.flexString(.connectsToFloorId)
         isPerimeter = c.flexBool(.isPerimeter) ?? false
+        locked = c.flexBool(.locked) ?? false
     }
 
     static func defaultLevels(_ zoneId: String) -> [Level] {

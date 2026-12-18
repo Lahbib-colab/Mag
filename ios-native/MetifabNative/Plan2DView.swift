@@ -21,7 +21,7 @@ struct FloorPicker: View {
     }
 }
 
-enum DragMode { case none, pan, move, resize }
+enum DragMode { case none, pan, move, resize, resizeTL, resizeTR, resizeBL }
 
 struct Plan2DView: View {
     @EnvironmentObject var store: Store
@@ -44,6 +44,7 @@ struct Plan2DView: View {
     @State private var editingZone: QRItem?
     @State private var showFloors = false
     @State private var showSettings = false
+    @AppStorage("planShowDims") private var showDims = true
     @Environment(\.colorScheme) private var scheme
 
     private static let addable: [(String, String, Double, Double)] = [
@@ -201,14 +202,20 @@ struct Plan2DView: View {
     private func dragChanged(_ v: DragGesture.Value, floor: Floor, fit: CGFloat, origin: CGPoint, c: CGPoint) {
         if editMode && !dragDecided {
             dragDecided = true
-            if let id = editSelected, let z = floor.zones.first(where: { $0.id == id }) {
-                let h = toScreen(CGPoint(x: z.x + z.w, y: z.y + z.h), fit: fit, origin: origin, c: c)
-                if hypot(h.x - v.startLocation.x, h.y - v.startLocation.y) < 26 {
-                    dragMode = .resize; dragZone = z; store.checkpoint(); Haptics.tap(); return
+            if let id = editSelected, let z = floor.zones.first(where: { $0.id == id }), !z.locked {
+                let corners: [(DragMode, CGPoint)] = [(.resize, CGPoint(x: z.x + z.w, y: z.y + z.h)), (.resizeTL, CGPoint(x: z.x, y: z.y)),
+                                                      (.resizeTR, CGPoint(x: z.x + z.w, y: z.y)), (.resizeBL, CGPoint(x: z.x, y: z.y + z.h))]
+                for (m, pt) in corners {
+                    let h = toScreen(pt, fit: fit, origin: origin, c: c)
+                    if hypot(h.x - v.startLocation.x, h.y - v.startLocation.y) < 26 {
+                        dragMode = m; dragZone = z; store.checkpoint(); Haptics.tap(); return
+                    }
                 }
             }
             let sp = toPlan(v.startLocation, fit: fit, origin: origin, c: c)
-            if let id = hit(floor: floor, x: sp.x, y: sp.y), let z = floor.zones.first(where: { $0.id == id }) {
+            if let id = hit(floor: floor, x: sp.x, y: sp.y), let z = floor.zones.first(where: { $0.id == id }), z.locked {
+                editSelected = id; dragMode = .pan; Haptics.tick()      // élément verrouillé : sélection sans déplacement
+            } else if let id = hit(floor: floor, x: sp.x, y: sp.y), let z = floor.zones.first(where: { $0.id == id }) {
                 dragMode = .move; editSelected = id; dragZone = z; dragOrigin = CGPoint(x: z.x, y: z.y); store.checkpoint(); Haptics.tap()
             } else { dragMode = .pan; editSelected = nil }
         } else if !editMode && dragMode == .none { dragMode = .pan }
@@ -233,6 +240,19 @@ struct Plan2DView: View {
             guideX = r.guideX; guideY = r.guideY
             if CGPoint(x: r.x, y: r.y) != lastSnap { lastSnap = CGPoint(x: r.x, y: r.y); Haptics.tick() }
             store.updateZone(z, floorId: floor.id)
+        case .resizeTL, .resizeTR, .resizeBL:
+            guard let z0 = dragZone, var z = floor.zones.first(where: { $0.id == z0.id }) else { return }
+            let dx = Double(v.translation.width / k), dy = Double(v.translation.height / k)
+            let g = settings.snapEnabled ? settings.gridSize : 1
+            var left = z0.x, top = z0.y, right = z0.x + z0.w, bottom = z0.y + z0.h
+            if dragMode == .resizeTL || dragMode == .resizeBL { left = min(Snap.grid(z0.x + dx, g), right - 6) }
+            if dragMode == .resizeTL || dragMode == .resizeTR { top = min(Snap.grid(z0.y + dy, g), bottom - 6) }
+            if dragMode == .resizeTR { right = max(Snap.grid(right + dx, g), left + 6) }
+            if dragMode == .resizeBL { bottom = max(Snap.grid(bottom + dy, g), top + 6) }
+            let np = CGPoint(x: left, y: top)
+            z.x = left; z.y = top; z.w = right - left; z.h = bottom - top
+            if np != lastSnap { lastSnap = np; Haptics.tick() }
+            store.updateZone(z, floorId: floor.id)
         default:
             offset = CGSize(width: lastOffset.width + v.translation.width, height: lastOffset.height + v.translation.height)
         }
@@ -240,36 +260,189 @@ struct Plan2DView: View {
 
     // MARK: Barre d'édition
     private var editBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
+                HStack(spacing: 14) {
                     Menu {
                         ForEach(Plan2DView.addable, id: \.0) { t in Button(t.1) { addZone(type: t.0, label: t.1, w: t.2, h: t.3) } }
-                    } label: { Label("Ajouter", systemImage: "plus.square.on.square").labelStyle(.titleAndIcon) }
+                    } label: { Label("Ajouter", systemImage: "plus.square.on.square").labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold)) }
+                    barDivider
                     Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!store.canUndo)
                     Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!store.canRedo)
-                    Button { settings.snapEnabled.toggle(); Haptics.tap() } label: {
-                        Image(systemName: settings.snapEnabled ? "magnet.fill" : "magnet").foregroundStyle(settings.snapEnabled ? Theme.accent : .secondary)
-                    }
+                    barDivider
+                    toggleIcon("magnet.fill", "magnet", on: settings.snapEnabled) { settings.snapEnabled.toggle() }
+                    toggleIcon("rectangle.connected.to.line.below", "rectangle.connected.to.line.below", on: settings.snapToObjects) { settings.snapToObjects.toggle() }
+                    toggleIcon("ruler.fill", "ruler", on: showDims) { showDims.toggle() }
+                    toggleIcon("grid", "grid", on: settings.showGrid) { settings.showGrid.toggle() }
                     Menu {
-                        ForEach([1.0, 2.0, 5.0, 10.0], id: \.self) { g in Button("Grille \(Int(g)) u") { settings.gridSize = g; settings.showGrid = true } }
+                        ForEach([1.0, 2.0, 5.0, 10.0, 20.0], id: \.self) { g in Button("Grille \(Int(g)) u") { settings.gridSize = g; settings.showGrid = true } }
                     } label: { Text("\(Int(settings.gridSize)) u").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4).background(Color.primary.opacity(0.1), in: Capsule()) }
-                    if let id = editSelected, let f = store.zone(id) {
-                        Divider().frame(height: 20)
-                        Text(f.zone.label).font(.caption.bold()).foregroundStyle(Theme.accent)
-                        Button { store.checkpoint(); var z = f.zone; z.rot = (z.rot + settings.rotationStep).truncatingRemainder(dividingBy: 360); store.updateZone(z, floorId: f.floor.id); Haptics.tick() } label: { Image(systemName: "rotate.right") }
-                        Button { editingZone = QRItem(text: id) } label: { Image(systemName: "slider.horizontal.3") }
-                        Button { duplicate(f.zone, f.floor.id) } label: { Image(systemName: "plus.square.on.square") }
-                        Button(role: .destructive) { store.deleteZone(id, floorId: f.floor.id); editSelected = nil } label: { Image(systemName: "trash") }
-                    }
+                    Menu {
+                        Button { snapAllToGrid() } label: { Label("Aligner tout sur la grille", systemImage: "square.grid.3x3") }
+                        Button { setLock(types: ["room", "wall"], true) } label: { Label("Verrouiller murs et pièce", systemImage: "lock") }
+                        Button { setLock(types: nil, true) } label: { Label("Tout verrouiller", systemImage: "lock.fill") }
+                        Button { setLock(types: nil, false) } label: { Label("Tout déverrouiller", systemImage: "lock.open") }
+                    } label: { Image(systemName: "wand.and.stars") }
                 }
                 .font(.system(size: 17)).padding(.horizontal, 14)
             }
-            if editSelected == nil {
-                Text("Touchez un élément pour le sélectionner · glissez pour le déplacer · poignée ● pour redimensionner").font(.caption2).foregroundStyle(.secondary).padding(.horizontal)
+            if let id = editSelected, let f = store.zone(id) {
+                let z = f.zone
+                Divider().padding(.horizontal, 14)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        HStack(spacing: 4) {
+                            if z.locked { Image(systemName: "lock.fill").font(.caption2) }
+                            Text(z.label).font(.caption.bold())
+                        }.foregroundStyle(Theme.accent).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.accent.opacity(0.14), in: Capsule())
+                        // Déplacement précis
+                        HStack(spacing: 2) {
+                            nudgeButton("arrow.left", id, -1, 0); nudgeButton("arrow.up", id, 0, -1)
+                            nudgeButton("arrow.down", id, 0, 1); nudgeButton("arrow.right", id, 1, 0)
+                        }.padding(.horizontal, 4).background(Color.primary.opacity(0.07), in: Capsule())
+                        Button { mutate(id) { $0.rot = ($0.rot - settings.rotationStep).truncatingRemainder(dividingBy: 360) } } label: { Image(systemName: "rotate.left") }
+                        Button { mutate(id) { $0.rot = ($0.rot + settings.rotationStep).truncatingRemainder(dividingBy: 360) } } label: { Image(systemName: "rotate.right") }
+                        Button { swapSides(id) } label: { Image(systemName: "arrow.left.arrow.right.square") }
+                        Menu {
+                            Button { align(id, .centerH) } label: { Label("Centrer horizontalement", systemImage: "align.horizontal.center") }
+                            Button { align(id, .centerV) } label: { Label("Centrer verticalement", systemImage: "align.vertical.center") }
+                            Button { align(id, .left) } label: { Label("Coller à gauche", systemImage: "align.horizontal.left") }
+                            Button { align(id, .right) } label: { Label("Coller à droite", systemImage: "align.horizontal.right") }
+                            Button { align(id, .top) } label: { Label("Coller en haut", systemImage: "align.vertical.top") }
+                            Button { align(id, .bottom) } label: { Label("Coller en bas", systemImage: "align.vertical.bottom") }
+                            Button { align(id, .grid) } label: { Label("Caler sur la grille", systemImage: "square.grid.3x3") }
+                        } label: { Image(systemName: "align.horizontal.center") }
+                        Menu {
+                            Section("Vers la droite") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: true) } } }
+                            Section("Vers le bas") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: false) } } }
+                        } label: { Image(systemName: "square.on.square.dashed") }
+                        Button { duplicate(z, f.floor.id) } label: { Image(systemName: "plus.square.on.square") }
+                        Button { mutate(id) { $0.locked.toggle() }; Haptics.tap() } label: { Image(systemName: z.locked ? "lock.fill" : "lock.open").foregroundStyle(z.locked ? Theme.warn : Color.primary) }
+                        Button { editingZone = QRItem(text: id) } label: { Image(systemName: "slider.horizontal.3") }
+                        Button(role: .destructive) { store.deleteZone(id, floorId: f.floor.id); editSelected = nil } label: { Image(systemName: "trash") }
+                    }
+                    .font(.system(size: 17)).padding(.horizontal, 14)
+                }
+            } else {
+                Text("Touchez un élément pour le sélectionner · glissez pour le déplacer · poignées ● aux 4 coins pour redimensionner").font(.caption2).foregroundStyle(.secondary).padding(.horizontal)
             }
         }
-        .padding(.vertical, 10).glass(18).padding(.horizontal, 10)
+        .padding(.vertical, 10).glass(18).padding(.horizontal, Theme.gap)
+    }
+
+    private var barDivider: some View { Divider().frame(height: 20) }
+    private func toggleIcon(_ on: String, _ off: String, on isOn: Bool, _ action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); action() } label: { Image(systemName: isOn ? on : off).foregroundStyle(isOn ? Theme.accent : .secondary) }
+    }
+    private func nudgeButton(_ icon: String, _ id: String, _ dx: Double, _ dy: Double) -> some View {
+        Button {
+            let g = settings.snapEnabled ? settings.gridSize : 1
+            mutate(id) { if !$0.locked { $0.x += dx * g; $0.y += dy * g } }
+            Haptics.tick()
+        } label: { Image(systemName: icon).font(.system(size: 13, weight: .bold)).frame(width: 30, height: 30) }
+    }
+
+    // MARK: Actions d'édition
+    private enum AlignMode { case centerH, centerV, left, right, top, bottom, grid }
+
+    private func mutate(_ id: String, _ change: (inout Zone) -> Void) {
+        guard let found = store.zone(id) else { return }
+        var z = found.zone
+        store.checkpoint()
+        change(&z)
+        store.updateZone(z, floorId: found.floor.id)
+    }
+
+    private func swapSides(_ id: String) {
+        mutate(id) { z in
+            guard !z.locked else { return }
+            let cx = z.x + z.w / 2, cy = z.y + z.h / 2
+            swap(&z.w, &z.h)
+            z.x = cx - z.w / 2; z.y = cy - z.h / 2
+        }
+        Haptics.tick()
+    }
+
+    private func roomRect(_ f: Floor) -> CGRect {
+        if let r = f.zones.first(where: { $0.type == "room" }) { return CGRect(x: r.x, y: r.y, width: r.w, height: r.h) }
+        let d = f.dimensions
+        return CGRect(x: 0, y: 0, width: d.width, height: d.height)
+    }
+
+    private func align(_ id: String, _ mode: AlignMode) {
+        guard let found = store.zone(id) else { return }
+        let r = roomRect(found.floor)
+        let g = settings.snapEnabled ? settings.gridSize : 1
+        mutate(id) { z in
+            if z.locked { return }
+            switch mode {
+            case .centerH: z.x = Snap.grid(r.midX - z.w / 2, g)
+            case .centerV: z.y = Snap.grid(r.midY - z.h / 2, g)
+            case .left: z.x = r.minX + 4
+            case .right: z.x = r.maxX - z.w - 4
+            case .top: z.y = r.minY + 4
+            case .bottom: z.y = r.maxY - z.h - 4
+            case .grid: z.x = Snap.grid(z.x, g); z.y = Snap.grid(z.y, g)
+            }
+        }
+        Haptics.success()
+    }
+
+    private func snapAllToGrid() {
+        guard let f = store.activeFloor else { return }
+        let g = settings.gridSize
+        store.checkpoint()
+        for var z in f.zones where z.type != "room" && !z.locked {
+            z.x = Snap.grid(z.x, g); z.y = Snap.grid(z.y, g)
+            store.updateZone(z, floorId: f.id)
+        }
+        Haptics.success()
+    }
+
+    private func setLock(types: Set<String>?, _ value: Bool) {
+        guard let f = store.activeFloor else { return }
+        store.checkpoint()
+        for var z in f.zones where types == nil || types!.contains(z.type) {
+            z.locked = value
+            store.updateZone(z, floorId: f.id)
+        }
+        Haptics.success()
+    }
+
+    /// Identifiant suivant : A01 → A02, R3 → R4… (sinon préfixe + numéro libre).
+    private func nextId(_ id: String) -> String {
+        let digits = id.reversed().prefix(while: { $0.isNumber })
+        guard !digits.isEmpty, let n0 = Int(String(digits.reversed())) else { return store.newZoneId(prefix: id + "-") }
+        let prefix = String(id.dropLast(digits.count))
+        var n = n0 + 1
+        while true {
+            let cand = prefix + String(format: "%0\(digits.count)d", n)
+            if !store.rackIdExists(cand) { return cand }
+            n += 1
+        }
+    }
+
+    private func clone(_ z: Zone) -> Zone {
+        var c = z
+        c.id = nextId(z.id)
+        c.label = c.id
+        c.locked = false
+        if z.isRack { c.levels = z.levels.map { var l = $0; l.label = c.id + $0.id; return l } }
+        return c
+    }
+
+    private func repeatZone(_ id: String, count: Int, horizontal: Bool) {
+        guard let f = store.zone(id), count > 1 else { return }
+        let gap = max(settings.snapEnabled ? settings.gridSize : 2, 2)
+        store.checkpoint()
+        var last = f.zone
+        for _ in 1..<count {
+            var c = clone(last)
+            if horizontal { c.x = last.x + last.w + gap } else { c.y = last.y + last.h + gap }
+            store.addRack(c, floorId: f.floor.id)
+            last = c
+        }
+        Haptics.success()
     }
 
     private func addZone(type: String, label: String, w: Double, h: Double) {
@@ -285,13 +458,41 @@ struct Plan2DView: View {
     }
 
     private func duplicate(_ z: Zone, _ floorId: String) {
-        var c = z
-        c.id = store.newZoneId(prefix: z.id + "-")
-        c.label = c.id
+        var c = clone(z)
         let g = settings.snapEnabled ? settings.gridSize : 10
         c.x += g * 2; c.y += g * 2
         store.addRack(c, floorId: floorId)
         editSelected = c.id
+        Haptics.success()
+    }
+
+    /// Écarts mesurés entre l'élément sélectionné et ses voisins (ou les murs de la pièce).
+    private func gaps(of z: Zone, in f: Floor) -> [(a: CGPoint, b: CGPoint, d: Double)] {
+        var out: [(a: CGPoint, b: CGPoint, d: Double)] = []
+        let others = f.zones.filter { $0.id != z.id && $0.type != "room" && !$0.isPerimeter }
+        let room = roomRect(f)
+        func ov(_ a0: Double, _ a1: Double, _ b0: Double, _ b1: Double) -> (Double, Double)? { let lo = max(a0, b0), hi = min(a1, b1); return hi > lo ? (lo, hi) : nil }
+        // gauche
+        var best: (d: Double, y: Double)? = nil
+        for o in others where o.x + o.w <= z.x + 0.01 { if let r = ov(z.y, z.y + z.h, o.y, o.y + o.h) { let d = z.x - (o.x + o.w); if best == nil || d < best!.d { best = (d, (r.0 + r.1) / 2) } } }
+        if let b = best { out.append((CGPoint(x: z.x - b.d, y: b.y), CGPoint(x: z.x, y: b.y), b.d)) }
+        else if z.x - room.minX > 0.5 { out.append((CGPoint(x: room.minX, y: z.y + z.h / 2), CGPoint(x: z.x, y: z.y + z.h / 2), z.x - room.minX)) }
+        // droite
+        best = nil
+        for o in others where o.x >= z.x + z.w - 0.01 { if let r = ov(z.y, z.y + z.h, o.y, o.y + o.h) { let d = o.x - (z.x + z.w); if best == nil || d < best!.d { best = (d, (r.0 + r.1) / 2) } } }
+        if let b = best { out.append((CGPoint(x: z.x + z.w, y: b.y), CGPoint(x: z.x + z.w + b.d, y: b.y), b.d)) }
+        else if room.maxX - (z.x + z.w) > 0.5 { out.append((CGPoint(x: z.x + z.w, y: z.y + z.h / 2), CGPoint(x: room.maxX, y: z.y + z.h / 2), room.maxX - (z.x + z.w))) }
+        // haut
+        best = nil
+        for o in others where o.y + o.h <= z.y + 0.01 { if let r = ov(z.x, z.x + z.w, o.x, o.x + o.w) { let d = z.y - (o.y + o.h); if best == nil || d < best!.d { best = (d, (r.0 + r.1) / 2) } } }
+        if let b = best { out.append((CGPoint(x: b.y, y: z.y - b.d), CGPoint(x: b.y, y: z.y), b.d)) }
+        else if z.y - room.minY > 0.5 { out.append((CGPoint(x: z.x + z.w / 2, y: room.minY), CGPoint(x: z.x + z.w / 2, y: z.y), z.y - room.minY)) }
+        // bas
+        best = nil
+        for o in others where o.y >= z.y + z.h - 0.01 { if let r = ov(z.x, z.x + z.w, o.x, o.x + o.w) { let d = o.y - (z.y + z.h); if best == nil || d < best!.d { best = (d, (r.0 + r.1) / 2) } } }
+        if let b = best { out.append((CGPoint(x: b.y, y: z.y + z.h), CGPoint(x: b.y, y: z.y + z.h + b.d), b.d)) }
+        else if room.maxY - (z.y + z.h) > 0.5 { out.append((CGPoint(x: z.x + z.w / 2, y: z.y + z.h), CGPoint(x: z.x + z.w / 2, y: room.maxY), room.maxY - (z.y + z.h))) }
+        return out
     }
 
     // MARK: Légende
@@ -331,6 +532,9 @@ struct Plan2DView: View {
             return (nav.legs[s.legIndex].id, s.segIndex)
         }()
         let editSel = editMode ? editSelected : nil
+        let animateRoute = settings.animateRoute
+        let routeT0 = nav.routeStartedAt.timeIntervalSinceReferenceDate
+        let showDims = self.showDims && editMode
         let counts: [String: (todo: Int, done: Int, low: Int)] = Dictionary(floor.zones.filter { $0.isRack }.map { ($0.id, store.counts(forRack: $0.id)) }, uniquingKeysWith: { a, _ in a })
         let showGrid = settings.showGrid || editMode
         let gridSize = settings.gridSize
@@ -464,15 +668,50 @@ struct Plan2DView: View {
             if let gx = gx { var l = Path(); l.move(to: P(gx, 0)); l.addLine(to: P(gx, dim.height)); ctx.stroke(l, with: .color(Color(red: 1, green: 0.3, blue: 0.75)), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
             if let gy = gy { var l = Path(); l.move(to: P(0, gy)); l.addLine(to: P(dim.width, gy)); ctx.stroke(l, with: .color(Color(red: 1, green: 0.3, blue: 0.75)), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
 
-            // Poignée + cotes de l'élément sélectionné
+            // Verrous (mode édition)
+            if editMode {
+                for z in floor.zones where z.locked && z.type != "room" {
+                    let p = P(z.x, z.y)
+                    let r = CGRect(x: p.x - 2, y: p.y - 2, width: 13, height: 13)
+                    ctx.fill(Path(ellipseIn: r), with: .color(Theme.warn))
+                    var img = ctx.resolve(Image(systemName: "lock.fill"))
+                    img.shading = .color(.white)
+                    ctx.draw(img, in: r.insetBy(dx: 3, dy: 2.5))
+                }
+            }
+            // Poignées, cotes et écarts de l'élément sélectionné
             if let z = selZone {
-                let br = P(z.x + z.w, z.y + z.h)
-                let hr = CGRect(x: br.x - 8, y: br.y - 8, width: 16, height: 16)
-                ctx.fill(Path(ellipseIn: hr), with: .color(.white))
-                ctx.stroke(Path(ellipseIn: hr), with: .color(collide ? .red : Theme.accent), lineWidth: 3)
-                let dims = "\(String(format: "%g", settings.metres(z.w))) × \(String(format: "%g", settings.metres(z.h))) m"
-                let tp = CGPoint(x: origin.x + (z.x + z.w / 2) * fit, y: origin.y + (z.y + z.h) * fit + 14)
-                ctx.draw(Text(dims).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white), at: tp)
+                let tint: Color = collide ? .red : Theme.accent
+                if showDims {
+                    let cotes = Color(red: 0.25, green: 0.85, blue: 0.95)
+                    for g in gaps(of: z, in: floor) where g.d >= 0.5 {
+                        let a = P(Double(g.a.x), Double(g.a.y)), b = P(Double(g.b.x), Double(g.b.y))
+                        var l = Path(); l.move(to: a); l.addLine(to: b)
+                        ctx.stroke(l, with: .color(cotes.opacity(0.9)), style: StrokeStyle(lineWidth: 1.1, dash: [3, 2]))
+                        let ang = atan2(Double(b.y - a.y), Double(b.x - a.x)) + .pi / 2
+                        for e in [a, b] {
+                            var t = Path(); t.move(to: CGPoint(x: e.x - 3 * cos(ang), y: e.y - 3 * sin(ang))); t.addLine(to: CGPoint(x: e.x + 3 * cos(ang), y: e.y + 3 * sin(ang)))
+                            ctx.stroke(t, with: .color(cotes), lineWidth: 1.2)
+                        }
+                        let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                        let txt = Text(String(format: "%.1f m", settings.metres(g.d))).font(.system(size: 9, weight: .bold)).foregroundStyle(.black)
+                        let bw: CGFloat = 36, bh: CGFloat = 13
+                        let box = CGRect(x: mid.x - bw / 2, y: mid.y - bh / 2, width: bw, height: bh)
+                        ctx.fill(Path(roundedRect: box, cornerRadius: 6), with: .color(cotes))
+                        ctx.draw(txt, at: mid)
+                    }
+                }
+                // poignées aux 4 coins (pas sur un élément verrouillé)
+                if !z.locked {
+                    for pt in [P(z.x, z.y), P(z.x + z.w, z.y), P(z.x, z.y + z.h), P(z.x + z.w, z.y + z.h)] {
+                        let hr = CGRect(x: pt.x - 7, y: pt.y - 7, width: 14, height: 14)
+                        ctx.fill(Path(ellipseIn: hr), with: .color(.white))
+                        ctx.stroke(Path(ellipseIn: hr), with: .color(tint), lineWidth: 2.6)
+                    }
+                }
+                let dims = "\(String(format: "%g", settings.metres(z.w))) × \(String(format: "%g", settings.metres(z.h))) m" + (z.locked ? "  🔒" : "")
+                let tp = CGPoint(x: origin.x + (z.x + z.w / 2) * fit, y: origin.y + (z.y + z.h) * fit + 16)
+                ctx.draw(Text(dims).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.primary), at: tp)
             }
 
             // Point de départ choisi
@@ -482,43 +721,111 @@ struct Plan2DView: View {
                 ctx.stroke(Path(ellipseIn: CGRect(x: c0.x - 9, y: c0.y - 9, width: 18, height: 18)), with: .color(.white), lineWidth: 2.5)
                 ctx.draw(Text("Départ").font(.system(size: 9, weight: .bold)).foregroundStyle(.white), at: CGPoint(x: c0.x, y: c0.y - 18))
             }
-            // Itinéraire animé
+            // Itinéraire animé : tracé progressif, flux de points, comète lumineuse, ondes à l'arrivée
+            let t0 = routeT0
+            let sinceStart = phase - t0
+            let intro = animateRoute ? min(1, max(0, sinceStart / 1.3)) : 1
+            let introE = 1 - pow(1 - intro, 3)
             for leg in legs where leg.points.count > 1 {
-                var p = Path()
-                p.move(to: P(leg.points[0].x, leg.points[0].y))
-                for pt in leg.points.dropFirst() { p.addLine(to: P(pt.x, pt.y)) }
-                ctx.stroke(p, with: .color(Theme.route.opacity(0.22)), style: StrokeStyle(lineWidth: max(7, 9 * fit), lineCap: .round, lineJoin: .round))
-                ctx.stroke(p, with: .color(Theme.route), style: StrokeStyle(lineWidth: max(2.5, 3.5 * fit), lineCap: .round, lineJoin: .round, dash: [9, 6], dashPhase: CGFloat(-phase * 30)))
-                // chevrons de direction
-                for i in 1..<leg.points.count {
-                    let a = leg.points[i - 1], b = leg.points[i]
-                    let len = hypot(Double(b.x - a.x), Double(b.y - a.y))
-                    if len < 14 { continue }
-                    let ang = atan2(Double(b.y - a.y), Double(b.x - a.x))
-                    let mid = P(Double(a.x + b.x) / 2, Double(a.y + b.y) / 2)
-                    var ch = Path()
-                    let s = max(4, 5 * fit)
-                    ch.move(to: CGPoint(x: mid.x - s * cos(ang - 0.6), y: mid.y - s * sin(ang - 0.6)))
-                    ch.addLine(to: mid)
-                    ch.addLine(to: CGPoint(x: mid.x - s * cos(ang + 0.6), y: mid.y - s * sin(ang + 0.6)))
-                    ctx.stroke(ch, with: .color(.white), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                let pp = leg.points.map { P(Double($0.x), Double($0.y)) }
+                let m = PolyMeasure(pp)
+                guard m.total > 1 else { continue }
+                let drawn = m.total * CGFloat(introE)
+                let base = m.sub(0, drawn)
+                let lw = max(2.8, 3.6 * fit)
+                ctx.stroke(base, with: .color(Theme.route.opacity(0.18)), style: StrokeStyle(lineWidth: max(9, 11 * fit), lineCap: .round, lineJoin: .round))
+                ctx.stroke(base, with: .color(Theme.route.opacity(0.55)), style: StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round))
+                if animateRoute {
+                    ctx.stroke(base, with: .color(.white.opacity(0.7)), style: StrokeStyle(lineWidth: max(1.4, lw * 0.45), lineCap: .round, lineJoin: .round, dash: [0.1, 11], dashPhase: CGFloat(-phase * 38)))
                 }
-                if let a = activeSeg, a.0 == leg.id, a.1 + 1 < leg.points.count {
-                    var seg = Path()
-                    seg.move(to: P(leg.points[a.1].x, leg.points[a.1].y)); seg.addLine(to: P(leg.points[a.1 + 1].x, leg.points[a.1 + 1].y))
-                    ctx.stroke(seg, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: max(4, 5.5 * fit), lineCap: .round))
-                    ctx.stroke(seg, with: .color(Theme.route), style: StrokeStyle(lineWidth: max(2.5, 3.5 * fit), lineCap: .round))
+                if let a = activeSeg, a.0 == leg.id, a.1 + 1 < pp.count {
+                    var seg = Path(); seg.move(to: pp[a.1]); seg.addLine(to: pp[a.1 + 1])
+                    ctx.stroke(seg, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: max(4.5, 6 * fit), lineCap: .round))
+                    ctx.stroke(seg, with: .color(Theme.route), style: StrokeStyle(lineWidth: max(2.8, 3.8 * fit), lineCap: .round))
                 }
-                let s0 = P(leg.points[0].x, leg.points[0].y), e0 = P(leg.points[leg.points.count - 1].x, leg.points[leg.points.count - 1].y)
+                // Comète : tête brillante et traînée qui s'estompe, en boucle
+                if animateRoute && intro >= 1 {
+                    let travel = max(1.8, min(6.0, Double(m.total / fit) / 60))
+                    let cycle = travel + 1.0
+                    let u = (sinceStart - 1.3).truncatingRemainder(dividingBy: cycle)
+                    let prog = min(1, u / travel)
+                    let eased = CGFloat(prog * prog * (3 - 2 * prog))
+                    let fade = u <= travel ? 1.0 : max(0, 1 - (u - travel) / 0.6)
+                    let head = eased * m.total
+                    let tail = min(m.total * 0.4, max(46, 120 * fit))
+                    let slices = 12
+                    for j in 0..<slices {
+                        let f0 = head - tail * (1 - CGFloat(j) / CGFloat(slices)), f1 = head - tail * (1 - CGFloat(j + 1) / CGFloat(slices))
+                        if f1 <= 0 { continue }
+                        let k = Double(j + 1) / Double(slices)
+                        ctx.stroke(m.sub(max(0, f0), f1), with: .color(Color.white.opacity((0.08 + 0.85 * k * k) * fade)),
+                                   style: StrokeStyle(lineWidth: max(2, lw * (0.6 + 0.9 * CGFloat(k))), lineCap: .round, lineJoin: .round))
+                    }
+                    let (hp, ang) = m.point(at: head)
+                    let halo = max(9, 11 * fit)
+                    ctx.fill(Path(ellipseIn: CGRect(x: hp.x - halo, y: hp.y - halo, width: halo * 2, height: halo * 2)), with: .color(Theme.route.opacity(0.28 * fade)))
+                    var arrow = Path()
+                    let s = max(6, 7.5 * fit)
+                    arrow.move(to: CGPoint(x: hp.x + s * cos(ang), y: hp.y + s * sin(ang)))
+                    arrow.addLine(to: CGPoint(x: hp.x + s * 0.8 * cos(ang + 2.5), y: hp.y + s * 0.8 * sin(ang + 2.5)))
+                    arrow.addLine(to: CGPoint(x: hp.x + s * 0.8 * cos(ang - 2.5), y: hp.y + s * 0.8 * sin(ang - 2.5)))
+                    arrow.closeSubpath()
+                    ctx.fill(arrow, with: .color(.white.opacity(fade)))
+                    ctx.stroke(arrow, with: .color(Theme.route.opacity(fade)), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                }
+                // Départ et arrivée
+                let s0 = pp[0], e0 = pp[pp.count - 1]
                 ctx.fill(Path(ellipseIn: CGRect(x: s0.x - 7, y: s0.y - 7, width: 14, height: 14)), with: .color(.white))
                 ctx.stroke(Path(ellipseIn: CGRect(x: s0.x - 7, y: s0.y - 7, width: 14, height: 14)), with: .color(Theme.route), lineWidth: 3.5)
-                let ring = 9 + 7 * pulse
-                ctx.stroke(Path(ellipseIn: CGRect(x: e0.x - ring, y: e0.y - ring, width: ring * 2, height: ring * 2)), with: .color(Theme.highlight.opacity(0.7 - 0.5 * pulse)), lineWidth: 2)
-                ctx.fill(Path(ellipseIn: CGRect(x: e0.x - 7, y: e0.y - 7, width: 14, height: 14)), with: .color(Theme.highlight))
-                ctx.stroke(Path(ellipseIn: CGRect(x: e0.x - 7, y: e0.y - 7, width: 14, height: 14)), with: .color(.white), lineWidth: 2)
+                if intro >= 1 {
+                    for kk in 0..<2 {
+                        let q = (phase * 0.7 + Double(kk) * 0.5).truncatingRemainder(dividingBy: 1)
+                        let r = 7 + 24 * q
+                        ctx.stroke(Path(ellipseIn: CGRect(x: e0.x - r, y: e0.y - r, width: r * 2, height: r * 2)), with: .color(Theme.highlight.opacity(0.75 * (1 - q))), lineWidth: 2.2)
+                    }
+                    ctx.fill(Path(ellipseIn: CGRect(x: e0.x - 7, y: e0.y - 7, width: 14, height: 14)), with: .color(Theme.highlight))
+                    ctx.stroke(Path(ellipseIn: CGRect(x: e0.x - 7, y: e0.y - 7, width: 14, height: 14)), with: .color(.white), lineWidth: 2)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Mesure d'une polyligne (animation des itinéraires)
+struct PolyMeasure {
+    let pts: [CGPoint]
+    let cum: [CGFloat]
+    var total: CGFloat { cum.last ?? 0 }
+
+    init(_ p: [CGPoint]) {
+        pts = p
+        var c: [CGFloat] = [0]
+        for i in 1..<max(1, p.count) { c.append(c[i - 1] + hypot(p[i].x - p[i - 1].x, p[i].y - p[i - 1].y)) }
+        cum = c
+    }
+
+    /// Position et direction (radians) à la distance d le long de la ligne.
+    func point(at d: CGFloat) -> (CGPoint, Double) {
+        guard pts.count > 1 else { return (pts.first ?? .zero, 0) }
+        let dd = min(max(0, d), total)
+        var i = 1
+        while i < cum.count - 1 && cum[i] < dd { i += 1 }
+        let seg = max(0.0001, cum[i] - cum[i - 1])
+        let t = (dd - cum[i - 1]) / seg
+        let a = pts[i - 1], b = pts[i]
+        return (CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t), atan2(Double(b.y - a.y), Double(b.x - a.x)))
+    }
+
+    /// Sous-chemin entre deux distances.
+    func sub(_ from: CGFloat, _ to: CGFloat) -> Path {
+        var path = Path()
+        guard pts.count > 1, to > from else { return path }
+        let f = max(0, from), t = min(total, to)
+        path.move(to: point(at: f).0)
+        for i in 1..<pts.count where cum[i] > f && cum[i] < t { path.addLine(to: pts[i]) }
+        path.addLine(to: point(at: t).0)
+        return path
     }
 }
 
