@@ -258,7 +258,7 @@ enum Theme {
         case "lift": return Color(red: 0.50, green: 0.55, blue: 0.70)
         case "bench": return Color(red: 0.55, green: 0.42, blue: 0.30)
         case "window": return Color(red: 0.55, green: 0.80, blue: 0.90)
-        default: return Color(red: 0.40, green: 0.42, blue: 0.50)
+        default: return Furniture.kind(type)?.color ?? Color(red: 0.40, green: 0.42, blue: 0.50)
         }
     }
 

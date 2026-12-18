@@ -15,7 +15,8 @@ struct RouteLeg: Identifiable {
 /// étendu aux trajets multi-étages via les escaliers / monte-charges (connectsToFloorId).
 enum Router {
     static let cell = 5.0, pad = 3.0, wallThickness = 7.0, doorClearance = 6.0
-    static let blocking: Set<String> = ["rack", "wall", "bench"]
+    static let blocking: Set<String> = Furniture.solid
+    static func isFlat(_ t: String) -> Bool { t == "floorzone" }
 
     static func entrance(of floor: Floor) -> CGPoint {
         if let id = floor.entranceZoneId, let z = floor.zones.first(where: { $0.id == id }) { return z.center }

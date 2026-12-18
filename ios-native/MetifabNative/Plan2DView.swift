@@ -93,7 +93,7 @@ struct Plan2DView: View {
         }
     }
 
-    private static let passThrough: Set<String> = ["room", "door", "window", "dockdoor", "stairs"]
+    private static let passThrough: Set<String> = ["room", "door", "window", "dockdoor", "stairs", "floorzone"]
     static func collides(_ z: Zone, in floor: Floor) -> Bool {
         if passThrough.contains(z.type) { return false }
         for o in floor.zones where o.id != z.id && !passThrough.contains(o.type) {
@@ -264,7 +264,13 @@ struct Plan2DView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 14) {
                     Menu {
-                        ForEach(Plan2DView.addable, id: \.0) { t in Button(t.1) { addZone(type: t.0, label: t.1, w: t.2, h: t.3) } }
+                        ForEach(Furniture.categories, id: \.self) { cat in
+                            Section(cat) {
+                                ForEach(Furniture.kinds(in: cat)) { k in
+                                    Button { addZone(type: k.type, label: k.name, w: k.w, h: k.h) } label: { Label(k.name, systemImage: k.icon) }
+                                }
+                            }
+                        }
                     } label: { Label("Ajouter", systemImage: "plus.square.on.square").labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold)) }
                     barDivider
                     Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!store.canUndo)
@@ -591,7 +597,7 @@ struct Plan2DView: View {
                 if z.isRack, let k = counts[z.id] { fill = Theme.rackColor(todo: k.todo, done: k.done, low: k.low) }
                 let path = Path(roundedRect: rect, cornerRadius: z.isRack ? 2.5 : 1.5)
 
-                if z.isRack || z.type == "bench" || z.type == "cabinet" || z.type == "cart" || z.type == "pallet" {
+                if z.isRack || (Furniture.kind(z.type) != nil && !Router.isFlat(z.type)) {
                     c.fill(Path(roundedRect: rect.offsetBy(dx: 1.5, dy: 2.5), cornerRadius: 3), with: .color(.black.opacity(0.35)))
                 }
                 switch z.type {
@@ -628,6 +634,12 @@ struct Plan2DView: View {
                     c.fill(path, with: .color(Color(red: 0.62, green: 0.66, blue: 0.76)))
                 default:
                     c.fill(path, with: .linearGradient(Gradient(colors: [fill.opacity(0.95), fill.opacity(0.7)]), startPoint: CGPoint(x: rect.minX, y: rect.minY), endPoint: CGPoint(x: rect.maxX, y: rect.maxY)))
+                    if !z.isRack, let k = Furniture.kind(z.type), min(rect.width, rect.height) > 14 {
+                        var img = c.resolve(Image(systemName: k.icon))
+                        img.shading = .color(.white.opacity(0.9))
+                        let s = min(24, min(rect.width, rect.height) * 0.5)
+                        c.draw(img, in: CGRect(x: rect.midX - s / 2, y: rect.midY - s / 2, width: s, height: s))
+                    }
                 }
                 let strokeColor: Color = isSel ? (collide ? .red : Theme.accent) : (isHL ? Theme.highlight : Color.primary.opacity(0.22))
                 c.stroke(path, with: .color(isHL ? Theme.highlight.opacity(0.5 + 0.5 * pulse) : strokeColor), style: StrokeStyle(lineWidth: isSel ? 2.2 : (isHL ? 3 : 0.7), dash: isSel ? [5, 3] : []))
@@ -885,7 +897,8 @@ struct ZoneSheet: View {
     }
 
     private func typeName(_ t: String) -> String {
-        ["rack": "Rack", "room": "Pièce", "wall": "Mur", "door": "Porte", "stairs": "Escalier", "bench": "Établi", "lift": "Monte-charge", "dockdoor": "Porte de quai", "window": "Fenêtre"][t] ?? t.capitalized
+        if t == "room" { return "Pièce" }
+        return Furniture.kind(t)?.name ?? t.capitalized
     }
 
     private func route(_ z: Zone, _ f: Floor) {

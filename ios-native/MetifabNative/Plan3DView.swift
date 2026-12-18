@@ -479,7 +479,7 @@ struct SceneBuilder {
         container.position = v3(CGFloat(z.x) + zw / 2, 0, CGFloat(z.y) + zh / 2)
         container.eulerAngles = v3(0, -CGFloat(z.rot) * .pi / 180, 0)
         let isHL = highlight == z.id
-        let height = (z.height3d.flatMap { $0 > 0 ? $0 : nil }).map { CGFloat($0) } ?? (SceneBuilder.heights[z.type] ?? 20)
+        let height = (z.height3d.flatMap { $0 > 0 ? $0 : nil }).map { CGFloat($0) } ?? (SceneBuilder.heights[z.type] ?? Furniture.kind(z.type).map { CGFloat($0.height) } ?? 20)
         let hl = UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
 
         switch z.type {
@@ -494,23 +494,15 @@ struct SceneBuilder {
         case "window": window(container, zw, zh)
         case "stairs": stairs(container, zw, zh, height: height, color: UIColor(Theme.color(for: "stairs")))
         case "lift": lift(container, zw, zh, height: height)
-        case "bench": bench(container, zw, zh, height: height)
+        case "bench": benchPro(container, zw, zh, height: height)
         case "pallet": pallet(container, zw, zh)
-        case "cabinet":
-            put(box(zw, height, zh, pbr(UIColor(red: 0.55, green: 0.58, blue: 0.62, alpha: 1), metal: 0.6, rough: 0.4), chamfer: 0.4), 0, height / 2, 0, to: container)
-            put(box(0.5, height * 0.9, 0.4, pbr(.black, rough: 0.5)), 0, height / 2, zh / 2 + 0.1, to: container)
-            for sx in [-1, 1] as [CGFloat] { put(box(0.6, 5, 0.8, pbr(UIColor(white: 0.85, alpha: 1), metal: 0.9, rough: 0.2)), sx * 1.4, height / 2, zh / 2 + 0.5, to: container) }
-        case "cart":
-            put(box(zw, 1.6, zh, pbr(UIColor(red: 0.30, green: 0.34, blue: 0.40, alpha: 1), metal: 0.7, rough: 0.35)), 0, 5, 0, to: container)
-            for (sx, sz) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] as [(CGFloat, CGFloat)] {
-                let wheel = SCNNode(geometry: SCNCylinder(radius: 2, height: 1.4)); wheel.geometry?.firstMaterial = pbr(.black, rough: 0.9)
-                wheel.eulerAngles = v3(0, 0, .pi / 2); put(wheel, sx * (zw / 2 - 2), 2, sz * (zh / 2 - 3), to: container)
-            }
-            put(box(zw, 9, 0.8, pbr(UIColor(red: 0.30, green: 0.34, blue: 0.40, alpha: 1), metal: 0.7, rough: 0.35)), 0, 10, -zh / 2 + 0.4, to: container)
+        case "cabinet": cabinetPro(container, zw, zh, height: height)
+        case "cart": cartPro(container, zw, zh)
         case "carton":
             put(box(zw, height, zh, pbr(UIColor(red: 0.76, green: 0.60, blue: 0.38, alpha: 1), rough: 0.8), chamfer: 0.3), 0, height / 2, 0, to: container)
             put(box(zw * 0.15, 0.2, zh + 0.1, pbr(UIColor(red: 0.85, green: 0.78, blue: 0.6, alpha: 1), rough: 0.5)), 0, height + 0.05, 0, to: container)
         default:
+            if furniture(z.type, container, zw, zh, height: height) { break }
             let col = UIColor(Theme.color(for: z.type))
             put(box(zw, height, zh, pbr(col, metal: 0.3, rough: 0.5, emissive: isHL ? hl : nil), chamfer: 0.5), 0, height / 2, 0, to: container)
         }
@@ -764,5 +756,231 @@ struct SceneBuilder {
             avatar.runAction(.repeatForever(.sequence(actions + [.wait(duration: 0.5), .move(to: v3(leg.points[0].x, 3.5, leg.points[0].y), duration: 0.01)])))
             world.addChildNode(avatar)
         }
+    }
+}
+
+// MARK: - Banque de mobilier 3D (modèles détaillés)
+extension SceneBuilder {
+    private func cylN(_ r: CGFloat, _ h: CGFloat, _ m: SCNMaterial) -> SCNNode {
+        let g = SCNCylinder(radius: r, height: h); g.materials = [m]; return SCNNode(geometry: g)
+    }
+    private func paintM(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, metal: CGFloat = 0.35, rough: CGFloat = 0.45) -> SCNMaterial {
+        pbr(UIColor(red: r, green: g, blue: b, alpha: 1), metal: metal, rough: rough)
+    }
+    private var corners4: [(CGFloat, CGFloat)] { [(-1, -1), (1, -1), (-1, 1), (1, 1)] }
+
+    /// Retourne true si le type est géré par la banque de mobilier.
+    func furniture(_ type: String, _ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height H: CGFloat) -> Bool {
+        let steel = pbr(UIColor(white: 0.45, alpha: 1), metal: 0.85, rough: 0.35)
+        let dark = pbr(UIColor(white: 0.12, alpha: 1), metal: 0.3, rough: 0.5)
+        let wood = pbr(UIColor(red: 0.62, green: 0.46, blue: 0.30, alpha: 1), rough: 0.55)
+        let yellow = paintM(0.95, 0.78, 0.10, metal: 0.1, rough: 0.5)
+        switch type {
+        case "table":
+            put(box(zw, 1.4, zh, wood, chamfer: 0.3), 0, H - 0.7, 0, to: c)
+            for (sx, sz) in corners4 { put(box(1.2, H - 1.4, 1.2, steel), sx * (zw / 2 - 1), (H - 1.4) / 2, sz * (zh / 2 - 1), to: c) }
+            put(box(zw - 2.4, 0.5, 0.5, steel), 0, 2.2, zh / 2 - 1, to: c)
+            put(box(zw - 2.4, 0.5, 0.5, steel), 0, 2.2, -zh / 2 + 1, to: c)
+        case "desk":
+            put(box(zw, 1.2, zh, wood, chamfer: 0.25), 0, H - 0.6, 0, to: c)
+            let pw = min(zw * 0.3, 6)
+            let ped = paintM(0.55, 0.58, 0.62)
+            put(box(pw, H - 1.2, zh - 1, ped), zw / 2 - pw / 2 - 0.3, (H - 1.2) / 2, 0, to: c)
+            for i in 0..<3 {
+                put(box(pw * 0.55, 0.25, 0.2, steel), zw / 2 - pw / 2 - 0.3, 1.3 + CGFloat(i) * (H - 2.6) / 2.4, zh / 2 - 0.4, to: c)
+            }
+            put(box(0.8, H - 1.2, zh - 1, steel), -zw / 2 + 0.6, (H - 1.2) / 2, 0, to: c)
+            let mw = min(zw * 0.3, 9)
+            put(box(mw, 5, 0.5, dark, chamfer: 0.15), -zw * 0.12, H + 3.4, -zh * 0.25, to: c)
+            put(box(mw - 0.6, 4.2, 0.1, pbr(.black, rough: 0.2, emissive: UIColor(red: 0.2, green: 0.45, blue: 0.9, alpha: 1))), -zw * 0.12, H + 3.4, -zh * 0.25 + 0.31, to: c)
+            put(box(1, 1.4, 0.6, steel), -zw * 0.12, H + 0.9, -zh * 0.25, to: c)
+            put(box(2.6, 0.2, 1.6, steel), -zw * 0.12, H + 0.1, -zh * 0.25, to: c)
+            put(box(min(zw * 0.25, 7), 0.25, 2.2, dark, chamfer: 0.1), -zw * 0.12, H + 0.13, zh * 0.12, to: c)
+        case "machine":
+            let body = paintM(0.30, 0.42, 0.55, metal: 0.4)
+            let hood = paintM(0.72, 0.75, 0.80, metal: 0.5)
+            put(box(zw, 1.4, zh, dark, chamfer: 0.3), 0, 0.7, 0, to: c)
+            put(box(zw * 0.92, H * 0.55, zh * 0.62, body, chamfer: 0.4), 0, 1.4 + H * 0.275, -zh * 0.12, to: c)
+            put(box(zw * 0.96, H * 0.12, zh * 0.66, hood, chamfer: 0.3), 0, 1.4 + H * 0.61, -zh * 0.12, to: c)
+            let fz = zh * 0.19
+            put(box(zw * 0.4, H * 0.3, 0.1, pbr(UIColor(red: 0.7, green: 0.85, blue: 0.95, alpha: 1), metal: 0.1, rough: 0.2, alpha: 0.35)), -zw * 0.2, 1.4 + H * 0.3, fz + 0.06, to: c)
+            put(box(zw * 0.3, 4, 1.2, dark, chamfer: 0.2), zw * 0.28, 1.4 + H * 0.34, fz + 0.6, to: c)
+            put(box(zw * 0.2, 2, 0.1, pbr(.black, rough: 0.2, emissive: UIColor(red: 0.1, green: 0.8, blue: 0.4, alpha: 1))), zw * 0.28, 1.4 + H * 0.34 + 0.5, fz + 1.25, to: c)
+            let btn = cylN(0.45, 0.5, pbr(UIColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 1), rough: 0.3, emissive: UIColor(red: 0.5, green: 0, blue: 0, alpha: 1)))
+            btn.eulerAngles = v3(.pi / 2, 0, 0); put(btn, zw * 0.28 + zw * 0.1, 1.4 + H * 0.34 - 1.2, fz + 1.4, to: c)
+            put(box(zw * 0.93, 0.35, zh * 0.64, yellow, chamfer: 0.1), 0, 1.55, -zh * 0.12, to: c)
+            put(cylN(0.6, 1.4, pbr(UIColor(red: 0.1, green: 0.9, blue: 0.4, alpha: 1), rough: 0.3, emissive: UIColor(red: 0.1, green: 0.7, blue: 0.3, alpha: 1))), zw * 0.35, 1.4 + H * 0.67 + 0.7, -zh * 0.12, to: c)
+        case "compressor":
+            let red = paintM(0.78, 0.12, 0.10, metal: 0.4)
+            let r = min(zh * 0.38, H * 0.3)
+            let tank = cylN(r, zw * 0.85, red); tank.eulerAngles = v3(0, 0, .pi / 2); put(tank, 0, 2 + r, 0, to: c)
+            for sx in [-1, 1] as [CGFloat] { put(box(1, 2, zh * 0.7, dark), sx * zw * 0.3, 1, 0, to: c) }
+            put(box(zw * 0.35, H * 0.26, zh * 0.5, red, chamfer: 0.4), -zw * 0.15, 2 + 2 * r + H * 0.12, 0, to: c)
+            put(cylN(1.2, H * 0.22, steel), zw * 0.2, 2 + 2 * r + H * 0.1, 0, to: c)
+            let gauge = cylN(0.9, 0.4, pbr(.white, rough: 0.3)); gauge.eulerAngles = v3(.pi / 2, 0, 0)
+            put(gauge, zw * 0.38, 2 + r, zh * 0.15, to: c)
+            put(box(zw * 0.5, 0.4, 0.4, steel), 0, 2 + 2 * r + 0.2, zh * 0.3, to: c)
+        case "palletjack":
+            let red = paintM(0.80, 0.15, 0.10)
+            for sx in [-1, 1] as [CGFloat] {
+                put(box(zw * 0.28, 0.9, zh * 0.7, steel, chamfer: 0.2), sx * zw * 0.3, 0.9, zh * 0.15, to: c)
+                let w = cylN(0.6, 0.6, dark); w.eulerAngles = v3(0, 0, .pi / 2); put(w, sx * zw * 0.3, 0.6, zh * 0.45, to: c)
+            }
+            put(box(zw * 0.8, 2.2, zh * 0.22, red, chamfer: 0.3), 0, 1.7, -zh * 0.32, to: c)
+            let arm = SCNNode(); arm.position = v3(0, 2, -zh * 0.4); arm.eulerAngles = v3(-0.35, 0, 0)
+            put(box(0.8, H, 0.8, steel), 0, H / 2, 0, to: arm)
+            put(box(zw * 0.7, 0.8, 0.8, dark, chamfer: 0.2), 0, H, 0, to: arm)
+            c.addChildNode(arm)
+        case "forklift":
+            let orange = paintM(0.95, 0.55, 0.08)
+            let grey = paintM(0.25, 0.26, 0.28, metal: 0.5)
+            put(box(zw * 0.86, H * 0.22, zh * 0.72, orange, chamfer: 0.5), 0, H * 0.2, -zh * 0.1, to: c)
+            put(box(zw * 0.88, H * 0.3, zh * 0.2, grey, chamfer: 0.6), 0, H * 0.26, -zh * 0.38, to: c)
+            put(box(zw * 0.8, H * 0.14, zh * 0.28, orange, chamfer: 0.4), 0, H * 0.38, -zh * 0.2, to: c)
+            put(box(zw * 0.5, H * 0.05, zh * 0.18, dark), 0, H * 0.33, zh * 0.0, to: c)
+            put(box(zw * 0.5, H * 0.16, 0.5, dark), 0, H * 0.42, -zh * 0.08, to: c)
+            for (sx, sz) in [(-1, -0.1), (1, -0.1), (-1, 0.2), (1, 0.2)] as [(CGFloat, CGFloat)] {
+                put(box(0.5, H * 0.55, 0.5, steel), sx * zw * 0.36, H * 0.6, zh * sz, to: c)
+            }
+            put(box(zw * 0.82, 0.5, zh * 0.4, dark, chamfer: 0.2), 0, H * 0.88, zh * 0.05, to: c)
+            for sx in [-1, 1] as [CGFloat] {
+                put(box(0.9, H * 0.8, 0.9, steel), sx * zw * 0.22, H * 0.42, zh * 0.3, to: c)
+                put(box(zw * 0.14, 0.7, zh * 0.3, steel, chamfer: 0.2), sx * zw * 0.25, 0.8, zh * 0.38, to: c)
+                put(box(zw * 0.14, H * 0.3, 0.6, steel), sx * zw * 0.25, H * 0.18, zh * 0.24, to: c)
+            }
+            put(box(zw * 0.6, 0.8, 0.8, steel), 0, H * 0.7, zh * 0.3, to: c)
+            let rf = H * 0.14
+            for (sx, sz, rr) in [(-1, 0.12, rf), (1, 0.12, rf), (-1, -0.32, rf * 0.85), (1, -0.32, rf * 0.85)] as [(CGFloat, CGFloat, CGFloat)] {
+                let w = cylN(rr, 1.4, pbr(UIColor(white: 0.08, alpha: 1), rough: 0.9)); w.eulerAngles = v3(0, 0, .pi / 2)
+                put(w, sx * zw * 0.4, rr, zh * sz, to: c)
+            }
+            put(cylN(0.6, 1.2, pbr(UIColor(red: 1, green: 0.7, blue: 0.1, alpha: 1), rough: 0.3, emissive: UIColor(red: 0.9, green: 0.5, blue: 0, alpha: 1))), 0, H * 0.95, zh * 0.05, to: c)
+        case "locker":
+            let n = max(2, Int((zw / 4).rounded()))
+            let w = zw / CGFloat(n)
+            let door = paintM(0.25, 0.42, 0.65, metal: 0.5, rough: 0.4)
+            put(box(zw, H, zh, paintM(0.18, 0.30, 0.48, metal: 0.5), chamfer: 0.3), 0, H / 2, 0, to: c)
+            for i in 0..<n {
+                let x = -zw / 2 + w * (CGFloat(i) + 0.5)
+                put(box(w - 0.25, H - 0.9, 0.3, door, chamfer: 0.15), x, H / 2, zh / 2 + 0.1, to: c)
+                for k in 0..<3 { put(box(w * 0.5, 0.12, 0.1, dark), x, H * 0.84 + CGFloat(k) * 0.35, zh / 2 + 0.3, to: c) }
+                put(box(0.25, 1.1, 0.3, steel), x + w * 0.3, H * 0.55, zh / 2 + 0.4, to: c)
+            }
+        case "shelving":
+            let orange = paintM(0.92, 0.52, 0.12, metal: 0.3)
+            let card = pbr(UIColor(red: 0.76, green: 0.60, blue: 0.38, alpha: 1), rough: 0.8)
+            for (sx, sz) in corners4 { put(box(0.6, H, 0.6, steel), sx * (zw / 2 - 0.3), H / 2, sz * (zh / 2 - 0.3), to: c) }
+            for i in 0..<4 { put(box(zw, 0.35, zh, orange, chamfer: 0.1), 0, 0.3 + CGFloat(i) * (H - 0.6) / 3, 0, to: c) }
+            for i in 0..<3 {
+                let y = 0.5 + CGFloat(i) * (H - 0.6) / 3
+                put(box(zw * 0.28, (H - 0.6) / 3 * 0.55, zh * 0.6, card, chamfer: 0.2), -zw * 0.25, y + (H - 0.6) / 3 * 0.28, 0, to: c)
+                put(box(zw * 0.22, (H - 0.6) / 3 * 0.4, zh * 0.55, card, chamfer: 0.2), zw * 0.2, y + (H - 0.6) / 3 * 0.2, 0, to: c)
+            }
+        case "pillar":
+            put(box(zw, H, zh, pbr(UIColor(white: 0.62, alpha: 1), metal: 0, rough: 0.9), chamfer: 0.3), 0, H / 2, 0, to: c)
+            put(box(zw + 0.3, 3, zh + 0.3, yellow, chamfer: 0.1), 0, 1.5, 0, to: c)
+            put(box(zw + 0.4, 0.8, zh + 0.4, pbr(UIColor(white: 0.8, alpha: 1), rough: 0.6), chamfer: 0.2), 0, H - 0.4, 0, to: c)
+        case "barrier":
+            along(c, zw, zh) { n, L, T in
+                let blk = self.pbr(UIColor(white: 0.1, alpha: 1), rough: 0.5)
+                let np = max(2, Int(L / 10) + 1)
+                for i in 0..<np { self.put(self.box(0.9, H, 0.9, yellow, chamfer: 0.2), -L / 2 + L * CGFloat(i) / CGFloat(np - 1), H / 2, 0, to: n) }
+                let segs = max(2, Int(L / 2))
+                let sl = L / CGFloat(segs)
+                for y in [H * 0.85, H * 0.5] as [CGFloat] {
+                    for s in 0..<segs { self.put(self.box(sl, 1.2, max(0.5, T * 0.4), s % 2 == 0 ? yellow : blk, chamfer: 0.05), -L / 2 + sl * (CGFloat(s) + 0.5), y, 0, to: n) }
+                }
+            }
+        case "floorzone":
+            put(box(zw, 0.12, zh, pbr(UIColor(red: 0.95, green: 0.80, blue: 0.15, alpha: 1), metal: 0, rough: 0.9, alpha: 0.22), chamfer: 0), 0, 0.06, 0, to: c)
+            for sz in [-1, 1] as [CGFloat] { put(box(zw, 0.16, 0.5, yellow, chamfer: 0), 0, 0.08, sz * (zh / 2 - 0.25), to: c) }
+            for sx in [-1, 1] as [CGFloat] { put(box(0.5, 0.16, zh, yellow, chamfer: 0), sx * (zw / 2 - 0.25), 0.08, 0, to: c) }
+        case "bin":
+            let blue = paintM(0.15, 0.45, 0.75, metal: 0.3, rough: 0.5)
+            put(box(zw, 0.6, zh, blue, chamfer: 0.2), 0, 0.3, 0, to: c)
+            for sz in [-1, 1] as [CGFloat] { put(box(zw, H, 0.5, blue, chamfer: 0.2), 0, H / 2, sz * (zh / 2 - 0.25), to: c) }
+            for sx in [-1, 1] as [CGFloat] { put(box(0.5, H, zh - 1, blue, chamfer: 0.2), sx * (zw / 2 - 0.25), H / 2, 0, to: c) }
+            put(box(zw + 0.4, 0.5, 0.8, paintM(0.85, 0.88, 0.92, metal: 0.4), chamfer: 0.15), 0, H, zh / 2, to: c)
+            put(box(zw + 0.4, 0.5, 0.8, paintM(0.85, 0.88, 0.92, metal: 0.4), chamfer: 0.15), 0, H, -zh / 2, to: c)
+            for i in 0..<5 {
+                let s = CGFloat(2 + i % 3)
+                put(box(s, s * 0.7, s, pbr(UIColor(white: 0.3 + CGFloat(i) * 0.08, alpha: 1), metal: 0.6, rough: 0.6), chamfer: 0.3), -zw * 0.3 + CGFloat(i) * zw * 0.15, 0.6 + s * 0.35, CGFloat(i % 2 == 0 ? -1 : 1) * zh * 0.15, to: c)
+            }
+        case "electrical":
+            let g = paintM(0.65, 0.68, 0.72, metal: 0.5, rough: 0.4)
+            put(box(zw, H, zh, g, chamfer: 0.3), 0, H / 2, 0, to: c)
+            put(box(zw - 0.8, H - 1, 0.2, paintM(0.74, 0.77, 0.80, metal: 0.5), chamfer: 0.1), 0, H / 2, zh / 2 + 0.1, to: c)
+            let tri = box(1.5, 1.5, 0.1, pbr(UIColor(red: 1, green: 0.85, blue: 0.1, alpha: 1), rough: 0.4, emissive: UIColor(red: 0.6, green: 0.45, blue: 0, alpha: 1)), chamfer: 0)
+            tri.eulerAngles = v3(0, 0, .pi / 4); put(tri, 0, H * 0.72, zh / 2 + 0.25, to: c)
+            put(box(0.3, 1.4, 0.3, steel), zw * 0.3, H * 0.45, zh / 2 + 0.3, to: c)
+            for k in 0..<4 { put(box(zw * 0.6, 0.15, 0.1, dark), 0, 1.2 + CGFloat(k) * 0.5, zh / 2 + 0.25, to: c) }
+        case "extinguisher":
+            let r = min(zw, zh) * 0.4
+            put(cylN(r, H * 0.8, paintM(0.85, 0.12, 0.10, metal: 0.3, rough: 0.35)), 0, H * 0.4, 0, to: c)
+            put(cylN(r + 0.02, H * 0.18, pbr(.white, rough: 0.5)), 0, H * 0.4, 0, to: c)
+            put(cylN(r * 0.45, H * 0.15, dark), 0, H * 0.87, 0, to: c)
+            put(box(r * 1.4, 0.25, 0.25, dark), r * 0.5, H * 0.95, 0, to: c)
+        default:
+            return false
+        }
+        return true
+    }
+
+    func benchPro(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height: CGFloat) {
+        let steel = pbr(UIColor(white: 0.4, alpha: 1), metal: 0.85, rough: 0.35)
+        let dark = pbr(UIColor(white: 0.12, alpha: 1), metal: 0.3, rough: 0.5)
+        put(box(zw, 3, zh, pbr(UIColor(red: 0.62, green: 0.46, blue: 0.30, alpha: 1), rough: 0.55), chamfer: 0.3), 0, height - 1.5, 0, to: c)
+        for (sx, sz) in corners4 { put(box(1.8, height - 3, 1.8, steel), sx * (zw / 2 - 1.5), (height - 3) / 2, sz * (zh / 2 - 1.5), to: c) }
+        put(box(zw - 4, 1, 1, steel), 0, 3, -zh / 2 + 1.5, to: c)
+        put(box(zw - 3.6, 0.6, zh - 3.2, pbr(UIColor(red: 0.45, green: 0.33, blue: 0.22, alpha: 1), rough: 0.7), chamfer: 0.15), 0, 3.4, 0, to: c)
+        // caisson à tiroirs
+        let dw = min(zw * 0.22, 9)
+        let blue = paintM(0.20, 0.35, 0.58, metal: 0.5, rough: 0.4)
+        let dx = zw / 2 - dw / 2 - 1.2
+        put(box(dw, height - 3.4, zh - 2.6, blue, chamfer: 0.25), dx, (height - 3.4) / 2 + 0.2, 0, to: c)
+        for i in 0..<3 {
+            let y = 0.9 + CGFloat(i) * (height - 4.6) / 2.6 + 0.5
+            put(box(dw - 0.4, (height - 4.6) / 3.2, 0.15, paintM(0.26, 0.42, 0.68, metal: 0.5), chamfer: 0.08), dx, y, (zh - 2.6) / 2 + 0.05, to: c)
+            put(box(dw * 0.5, 0.2, 0.25, steel), dx, y + 0.2, (zh - 2.6) / 2 + 0.2, to: c)
+        }
+        // étau
+        put(box(2.2, 1.8, 2.4, steel, chamfer: 0.2), -zw / 2 + 3.5, height + 0.9, zh / 2 - 2.4, to: c)
+        let jaw = cylN(0.35, 2.6, steel); jaw.eulerAngles = v3(.pi / 2, 0, 0); put(jaw, -zw / 2 + 3.5, height + 1.0, zh / 2 + 0.6, to: c)
+        // panneau d'outils
+        put(box(zw * 0.86, 6, 0.4, pbr(UIColor(red: 0.30, green: 0.34, blue: 0.40, alpha: 1), metal: 0.5, rough: 0.5), chamfer: 0.15), 0, height + 3, -zh / 2 + 0.3, to: c)
+        let tools: [UIColor] = [UIColor(red: 0.9, green: 0.2, blue: 0.15, alpha: 1), UIColor(red: 0.95, green: 0.75, blue: 0.1, alpha: 1), UIColor(red: 0.2, green: 0.5, blue: 0.9, alpha: 1), UIColor(white: 0.75, alpha: 1), UIColor(red: 0.9, green: 0.2, blue: 0.15, alpha: 1)]
+        for (i, col) in tools.enumerated() {
+            let x = -zw * 0.32 + CGFloat(i) * zw * 0.16
+            put(box(0.5, 3 + CGFloat(i % 2), 0.4, pbr(col, metal: 0.4, rough: 0.5), chamfer: 0.1), x, height + 3, -zh / 2 + 0.7, to: c)
+        }
+        put(box(zw * 0.5, 0.3, 0.3, dark), 0, height + 6.3, -zh / 2 + 0.5, to: c)
+    }
+
+    func cabinetPro(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height H: CGFloat) {
+        let steel = pbr(UIColor(white: 0.85, alpha: 1), metal: 0.9, rough: 0.2)
+        let dark = pbr(UIColor(white: 0.12, alpha: 1), metal: 0.3, rough: 0.5)
+        let body = paintM(0.62, 0.66, 0.72, metal: 0.6, rough: 0.4)
+        put(box(zw, 1.2, zh, dark, chamfer: 0.2), 0, 0.6, 0, to: c)
+        put(box(zw, H - 1.2, zh, body, chamfer: 0.4), 0, 1.2 + (H - 1.2) / 2, 0, to: c)
+        for sx in [-1, 1] as [CGFloat] {
+            put(box(zw / 2 - 0.25, H - 2.4, 0.25, paintM(0.70, 0.74, 0.80, metal: 0.6, rough: 0.35), chamfer: 0.1), sx * zw / 4, 1.2 + (H - 2.4) / 2 + 0.4, zh / 2 + 0.1, to: c)
+            put(box(0.35, H * 0.25, 0.4, steel), sx * 0.9, H * 0.52, zh / 2 + 0.4, to: c)
+        }
+        for k in 0..<4 { put(box(zw * 0.5, 0.15, 0.1, dark), 0, H - 1.1 - CGFloat(k) * 0.4, zh / 2 + 0.28, to: c) }
+        put(box(zw + 0.3, 0.6, zh + 0.3, pbr(UIColor(white: 0.9, alpha: 1), metal: 0.4, rough: 0.4), chamfer: 0.15), 0, H, 0, to: c)
+    }
+
+    func cartPro(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat) {
+        let frame = paintM(0.30, 0.34, 0.40, metal: 0.7, rough: 0.35)
+        let steel = pbr(UIColor(white: 0.7, alpha: 1), metal: 0.9, rough: 0.25)
+        put(box(zw, 1.6, zh, frame, chamfer: 0.3), 0, 5, 0, to: c)
+        put(box(zw - 1.2, 0.5, zh - 1.6, frame, chamfer: 0.1), 0, 2.9, 0, to: c)
+        for (sx, sz) in corners4 {
+            let wheel = cylN(1.8, 1.2, pbr(.black, rough: 0.9)); wheel.eulerAngles = v3(0, 0, .pi / 2)
+            put(wheel, sx * (zw / 2 - 2), 1.8, sz * (zh / 2 - 3), to: c)
+            put(box(0.5, 2.2, 0.5, steel), sx * (zw / 2 - 2), 3.1, sz * (zh / 2 - 3), to: c)
+        }
+        for sx in [-1, 1] as [CGFloat] { put(box(0.7, 9, 0.7, frame), sx * (zw / 2 - 0.8), 9.8, -zh / 2 + 0.6, to: c) }
+        put(box(zw - 0.8, 0.8, 0.8, steel), 0, 14.2, -zh / 2 + 0.6, to: c)
     }
 }
