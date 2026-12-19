@@ -541,6 +541,13 @@ struct Plan2DView: View {
         var c = clone(z)
         let g = settings.snapEnabled ? settings.gridSize : 10
         c.x += g * 2; c.y += g * 2
+        if Openings.isOpening(z), let f = store.floors.first(where: { $0.id == floorId }) {
+            // Une ouverture dupliquée reste dans son mur, dans la première place libre.
+            let walls = Openings.walls(in: f)
+            if let w = Openings.host(for: z, in: walls) {
+                c = Openings.attach(c, to: w, centerAlong: Openings.along(z.center, w) + max(z.w, z.h), step: nil, others: f.zones + [z])
+            }
+        }
         store.addRack(c, floorId: floorId)
         editSelected = c.id
         Haptics.success()
