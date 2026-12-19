@@ -179,23 +179,23 @@ struct PiecesView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Text(it.code).font(.system(.subheadline, design: .monospaced, weight: .bold)).foregroundStyle(Theme.accent)
+                        .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 10).padding(.vertical, 4).background(Theme.accent.opacity(0.14), in: Capsule())
                     if it.loc != "—" {
                         Button {
                             if let m = store.match(it.loc) { nav.legs = []; nav.show(zone: m.zone, label: "\(it.loc) · \(it.designation)", levelId: m.level?.id, on: .plan2D, store: store, floorId: m.floor.id) }
                         } label: {
                             Label(it.loc, systemImage: "mappin.and.ellipse").labelStyle(.titleAndIcon).font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                                .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(known ? Color.purple : Theme.warn).padding(.horizontal, 10).padding(.vertical, 4)
                                 .background((known ? Color.purple : Theme.warn).opacity(0.14), in: Capsule())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).layoutPriority(1)
                     }
                 }
                 Text(it.designation).font(.subheadline).strikethrough(it.done).foregroundStyle(it.done ? .secondary : .primary).lineLimit(2)
             }
             Spacer(minLength: 4)
             Button { printing = it } label: { Image(systemName: "printer").font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 34, height: 34) }.buttonStyle(.plain)
-            Button { editing = it } label: { Image(systemName: "pencil").font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 34, height: 34) }.buttonStyle(.plain)
-            Button { deleting = it } label: { Image(systemName: "trash").font(.system(size: 15)).foregroundStyle(.secondary).frame(width: 34, height: 34) }.buttonStyle(.plain)
         }
         .padding(.horizontal, 12).padding(.vertical, 10)
         .opacity(it.done ? 0.65 : 1)
