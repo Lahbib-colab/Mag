@@ -355,7 +355,7 @@ struct Plan2DView: View {
                             Text(z.label).font(.subheadline.weight(.semibold)).lineLimit(1)
                             if z.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.warn) }
                         }
-                        Text(String(format: "%@ · %.2f × %.2f m", typeName(z.type), settings.metres(z.w), settings.metres(z.h)).replacingOccurrences(of: ".", with: ","))
+                        Text(String(format: "%@ · %.2f × %.2f m", (Furniture.kind(z.type)?.name ?? (z.isRack ? "Rack" : z.type.capitalized)), settings.metres(z.w), settings.metres(z.h)).replacingOccurrences(of: ".", with: ","))
                             .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
                     }
                     Spacer(minLength: 4)
