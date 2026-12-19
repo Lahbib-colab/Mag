@@ -49,7 +49,7 @@ enum Router {
                 setBlocked(z.x, z.y, z.w, z.h, true)
             }
         }
-        for z in fl.zones where z.type == "door" {
+        for z in fl.zones where z.type == "door" || z.type == "dockdoor" {
             setBlocked(z.x - doorClearance, z.y - doorClearance, z.w + doorClearance * 2, z.h + doorClearance * 2, false)
         }
         func toCell(_ p: CGPoint) -> (Int, Int) {

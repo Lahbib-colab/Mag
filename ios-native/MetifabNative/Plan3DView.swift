@@ -618,6 +618,7 @@ struct SceneBuilder {
     var W: CGFloat { CGFloat(floor.dimensions.width) }
     var D: CGFloat { CGFloat(floor.dimensions.height) }
     private(set) var centers: [String: SCNVector3] = [:]
+    private var wallSegs: [WallSeg] { Openings.walls(in: floor) }
 
     init(floor: Floor, counts: [String: (todo: Int, done: Int, low: Int)], cartons: [String: [CartonSpec]],
          highlight: String?, level: String?, label: String?, legs: [RouteLeg], opts: SceneOptions) {
@@ -752,11 +753,13 @@ struct SceneBuilder {
         case "rack": rack(z, container, height: height, isHL: isHL, hl: hl)
         case "wall": along(container, zw, zh) { n, L, T in
             let m = pbr(UIColor(white: 0.78, alpha: 1), metal: 0, rough: 0.8, alpha: 0.88)
-            self.put(self.box(L, height, T, m, chamfer: 0.2), 0, height / 2, 0, to: n)
+            let seg = WallSeg(id: z.id, rect: CGRect(x: z.x, y: z.y, width: z.w, height: z.h))
+            let cs = z.rot == 0 ? self.cuts(for: seg, vertical: zh > zw, negate: zh > zw) : []
+            self.wallPieces(L: L, T: T, height: height, cuts: cs, mat: m, chamfer: 0.2, alongZ: false, into: n)
             self.put(self.box(L + 0.4, 1, T + 0.6, self.pbr(UIColor(white: 0.95, alpha: 1), rough: 0.5), chamfer: 0.2), 0, height, 0, to: n) }
-        case "door": door(container, zw, zh, height: height, isHL: isHL, hl: hl)
+        case "door": door(container, zw, zh, height: height, isHL: isHL, hl: hl, flipH: z.flipH, flipV: z.flipV)
         case "dockdoor": dockDoor(container, zw, zh, height: height)
-        case "window": window(container, zw, zh)
+        case "window": window(container, zw, zh, hosted: Openings.host(for: z, in: wallSegs) != nil)
         case "stairs": stairs(container, zw, zh, height: height, color: UIColor(Theme.color(for: "stairs")))
         case "lift": lift(container, zw, zh, height: height)
         case "bench": benchPro(container, zw, zh, height: height)
@@ -784,16 +787,78 @@ struct SceneBuilder {
         container.addChildNode(inner)
     }
 
+    // MARK: Ouvertures dans les murs
+    /// Découpe d'un mur : intervalle le long du mur (repère centré), allège et linteau.
+    struct Cut { var u0: CGFloat; var u1: CGFloat; var sill: CGFloat; var head: CGFloat }
+
+    private func cutHeights(_ o: Zone) -> (sill: CGFloat, head: CGFloat) {
+        let h = (o.height3d.flatMap { $0 > 0 ? $0 : nil }).map { CGFloat($0) } ?? defaultHeight(o.type)
+        if o.type == "window" { return (9, 9 + 13.5) }
+        return (0, h)
+    }
+
+    /// Découpes d'un mur hôte. `vertical` + `negate` : pour un mur dessiné tourné par `along` (u = −Δy).
+    private func cuts(for wall: WallSeg, vertical: Bool, negate: Bool) -> [Cut] {
+        let r = wall.rect
+        let c0 = vertical ? r.midY : r.midX
+        return Openings.hosted(by: wall, in: floor).map { o in
+            let a = vertical ? CGFloat(o.y) - c0 : CGFloat(o.x) - c0
+            let l = CGFloat(vertical ? o.h : o.w)
+            let (u0, u1) = negate ? (-(a + l), -a) : (a, a + l)
+            let hh = cutHeights(o)
+            return Cut(u0: u0, u1: u1, sill: hh.sill, head: hh.head)
+        }.sorted { $0.u0 < $1.u0 }
+    }
+
+    /// Pièces de mur autour des ouvertures : plein entre elles, linteau au-dessus, allège sous les fenêtres.
+    /// `along` axis : x local si !alongZ, sinon z.
+    private func wallPieces(L: CGFloat, T: CGFloat, height: CGFloat, cuts: [Cut], mat: SCNMaterial, chamfer: CGFloat,
+                            alongZ: Bool, grow: CGFloat = 0, into n: SCNNode) {
+        func piece(_ a0: CGFloat, _ a1: CGFloat, _ y0: CGFloat, _ y1: CGFloat) {
+            let len = a1 - a0, h = y1 - y0
+            guard len > 0.05, h > 0.05 else { return }
+            let mid = (a0 + a1) / 2
+            let node = box(alongZ ? T + grow : len, h, alongZ ? len : T + grow, mat, chamfer: min(chamfer, len / 2, h / 2))
+            put(node, alongZ ? 0 : mid, y0 + h / 2, alongZ ? mid : 0, to: n)
+        }
+        var cursor = -L / 2
+        for c in cuts {
+            let u0 = max(-L / 2, c.u0), u1 = min(L / 2, c.u1)
+            guard u1 > u0 else { continue }
+            piece(cursor, u0, 0, height)
+            piece(u0, u1, 0, min(c.sill, height))
+            if c.head < height { piece(u0, u1, c.head, height) }
+            cursor = max(cursor, u1)
+        }
+        piece(cursor, L / 2, 0, height)
+    }
+
     private func room(_ z: Zone, _ container: SCNNode) {
         let zw = CGFloat(z.w), zh = CGFloat(z.h), t: CGFloat = 2.5, H: CGFloat = opts.ceiling
         let glass = pbr(UIColor(red: 0.72, green: 0.78, blue: 0.90, alpha: 1), metal: 0.1, rough: 0.25, alpha: 0.18)
         let base = pbr(UIColor(red: 0.22, green: 0.24, blue: 0.30, alpha: 1), rough: 0.6)
         let cap = pbr(UIColor(white: 0.9, alpha: 1), rough: 0.4)
-        let parts: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [(zw, t, 0, -zh / 2 + t / 2), (zw, t, 0, zh / 2 - t / 2), (t, zh, -zw / 2 + t / 2, 0), (t, zh, zw / 2 - t / 2, 0)]
-        for p in parts {
-            put(box(p.0, H, p.1, glass, chamfer: 0), p.2, H / 2, p.3, to: container)
-            put(box(p.0 + 0.1, 4, p.1 + 0.4, base, chamfer: 0.2), p.2, 2, p.3, to: container)
-            put(box(p.0 + 0.2, 0.9, p.1 + 0.6, cap, chamfer: 0.2), p.2, H, p.3, to: container)
+        let segs: [(String, CGFloat, CGFloat, CGFloat, Bool)] = [("top", zw, 0, -zh / 2 + t / 2, false), ("bottom", zw, 0, zh / 2 - t / 2, false),
+                                                                  ("left", zh, -zw / 2 + t / 2, 0, true), ("right", zh, zw / 2 - t / 2, 0, true)]
+        for (name, L, px, pz, vertical) in segs {
+            let side = SCNNode()
+            side.position = v3(px, 0, pz)
+            let wall = WallSeg(id: z.id + ":" + name, rect: wallRect(z, name))
+            let cs = z.rot == 0 ? cuts(for: wall, vertical: vertical, negate: false) : []
+            wallPieces(L: L, T: t, height: H, cuts: cs, mat: glass, chamfer: 0, alongZ: vertical, into: side)
+            wallPieces(L: L, T: t, height: 4, cuts: cs, mat: base, chamfer: 0.2, alongZ: vertical, grow: 0.4, into: side)
+            put(box(vertical ? t + 0.6 : L + 0.2, 0.9, vertical ? L + 0.2 : t + 0.6, cap, chamfer: 0.2), 0, H, 0, to: side)
+            container.addChildNode(side)
+        }
+    }
+
+    private func wallRect(_ z: Zone, _ name: String) -> CGRect {
+        let t = Openings.roomThickness
+        switch name {
+        case "top": return CGRect(x: z.x, y: z.y, width: z.w, height: t)
+        case "bottom": return CGRect(x: z.x, y: z.y + z.h - t, width: z.w, height: t)
+        case "left": return CGRect(x: z.x, y: z.y, width: t, height: z.h)
+        default: return CGRect(x: z.x + z.w - t, y: z.y, width: t, height: z.h)
         }
     }
 
@@ -886,7 +951,10 @@ struct SceneBuilder {
         }
     }
 
-    private func door(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height: CGFloat, isHL: Bool, hl: UIColor) {
+    private func door(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height: CGFloat, isHL: Bool, hl: UIColor, flipH: Bool, flipV: Bool) {
+        let vert = zh > zw
+        let hingeLeft = vert ? flipH : !flipH                 // même convention que le symbole du plan 2D
+        let sg: CGFloat = (vert ? !flipV : flipV) ? 1 : -1       // +1 : le vantail s'ouvre vers +z local
         along(c, zw, zh) { n, L, T in
             // Bloc-porte : huisserie 7 cm, vantail 4 cm, hauteur 2,04 m, poignée à 1,05 m, seuil à barre de seuil.
             let frame = self.pbr(UIColor(red: 0.30, green: 0.22, blue: 0.15, alpha: 1), rough: 0.6, emissive: isHL ? hl.withAlphaComponent(0.5) : nil)
@@ -904,7 +972,7 @@ struct SceneBuilder {
             func vantail(_ w: CGFloat, left: Bool) {
                 let pivot = SCNNode()
                 pivot.position = self.v3(left ? -L / 2 + fw : L / 2 - fw, 0.2, 0)
-                pivot.eulerAngles = self.v3(0, left ? -1.05 : 1.05, 0)
+                pivot.eulerAngles = self.v3(0, (left ? -1.05 : 1.05) * sg, 0)
                 let dir: CGFloat = left ? 1 : -1
                 self.put(self.box(w, lh, 0.4, leaf, chamfer: 0.08), dir * w / 2, lh / 2, 0, to: pivot)
                 self.put(self.box(w * 0.9, 0.9, 0.45, steel, chamfer: 0.05), dir * w / 2, 0.45, 0, to: pivot)       // plaque de propreté
@@ -912,7 +980,7 @@ struct SceneBuilder {
                 self.put(self.box(0.3, 0.3, 1.2, steel, chamfer: 0.05), dir * (w - 0.9), 10.5, 0.4, to: pivot)       // poignée à 1,05 m
                 n.addChildNode(pivot)
             }
-            if double { vantail(clear / 2, left: true); vantail(clear / 2, left: false) } else { vantail(clear, left: true) }
+            if double { vantail(clear / 2, left: true); vantail(clear / 2, left: false) } else { vantail(clear, left: hingeLeft) }
         }
     }
 
@@ -936,15 +1004,17 @@ struct SceneBuilder {
         }
     }
 
-    private func window(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat) {
+    private func window(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, hosted: Bool) {
         along(c, zw, zh) { n, L, T in
             // Allège 0,90 m, ouvrant 1,35 m, linteau jusqu'au plafond.
             let ceil = self.opts.ceiling, sill: CGFloat = 9, wh: CGFloat = 13.5, head = sill + wh
             let wall = self.pbr(UIColor(white: 0.85, alpha: 1), metal: 0, rough: 0.8)
             let frame = self.pbr(UIColor(white: 0.92, alpha: 1), metal: 0.3, rough: 0.35)
             let glass = self.pbr(UIColor(red: 0.55, green: 0.78, blue: 0.95, alpha: 1), metal: 0.9, rough: 0.05, alpha: 0.30)
-            self.put(self.box(L, sill, T, wall, chamfer: 0.1), 0, sill / 2, 0, to: n)
-            self.put(self.box(L, max(1, ceil - head), T, wall, chamfer: 0.1), 0, head + max(1, ceil - head) / 2, 0, to: n)
+            if !hosted {      // fenêtre isolée : elle apporte son propre pan de mur
+                self.put(self.box(L, sill, T, wall, chamfer: 0.1), 0, sill / 2, 0, to: n)
+                self.put(self.box(L, max(1, ceil - head), T, wall, chamfer: 0.1), 0, head + max(1, ceil - head) / 2, 0, to: n)
+            }
             self.put(self.box(L - 1, wh, 0.4, glass, chamfer: 0), 0, sill + wh / 2, 0, to: n)
             for sx in [-1, 1] as [CGFloat] { self.put(self.box(0.6, wh + 0.6, T + 0.3, frame), sx * (L / 2 - 0.3), sill + wh / 2, 0, to: n) }
             for sy in [sill + 0.3, head - 0.3] as [CGFloat] { self.put(self.box(L, 0.6, T + 0.3, frame), 0, sy, 0, to: n) }

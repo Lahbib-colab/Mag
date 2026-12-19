@@ -41,6 +41,8 @@ struct Plan2DView: View {
     @State private var guideX: Double?
     @State private var guideY: Double?
     @State private var lastSnap = CGPoint(x: -1, y: -1)
+    @State private var hostWallId: String?          // mur qui accueille l'ouverture en cours de déplacement
+    @State private var dragHosted: [Zone] = []      // ouvertures qui suivent le mur déplacé
     @State private var editingZone: QRItem?
     @State private var showFloors = false
     @State private var showSettings = false
@@ -143,7 +145,7 @@ struct Plan2DView: View {
                     MagnifyGesture().onChanged { scale = min(8, max(0.6, lastScale * $0.magnification)) }.onEnded { _ in lastScale = scale },
                     DragGesture(minimumDistance: editMode ? 0 : 8)
                         .onChanged { v in dragChanged(v, floor: floor, fit: fit, origin: origin, c: c) }
-                        .onEnded { _ in lastOffset = offset; dragMode = .none; dragDecided = false; dragZone = nil; guideX = nil; guideY = nil }
+                        .onEnded { _ in lastOffset = offset; dragMode = .none; dragDecided = false; dragZone = nil; guideX = nil; guideY = nil; hostWallId = nil; dragHosted = [] }
                 )
             )
             .simultaneousGesture(
@@ -220,6 +222,10 @@ struct Plan2DView: View {
                 editSelected = id; dragMode = .pan; Haptics.tick()      // élément verrouillé : sélection sans déplacement
             } else if let id = hit(floor: floor, x: sp.x, y: sp.y), let z = floor.zones.first(where: { $0.id == id }) {
                 dragMode = .move; editSelected = id; dragZone = z; dragOrigin = CGPoint(x: z.x, y: z.y); store.checkpoint(); Haptics.tap()
+                dragHosted = []
+                if z.type == "wall", z.rot == 0 {      // les portes et fenêtres du mur le suivent
+                    dragHosted = Openings.hosted(by: WallSeg(id: z.id, rect: CGRect(x: z.x, y: z.y, width: z.w, height: z.h)), in: floor)
+                }
             } else { dragMode = .pan; editSelected = nil }
         } else if !editMode && dragMode == .none { dragMode = .pan }
 
@@ -229,11 +235,34 @@ struct Plan2DView: View {
             guard let z0 = dragZone, var z = floor.zones.first(where: { $0.id == z0.id }) else { return }
             let px = Double(dragOrigin.x) + Double(v.translation.width / k)
             let py = Double(dragOrigin.y) + Double(v.translation.height / k)
+            if Openings.isOpening(z0) {
+                // Porte / fenêtre : s'accroche au mur le plus proche, adopte son épaisseur, coulisse le long du mur.
+                let centre = CGPoint(x: px + z0.w / 2, y: py + z0.h / 2)
+                let walls = Openings.walls(in: floor)
+                if let w = Openings.nearest(to: centre, in: walls, maxDist: Double(34 / k)) {
+                    let step = settings.snapEnabled ? settings.gridSize / 2 : nil
+                    z = Openings.attach(z0, to: w, centerAlong: Openings.along(centre, w), step: step, others: floor.zones)
+                    if hostWallId != w.id { hostWallId = w.id; Haptics.success() }
+                    guideX = nil; guideY = nil
+                    let np = CGPoint(x: z.x, y: z.y)
+                    if np != lastSnap { lastSnap = np; Haptics.tick() }
+                } else {
+                    hostWallId = nil
+                    z.x = px; z.y = py
+                }
+                store.updateZone(z, floorId: floor.id)
+                return
+            }
             let r = Snap.move(z0, toX: px, y: py, others: floor.zones, settings: settings, threshold: Double(7 / k))
             z.x = r.x; z.y = r.y
             guideX = r.guideX; guideY = r.guideY
             if CGPoint(x: r.x, y: r.y) != lastSnap { lastSnap = CGPoint(x: r.x, y: r.y); Haptics.tick() }
             store.updateZone(z, floorId: floor.id)
+            for h in dragHosted {                       // les ouvertures accompagnent le mur
+                var hz = h
+                hz.x += r.x - z0.x; hz.y += r.y - z0.y
+                store.updateZone(hz, floorId: floor.id)
+            }
         case .resize:
             guard let z0 = dragZone, var z = floor.zones.first(where: { $0.id == z0.id }) else { return }
             let pr = z0.x + z0.w + Double(v.translation.width / k)
@@ -325,6 +354,10 @@ struct Plan2DView: View {
                             Section("Vers la droite") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: true) } } }
                             Section("Vers le bas") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: false) } } }
                         } label: { Image(systemName: "square.on.square.dashed") }
+                        if z.type == "door" {
+                            Button { mutate(id) { $0.flipH.toggle() }; Haptics.tap() } label: { Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right") }
+                            Button { mutate(id) { $0.flipV.toggle() }; Haptics.tap() } label: { Image(systemName: "arrow.up.and.down.righttriangle.up.righttriangle.down") }
+                        }
                         Button { duplicate(z, f.floor.id) } label: { Image(systemName: "plus.square.on.square") }
                         Button { mutate(id) { $0.locked.toggle() }; Haptics.tap() } label: { Image(systemName: z.locked ? "lock.fill" : "lock.open").foregroundStyle(z.locked ? Theme.warn : Color.primary) }
                         Button { editingZone = QRItem(text: id) } label: { Image(systemName: "slider.horizontal.3") }
@@ -466,7 +499,16 @@ struct Plan2DView: View {
         }
         let dim = f.dimensions
         let g = settings.snapEnabled ? settings.gridSize : 1
-        let z = Zone(id: id, label: id, type: type, x: Snap.grid(dim.width / 2 - w / 2, g), y: Snap.grid(dim.height / 2 - h / 2, g), w: w, h: h)
+        var z = Zone(id: id, label: id, type: type, x: Snap.grid(dim.width / 2 - w / 2, g), y: Snap.grid(dim.height / 2 - h / 2, g), w: w, h: h)
+        if Openings.types.contains(type) {            // une ouverture se pose dans un mur : le mur sélectionné, sinon le bas de la pièce
+            let walls = Openings.walls(in: f)
+            let wall = editSelected.flatMap { sel in walls.first { $0.id == sel } }
+                ?? walls.first { $0.id.hasSuffix(":bottom") } ?? walls.first
+            if let wall = wall {
+                let c = CGPoint(x: wall.rect.midX, y: wall.rect.midY)
+                z = Openings.attach(z, to: wall, centerAlong: Openings.along(c, wall), step: nil, others: f.zones)
+            }
+        }
         store.addRack(z, floorId: f.id)
         editSelected = id
         Haptics.success()
@@ -588,6 +630,10 @@ struct Plan2DView: View {
                 func w(_ z: Zone) -> Int { z.type == "room" ? 0 : z.type == "wall" ? 1 : z.isRack ? 3 : 2 }
                 return w(a) < w(b)
             }
+            if let hid = hostWallId, let hw = Openings.walls(in: floor).first(where: { $0.id == hid }) {
+                let r = CGRect(x: origin.x + hw.rect.minX * fit, y: origin.y + hw.rect.minY * fit, width: hw.rect.width * fit, height: hw.rect.height * fit).insetBy(dx: -3, dy: -3)
+                ctx.stroke(Path(roundedRect: r, cornerRadius: 3), with: .color(Theme.accent.opacity(0.9)), lineWidth: 2.5)
+            }
             let pulse = 0.5 + 0.5 * sin(phase * 4)
             for z in ordered {
                 let rect = CGRect(x: origin.x + z.x * fit, y: origin.y + z.y * fit, width: z.w * fit, height: z.h * fit)
@@ -618,13 +664,24 @@ struct Plan2DView: View {
                     c.stroke(m, with: .color(.white.opacity(0.8)), lineWidth: 1)
                 case "door", "dockdoor":
                     c.fill(path, with: .color(base.opacity(0.95)))
-                    var arc = Path()
-                    if rect.width >= rect.height {
-                        arc.addArc(center: CGPoint(x: rect.minX, y: rect.midY), radius: rect.width, startAngle: .degrees(0), endAngle: .degrees(-90), clockwise: true)
-                    } else {
-                        arc.addArc(center: CGPoint(x: rect.midX, y: rect.minY), radius: rect.height, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
+                    if z.type == "door" {
+                        // Symbole d'architecte : vantail ouvert à 90° + arc de débattement, charnière et sens réglables.
+                        let horiz = rect.width >= rect.height
+                        let L = horiz ? rect.width : rect.height
+                        let hinge = horiz ? CGPoint(x: z.flipH ? rect.maxX : rect.minX, y: rect.midY) : CGPoint(x: rect.midX, y: z.flipH ? rect.maxY : rect.minY)
+                        let a = horiz ? CGVector(dx: z.flipH ? -1 : 1, dy: 0) : CGVector(dx: 0, dy: z.flipH ? -1 : 1)
+                        let pv = horiz ? CGVector(dx: 0, dy: z.flipV ? 1 : -1) : CGVector(dx: z.flipV ? -1 : 1, dy: 0)
+                        var arc = Path()
+                        for i in 0...14 {
+                            let th = Double(i) / 14 * .pi / 2
+                            let pt = CGPoint(x: hinge.x + L * (a.dx * CGFloat(cos(th)) + pv.dx * CGFloat(sin(th))), y: hinge.y + L * (a.dy * CGFloat(cos(th)) + pv.dy * CGFloat(sin(th))))
+                            if i == 0 { arc.move(to: pt) } else { arc.addLine(to: pt) }
+                        }
+                        c.stroke(arc, with: .color(Color.primary.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        var leaf = Path()
+                        leaf.move(to: hinge); leaf.addLine(to: CGPoint(x: hinge.x + pv.dx * L, y: hinge.y + pv.dy * L))
+                        c.stroke(leaf, with: .color(Color.primary.opacity(0.7)), lineWidth: 1.4)
                     }
-                    c.stroke(arc, with: .color(Color.primary.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 case "stairs":
                     c.fill(path, with: .color(base.opacity(0.9)))
                     let n = 8
