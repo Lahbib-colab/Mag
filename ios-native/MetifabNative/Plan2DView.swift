@@ -487,6 +487,29 @@ struct Plan2DView: View {
         Haptics.success()
     }
 
+    /// Symbole d'architecte : vantail ouvert à 90° + arc de débattement ; charnière et sens réglables.
+    private static func drawDoorSwing(_ c: inout GraphicsContext, rect: CGRect, flipH: Bool, flipV: Bool) {
+        let horiz = rect.width >= rect.height
+        let L: CGFloat = horiz ? rect.width : rect.height
+        let hx: CGFloat = horiz ? (flipH ? rect.maxX : rect.minX) : rect.midX
+        let hy: CGFloat = horiz ? rect.midY : (flipH ? rect.maxY : rect.minY)
+        let ax: CGFloat = horiz ? (flipH ? -1 : 1) : 0
+        let ay: CGFloat = horiz ? 0 : (flipH ? -1 : 1)
+        let px: CGFloat = horiz ? 0 : (flipV ? -1 : 1)
+        let py: CGFloat = horiz ? (flipV ? 1 : -1) : 0
+        var arc = Path()
+        for i in 0...14 {
+            let th = Double(i) / 14 * Double.pi / 2
+            let co = CGFloat(cos(th)), si = CGFloat(sin(th))
+            let pt = CGPoint(x: hx + L * (ax * co + px * si), y: hy + L * (ay * co + py * si))
+            if i == 0 { arc.move(to: pt) } else { arc.addLine(to: pt) }
+        }
+        c.stroke(arc, with: .color(Color.primary.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        var leaf = Path()
+        leaf.move(to: CGPoint(x: hx, y: hy)); leaf.addLine(to: CGPoint(x: hx + px * L, y: hy + py * L))
+        c.stroke(leaf, with: .color(Color.primary.opacity(0.7)), lineWidth: 1.4)
+    }
+
     private func addZone(type: String, label: String, w: Double, h: Double) {
         guard let f = store.activeFloor else { return }
         let prefix: String = type == "rack" ? "R" : label.prefix(3).uppercased().folding(options: .diacriticInsensitive, locale: .current)
@@ -664,24 +687,7 @@ struct Plan2DView: View {
                     c.stroke(m, with: .color(.white.opacity(0.8)), lineWidth: 1)
                 case "door", "dockdoor":
                     c.fill(path, with: .color(base.opacity(0.95)))
-                    if z.type == "door" {
-                        // Symbole d'architecte : vantail ouvert à 90° + arc de débattement, charnière et sens réglables.
-                        let horiz = rect.width >= rect.height
-                        let L = horiz ? rect.width : rect.height
-                        let hinge = horiz ? CGPoint(x: z.flipH ? rect.maxX : rect.minX, y: rect.midY) : CGPoint(x: rect.midX, y: z.flipH ? rect.maxY : rect.minY)
-                        let a = horiz ? CGVector(dx: z.flipH ? -1 : 1, dy: 0) : CGVector(dx: 0, dy: z.flipH ? -1 : 1)
-                        let pv = horiz ? CGVector(dx: 0, dy: z.flipV ? 1 : -1) : CGVector(dx: z.flipV ? -1 : 1, dy: 0)
-                        var arc = Path()
-                        for i in 0...14 {
-                            let th = Double(i) / 14 * .pi / 2
-                            let pt = CGPoint(x: hinge.x + L * (a.dx * CGFloat(cos(th)) + pv.dx * CGFloat(sin(th))), y: hinge.y + L * (a.dy * CGFloat(cos(th)) + pv.dy * CGFloat(sin(th))))
-                            if i == 0 { arc.move(to: pt) } else { arc.addLine(to: pt) }
-                        }
-                        c.stroke(arc, with: .color(Color.primary.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                        var leaf = Path()
-                        leaf.move(to: hinge); leaf.addLine(to: CGPoint(x: hinge.x + pv.dx * L, y: hinge.y + pv.dy * L))
-                        c.stroke(leaf, with: .color(Color.primary.opacity(0.7)), lineWidth: 1.4)
-                    }
+                    if z.type == "door" { Self.drawDoorSwing(&c, rect: rect, flipH: z.flipH, flipV: z.flipV) }
                 case "stairs":
                     c.fill(path, with: .color(base.opacity(0.9)))
                     let n = 8
