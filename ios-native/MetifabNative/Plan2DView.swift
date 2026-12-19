@@ -319,7 +319,7 @@ struct Plan2DView: View {
 
     // MARK: Barre d'édition
     private var editBar: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             // Rangée 1 : outils globaux
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
@@ -396,65 +396,50 @@ struct Plan2DView: View {
                 }
                 .padding(.horizontal, 12)
 
-                // Onglets d'actions
-                Picker("", selection: $editTab) {
-                    Label("Position", systemImage: "arrow.up.and.down.and.arrow.left.and.right").tag(0)
-                    Label("Forme", systemImage: "rotate.right").tag(1)
-                    Label("Organiser", systemImage: "square.on.square").tag(2)
-                }
-                .pickerStyle(.segmented).padding(.horizontal, 12)
-
+                // Actions : une seule rangée défilante, groupées par fonction (icônes seules pour gagner de la place)
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        if editTab == 0 {
-                            if z.type == "room" {
-                                Button { roomSizeId = id; showRoom = true } label: { actionLabel("Dimensions", "ruler") }
-                            }
-                            pill {
-                                nudgeButton("arrow.left", id, -1, 0); nudgeButton("arrow.up", id, 0, -1)
-                                nudgeButton("arrow.down", id, 0, 1); nudgeButton("arrow.right", id, 1, 0)
-                            }
+                    HStack(spacing: 8) {
+                        if z.type == "room" {
+                            Button { roomSizeId = id; showRoom = true } label: { actionLabel("Dimensions", "ruler") }
+                        }
+                        pill {
+                            nudgeButton("arrow.left", id, -1, 0); nudgeButton("arrow.up", id, 0, -1)
+                            nudgeButton("arrow.down", id, 0, 1); nudgeButton("arrow.right", id, 1, 0)
+                        }
+                        pill {
+                            barButton("rotate.left") { mutate(id) { $0.rot = ($0.rot - settings.rotationStep).truncatingRemainder(dividingBy: 360) } }
+                            barButton("rotate.right") { mutate(id) { $0.rot = ($0.rot + settings.rotationStep).truncatingRemainder(dividingBy: 360) } }
+                            barButton("arrow.left.arrow.right.square") { swapSides(id) }
+                        }
+                        if Openings.isOpening(z) {
                             Menu {
-                                Button { align(id, .centerH) } label: { Label("Centrer horizontalement", systemImage: "align.horizontal.center") }
-                                Button { align(id, .centerV) } label: { Label("Centrer verticalement", systemImage: "align.vertical.center") }
-                                Button { align(id, .left) } label: { Label("Coller à gauche", systemImage: "align.horizontal.left") }
-                                Button { align(id, .right) } label: { Label("Coller à droite", systemImage: "align.horizontal.right") }
-                                Button { align(id, .top) } label: { Label("Coller en haut", systemImage: "align.vertical.top") }
-                                Button { align(id, .bottom) } label: { Label("Coller en bas", systemImage: "align.vertical.bottom") }
-                                Button { align(id, .grid) } label: { Label("Caler sur la grille", systemImage: "square.grid.3x3") }
-                            } label: { actionLabel("Aligner", "align.horizontal.center") }
-                        } else if editTab == 1 {
-                            pill {
-                                barButton("rotate.left") { mutate(id) { $0.rot = ($0.rot - settings.rotationStep).truncatingRemainder(dividingBy: 360) } }
-                                barButton("rotate.right") { mutate(id) { $0.rot = ($0.rot + settings.rotationStep).truncatingRemainder(dividingBy: 360) } }
-                                barButton("arrow.left.arrow.right.square") { swapSides(id) }
-                            }
-                            if Openings.isOpening(z) {
-                                Menu {
-                                    ForEach(Openings.walls(in: f.floor), id: \.id) { w in
-                                        Button(Openings.name(of: w, in: f.floor)) { mutate(id) { $0 = Openings.move($0, to: w, in: f.floor) }; Haptics.success() }
-                                    }
-                                } label: { actionLabel("Mur", "rectangle.split.1x2") }
-                            }
-                            if Openings.isDoor(z.type) {
-                                pill {
-                                    barButton("arrow.left.and.right.righttriangle.left.righttriangle.right") { mutate(id) { $0.flipH.toggle() }; Haptics.tap() }
-                                    barButton("arrow.up.and.down.righttriangle.up.righttriangle.down") { mutate(id) { $0.flipV.toggle() }; Haptics.tap() }
+                                ForEach(Openings.walls(in: f.floor), id: \.id) { w in
+                                    Button(Openings.name(of: w, in: f.floor)) { mutate(id) { $0 = Openings.move($0, to: w, in: f.floor) }; Haptics.success() }
                                 }
-                            }
-                        } else {
-                            Button { duplicate(z, f.floor.id) } label: { actionLabel("Dupliquer", "plus.square.on.square") }
-                            Menu {
-                                Section("Vers la droite") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: true) } } }
-                                Section("Vers le bas") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: false) } } }
-                            } label: { actionLabel("Répéter", "square.on.square.dashed") }
-                            Button { mutate(id) { $0.locked.toggle() }; Haptics.tap() } label: {
-                                actionLabel(z.locked ? "Déverrouiller" : "Verrouiller", z.locked ? "lock.open" : "lock", tint: z.locked ? Theme.warn : nil)
-                            }
-                            Button(role: .destructive) { Haptics.tap(); store.deleteZone(id, floorId: f.floor.id); editSelected = nil } label: {
-                                actionLabel("Supprimer", "trash", tint: .red)
+                            } label: { iconCircle("rectangle.split.1x2") }
+                        }
+                        if Openings.isDoor(z.type) {
+                            pill {
+                                barButton("arrow.left.and.right.righttriangle.left.righttriangle.right") { mutate(id) { $0.flipH.toggle() }; Haptics.tap() }
+                                barButton("arrow.up.and.down.righttriangle.up.righttriangle.down") { mutate(id) { $0.flipV.toggle() }; Haptics.tap() }
                             }
                         }
+                        Menu {
+                            Button { align(id, .centerH) } label: { Label("Centrer horizontalement", systemImage: "align.horizontal.center") }
+                            Button { align(id, .centerV) } label: { Label("Centrer verticalement", systemImage: "align.vertical.center") }
+                            Button { align(id, .left) } label: { Label("Coller à gauche", systemImage: "align.horizontal.left") }
+                            Button { align(id, .right) } label: { Label("Coller à droite", systemImage: "align.horizontal.right") }
+                            Button { align(id, .top) } label: { Label("Coller en haut", systemImage: "align.vertical.top") }
+                            Button { align(id, .bottom) } label: { Label("Coller en bas", systemImage: "align.vertical.bottom") }
+                            Button { align(id, .grid) } label: { Label("Caler sur la grille", systemImage: "square.grid.3x3") }
+                        } label: { iconCircle("align.horizontal.center") }
+                        Menu {
+                            Section("Vers la droite") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: true) } } }
+                            Section("Vers le bas") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: false) } } }
+                        } label: { iconCircle("square.on.square.dashed") }
+                        Button { duplicate(z, f.floor.id) } label: { iconCircle("plus.square.on.square") }
+                        Button { mutate(id) { $0.locked.toggle() }; Haptics.tap() } label: { iconCircle(z.locked ? "lock.fill" : "lock.open", tint: z.locked ? Theme.warn : nil) }
+                        Button(role: .destructive) { Haptics.tap(); store.deleteZone(id, floorId: f.floor.id); editSelected = nil } label: { iconCircle("trash", tint: .red) }
                     }
                     .padding(.horizontal, 12)
                 }
@@ -467,7 +452,7 @@ struct Plan2DView: View {
             }
         }
         .tint(Theme.accent)
-        .padding(.vertical, 10).glass(22).padding(.horizontal, Theme.gap)
+        .padding(.vertical, 8).glass(20).padding(.horizontal, Theme.gap)
         .confirmationDialog("Placer sur quel mur ?", isPresented: $showWallPicker, titleVisibility: .visible) {
             if let k = pendingKind, let f = store.activeFloor {
                 ForEach(Openings.walls(in: f), id: \.id) { w in
@@ -494,6 +479,10 @@ struct Plan2DView: View {
             Image(systemName: isOn ? on : off).font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(isOn ? Theme.accent : Color.secondary).frame(width: 38, height: 38).contentShape(Rectangle())
         }.accessibilityLabel(name)
+    }
+    private func iconCircle(_ icon: String, tint: Color? = nil) -> some View {
+        Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(tint ?? Color.primary)
+            .frame(width: 38, height: 38).background((tint ?? Color.primary).opacity(tint == nil ? 0.08 : 0.14), in: Circle())
     }
     private func actionLabel(_ title: String, _ icon: String, tint: Color? = nil) -> some View {
         Label(title, systemImage: icon).font(.footnote.weight(.semibold)).foregroundStyle(tint ?? Color.primary)
@@ -951,37 +940,38 @@ struct Plan2DView: View {
             }
             // Poignées, cotes et écarts de l'élément sélectionné
             if let z = selZone {
+                let inv = 1 / max(0.2, scale)
                 let tint: Color = collide ? .red : Theme.accent
                 if showDims {
                     let cotes = Color(red: 0.25, green: 0.85, blue: 0.95)
                     for g in gaps(of: z, in: floor) where g.d >= 0.5 {
                         let a = P(Double(g.a.x), Double(g.a.y)), b = P(Double(g.b.x), Double(g.b.y))
                         var l = Path(); l.move(to: a); l.addLine(to: b)
-                        ctx.stroke(l, with: .color(cotes.opacity(0.9)), style: StrokeStyle(lineWidth: 1.1, dash: [3, 2]))
+                        ctx.stroke(l, with: .color(cotes.opacity(0.9)), style: StrokeStyle(lineWidth: 1.1 * inv, dash: [3 * inv, 2 * inv]))
                         let ang = atan2(Double(b.y - a.y), Double(b.x - a.x)) + .pi / 2
                         for e in [a, b] {
-                            var t = Path(); t.move(to: CGPoint(x: e.x - 3 * cos(ang), y: e.y - 3 * sin(ang))); t.addLine(to: CGPoint(x: e.x + 3 * cos(ang), y: e.y + 3 * sin(ang)))
-                            ctx.stroke(t, with: .color(cotes), lineWidth: 1.2)
+                            var t = Path(); t.move(to: CGPoint(x: e.x - 3 * Double(inv) * cos(ang), y: e.y - 3 * Double(inv) * sin(ang))); t.addLine(to: CGPoint(x: e.x + 3 * Double(inv) * cos(ang), y: e.y + 3 * Double(inv) * sin(ang)))
+                            ctx.stroke(t, with: .color(cotes), lineWidth: 1.2 * inv)
                         }
                         let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-                        let txt = Text(String(format: "%.1f m", settings.metres(g.d))).font(.system(size: 9, weight: .bold)).foregroundStyle(.black)
-                        let bw: CGFloat = 36, bh: CGFloat = 13
+                        let txt = Text(String(format: "%.1f m", settings.metres(g.d))).font(.system(size: 9 * inv, weight: .bold)).foregroundStyle(.black)
+                        let bw: CGFloat = 36 * inv, bh: CGFloat = 13 * inv
                         let box = CGRect(x: mid.x - bw / 2, y: mid.y - bh / 2, width: bw, height: bh)
-                        ctx.fill(Path(roundedRect: box, cornerRadius: 6), with: .color(cotes))
+                        ctx.fill(Path(roundedRect: box, cornerRadius: 6 * inv), with: .color(cotes))
                         ctx.draw(txt, at: mid)
                     }
                 }
                 // poignées aux 4 coins (pas sur un élément verrouillé)
                 if !z.locked {
                     for pt in [P(z.x, z.y), P(z.x + z.w, z.y), P(z.x, z.y + z.h), P(z.x + z.w, z.y + z.h)] {
-                        let hr = CGRect(x: pt.x - 7, y: pt.y - 7, width: 14, height: 14)
+                        let hr = CGRect(x: pt.x - 7 * inv, y: pt.y - 7 * inv, width: 14 * inv, height: 14 * inv)
                         ctx.fill(Path(ellipseIn: hr), with: .color(.white))
-                        ctx.stroke(Path(ellipseIn: hr), with: .color(tint), lineWidth: 2.6)
+                        ctx.stroke(Path(ellipseIn: hr), with: .color(tint), lineWidth: 2.6 * inv)
                     }
                 }
                 let dims = "\(String(format: "%g", settings.metres(z.w))) × \(String(format: "%g", settings.metres(z.h))) m" + (z.locked ? "  🔒" : "")
-                let tp = CGPoint(x: origin.x + (z.x + z.w / 2) * fit, y: origin.y + (z.y + z.h) * fit + 16)
-                ctx.draw(Text(dims).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.primary), at: tp)
+                let tp = CGPoint(x: origin.x + (z.x + z.w / 2) * fit, y: origin.y + (z.y + z.h) * fit + 16 * inv)
+                ctx.draw(Text(dims).font(.system(size: 10 * inv, weight: .semibold)).foregroundStyle(Color.primary), at: tp)
             }
 
             // Point de départ choisi
