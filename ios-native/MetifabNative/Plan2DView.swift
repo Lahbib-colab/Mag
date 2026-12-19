@@ -604,6 +604,43 @@ struct Plan2DView: View {
         Haptics.success()
     }
 
+    /// Poignées, cotes et écarts de l'élément sélectionné (taille constante à l'écran quel que soit le zoom).
+    private func drawSelectionOverlay(_ ctx: inout GraphicsContext, z: Zone, floor: Floor, origin: CGPoint, fit: CGFloat, collide: Bool, showDims: Bool) {
+        func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: origin.x + x * fit, y: origin.y + y * fit) }
+        let inv: CGFloat = 1 / max(0.2, scale)
+        let tint: Color = collide ? .red : Theme.accent
+        if showDims {
+            let cotes = Color(red: 0.25, green: 0.85, blue: 0.95)
+            for g in gaps(of: z, in: floor) where g.d >= 0.5 {
+                let a = P(Double(g.a.x), Double(g.a.y)), b = P(Double(g.b.x), Double(g.b.y))
+                var l = Path(); l.move(to: a); l.addLine(to: b)
+                ctx.stroke(l, with: .color(cotes.opacity(0.9)), style: StrokeStyle(lineWidth: 1.1 * inv, dash: [3 * inv, 2 * inv]))
+                let ang = atan2(Double(b.y - a.y), Double(b.x - a.x)) + .pi / 2
+                for e in [a, b] {
+                    var t = Path(); t.move(to: CGPoint(x: e.x - 3 * inv * CGFloat(cos(ang)), y: e.y - 3 * inv * CGFloat(sin(ang)))); t.addLine(to: CGPoint(x: e.x + 3 * inv * CGFloat(cos(ang)), y: e.y + 3 * inv * CGFloat(sin(ang))))
+                    ctx.stroke(t, with: .color(cotes), lineWidth: 1.2 * inv)
+                }
+                let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+                let txt = Text(String(format: "%.1f m", settings.metres(g.d))).font(.system(size: 9 * inv, weight: .bold)).foregroundStyle(.black)
+                let bw: CGFloat = 36 * inv, bh: CGFloat = 13 * inv
+                let box = CGRect(x: mid.x - bw / 2, y: mid.y - bh / 2, width: bw, height: bh)
+                ctx.fill(Path(roundedRect: box, cornerRadius: 6 * inv), with: .color(cotes))
+                ctx.draw(txt, at: mid)
+            }
+        }
+        // poignées aux 4 coins (pas sur un élément verrouillé)
+        if !z.locked {
+            for pt in [P(z.x, z.y), P(z.x + z.w, z.y), P(z.x, z.y + z.h), P(z.x + z.w, z.y + z.h)] {
+                let hr = CGRect(x: pt.x - 7 * inv, y: pt.y - 7 * inv, width: 14 * inv, height: 14 * inv)
+                ctx.fill(Path(ellipseIn: hr), with: .color(.white))
+                ctx.stroke(Path(ellipseIn: hr), with: .color(tint), lineWidth: 2.6 * inv)
+            }
+        }
+        let dims = "\(String(format: "%g", settings.metres(z.w))) × \(String(format: "%g", settings.metres(z.h))) m" + (z.locked ? "  🔒" : "")
+        let tp = CGPoint(x: origin.x + (z.x + z.w / 2) * fit, y: origin.y + (z.y + z.h) * fit + 16 * inv)
+        ctx.draw(Text(dims).font(.system(size: 10 * inv, weight: .semibold)).foregroundStyle(Color.primary), at: tp)
+    }
+
     private static func drawRoomLabel(_ c: inout GraphicsContext, rect: CGRect, text: String) {
         guard rect.width > 50 else { return }
         let t = c.resolve(Text(text).font(.system(size: 11, weight: .semibold)).foregroundColor(Color.primary.opacity(0.55)))
@@ -939,40 +976,7 @@ struct Plan2DView: View {
                 }
             }
             // Poignées, cotes et écarts de l'élément sélectionné
-            if let z = selZone {
-                let inv = 1 / max(0.2, scale)
-                let tint: Color = collide ? .red : Theme.accent
-                if showDims {
-                    let cotes = Color(red: 0.25, green: 0.85, blue: 0.95)
-                    for g in gaps(of: z, in: floor) where g.d >= 0.5 {
-                        let a = P(Double(g.a.x), Double(g.a.y)), b = P(Double(g.b.x), Double(g.b.y))
-                        var l = Path(); l.move(to: a); l.addLine(to: b)
-                        ctx.stroke(l, with: .color(cotes.opacity(0.9)), style: StrokeStyle(lineWidth: 1.1 * inv, dash: [3 * inv, 2 * inv]))
-                        let ang = atan2(Double(b.y - a.y), Double(b.x - a.x)) + .pi / 2
-                        for e in [a, b] {
-                            var t = Path(); t.move(to: CGPoint(x: e.x - 3 * Double(inv) * cos(ang), y: e.y - 3 * Double(inv) * sin(ang))); t.addLine(to: CGPoint(x: e.x + 3 * Double(inv) * cos(ang), y: e.y + 3 * Double(inv) * sin(ang)))
-                            ctx.stroke(t, with: .color(cotes), lineWidth: 1.2 * inv)
-                        }
-                        let mid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-                        let txt = Text(String(format: "%.1f m", settings.metres(g.d))).font(.system(size: 9 * inv, weight: .bold)).foregroundStyle(.black)
-                        let bw: CGFloat = 36 * inv, bh: CGFloat = 13 * inv
-                        let box = CGRect(x: mid.x - bw / 2, y: mid.y - bh / 2, width: bw, height: bh)
-                        ctx.fill(Path(roundedRect: box, cornerRadius: 6 * inv), with: .color(cotes))
-                        ctx.draw(txt, at: mid)
-                    }
-                }
-                // poignées aux 4 coins (pas sur un élément verrouillé)
-                if !z.locked {
-                    for pt in [P(z.x, z.y), P(z.x + z.w, z.y), P(z.x, z.y + z.h), P(z.x + z.w, z.y + z.h)] {
-                        let hr = CGRect(x: pt.x - 7 * inv, y: pt.y - 7 * inv, width: 14 * inv, height: 14 * inv)
-                        ctx.fill(Path(ellipseIn: hr), with: .color(.white))
-                        ctx.stroke(Path(ellipseIn: hr), with: .color(tint), lineWidth: 2.6 * inv)
-                    }
-                }
-                let dims = "\(String(format: "%g", settings.metres(z.w))) × \(String(format: "%g", settings.metres(z.h))) m" + (z.locked ? "  🔒" : "")
-                let tp = CGPoint(x: origin.x + (z.x + z.w / 2) * fit, y: origin.y + (z.y + z.h) * fit + 16 * inv)
-                ctx.draw(Text(dims).font(.system(size: 10 * inv, weight: .semibold)).foregroundStyle(Color.primary), at: tp)
-            }
+            if let z = selZone { drawSelectionOverlay(&ctx, z: z, floor: floor, origin: origin, fit: fit, collide: collide, showDims: showDims) }
 
             // Point de départ choisi
             if let sp = startPt {
