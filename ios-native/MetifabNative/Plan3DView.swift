@@ -55,6 +55,8 @@ struct Plan3DView: View {
     @State private var command: CameraCommand?
     @State private var snapshotImage: SnapshotItem?
     @State private var photo: PTCapture?
+    @State private var edit3D = false
+    @State private var editSel: String?
     @State private var showSettings = false
     @State private var imm = false
     @State private var imPlaying = true
@@ -97,18 +99,22 @@ struct Plan3DView: View {
                                        command: command,
                                        onSelect: { selected = $0 },
                                        onSnapshot: { snapshotImage = SnapshotItem(image: $0) },
-                                       onPhoto: { photo = $0 })
+                                       onPhoto: { photo = $0 },
+                                       editMode: edit3D, selectedId: editSel, gridStep: gridStep3D,
+                                       onEditTap: { editSel = $0 },
+                                       onMoveCommit: { id, x, y in commitMove(id, x: x, y: y) })
                             .id(floor.id)
-                        if !imm { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
+                        if !imm && !edit3D { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
                     }
                     .overlay(alignment: .bottom) { if imm { immHUD(legs: nav.legs.filter { $0.floorId == floor.id }) } }
+                    .overlay(alignment: .bottom) { if edit3D && !imm { editBar3D(floor) } }
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
                     .padding(.horizontal, Theme.gap)
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
                 }
-                if nav.highlightLabel == nil && !imm {
+                if nav.highlightLabel == nil && !imm && !edit3D {
                     Text(settings.free3D ? "1 doigt : tourner · 2 doigts : déplacer · pincer : zoom · double-tap : cadrer" : "Glisser : déplacer · pincer : zoom · ↺ ↻ : pivoter de 90° · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 8).glass(14).padding(.horizontal, Theme.gap).padding(.bottom, 4)
                 }
@@ -117,6 +123,9 @@ struct Plan3DView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button { showSettings = true } label: { Image(systemName: "gearshape") } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { edit3D.toggle(); editSel = nil; Haptics.tap() } label: { Image(systemName: edit3D ? "pencil.circle.fill" : "pencil.and.ruler") }
+                }
                 if !nav.legs.isEmpty || nav.highlightZoneId != nil {
                     ToolbarItem(placement: .topBarLeading) { Button("Effacer") { nav.clearRoute() } }
                 }
@@ -130,6 +139,155 @@ struct Plan3DView: View {
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false } }
             .onChange(of: store.activeFloor?.id) { _, _ in imm = false }
         }
+    }
+
+    // MARK: Édition en 3D
+    private var gridStep3D: Double { settings.snapEnabled ? settings.gridSize : 0 }
+
+    private func mutate3D(_ id: String, _ change: (inout Zone) -> Void) {
+        guard let f = store.zone(id) else { return }
+        var z = f.zone
+        store.checkpoint()
+        change(&z)
+        store.updateZone(z, floorId: f.floor.id)
+    }
+
+    /// Valide un déplacement : une ouverture s'accroche au mur le plus proche, un mur emmène ses ouvertures.
+    private func commitMove(_ id: String, x: Double, y: Double) {
+        guard let f = store.zone(id) else { return }
+        let z0 = f.zone
+        var z = z0
+        z.x = x; z.y = y
+        var shifted: [Zone] = []
+        if z0.type == "wall", z0.rot == 0 {
+            let seg = WallSeg(id: z0.id, rect: CGRect(x: z0.x, y: z0.y, width: z0.w, height: z0.h))
+            shifted = Openings.hosted(by: seg, in: f.floor).map { var h = $0; h.x += x - z0.x; h.y += y - z0.y; return h }
+        }
+        if Openings.isOpening(z0) {
+            let centre = CGPoint(x: x + z0.w / 2, y: y + z0.h / 2)
+            if let w = Openings.nearest(to: centre, in: Openings.walls(in: f.floor), maxDist: 4) {
+                z = Openings.attach(z0, to: w, centerAlong: Openings.along(centre, w), step: settings.snapEnabled ? settings.gridSize / 2 : nil, others: f.floor.zones)
+            }
+        }
+        store.checkpoint()
+        store.updateZone(z, floorId: f.floor.id)
+        for h in shifted { store.updateZone(h, floorId: f.floor.id) }
+        Haptics.tick()
+    }
+
+    private func nudge3D(_ id: String, _ dx: Double, _ dy: Double) {
+        guard let f = store.zone(id), !f.zone.locked else { return }
+        let g = settings.snapEnabled ? settings.gridSize : 1
+        commitMove(id, x: f.zone.x + dx * g, y: f.zone.y + dy * g)
+    }
+
+    private func currentHeight(_ z: Zone) -> Double {
+        if let h = z.height3d, h > 0 { return h }
+        if ["wall", "stairs", "lift", "pillar"].contains(z.type) { return settings.ceilingM * 100 / max(1, settings.unitCm) }
+        return Furniture.kind(z.type).map { Double($0.height) } ?? 20
+    }
+
+    private func addElement(_ k: FurnitureKind) {
+        guard let f = store.activeFloor else { return }
+        let prefix = k.type == "rack" ? "R" : k.name.prefix(3).uppercased().folding(options: .diacriticInsensitive, locale: .current)
+        let id = store.newZoneId(prefix: prefix)
+        let sc = 10 / max(1, settings.unitCm)
+        var w = Double(k.w) * sc, h = Double(k.h) * sc
+        if k.type == "stairs" { let n = (settings.ceilingM * 100 / 17).rounded(.up); w = 140 / settings.unitCm; h = (n * 28 / settings.unitCm).rounded() }
+        let dim = f.dimensions
+        let g = settings.snapEnabled ? settings.gridSize : 1
+        var z = Zone(id: id, label: id, type: k.type, x: Snap.grid(Double(dim.width) / 2 - w / 2, g), y: Snap.grid(Double(dim.height) / 2 - h / 2, g), w: w, h: h)
+        if Openings.types.contains(k.type) {
+            let walls = Openings.walls(in: f)
+            let wall = editSel.flatMap { sel in walls.first { $0.id == sel } } ?? walls.first { $0.id.hasSuffix(":bottom") } ?? walls.first
+            if let wall = wall {
+                z = Openings.attach(z, to: wall, centerAlong: Double(wall.rect.midX), step: nil, others: f.zones)
+            }
+        }
+        store.addRack(z, floorId: f.id)
+        editSel = id
+        Haptics.success()
+    }
+
+    private func editBar3D(_ floor: Floor) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(Furniture.categories, id: \.self) { cat in
+                        Section(cat) { ForEach(Furniture.kinds(in: cat)) { k in Button { addElement(k) } label: { Label(k.name, systemImage: k.icon) } } }
+                    }
+                } label: {
+                    Label("Ajouter", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(height: 36).background(Theme.accent, in: Capsule())
+                }
+                bar3Button("arrow.uturn.backward", enabled: store.canUndo) { store.undo() }
+                bar3Button("arrow.uturn.forward", enabled: store.canRedo) { store.redo() }
+                bar3Button(settings.snapEnabled ? "magnet.fill" : "magnet", tint: settings.snapEnabled ? Theme.accent : nil) { settings.snapEnabled.toggle() }
+                Spacer(minLength: 0)
+                Button { edit3D = false; editSel = nil; Haptics.tap() } label: {
+                    Text("Terminer").font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 36).background(Color.primary.opacity(0.1), in: Capsule())
+                }.buttonStyle(.plain)
+            }
+            if let id = editSel, let f = store.zone(id) {
+                let z = f.zone
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(z.label).font(.footnote.weight(.semibold)).lineLimit(1)
+                        Text(String(format: "%.2f × %.2f m · h %.2f m", settings.metres(z.w), settings.metres(z.h), settings.metres(currentHeight(z))).replacingOccurrences(of: ".", with: ","))
+                            .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                    Spacer(minLength: 4)
+                    Button { selected = id } label: { Image(systemName: "slider.horizontal.3").frame(width: 34, height: 34) }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        bar3Button("arrow.left") { nudge3D(id, -1, 0) }; bar3Button("arrow.up") { nudge3D(id, 0, -1) }
+                        bar3Button("arrow.down") { nudge3D(id, 0, 1) }; bar3Button("arrow.right") { nudge3D(id, 1, 0) }
+                        Divider().frame(height: 20)
+                        bar3Button("rotate.left") { mutate3D(id) { $0.rot = ($0.rot - settings.rotationStep).truncatingRemainder(dividingBy: 360) } }
+                        bar3Button("rotate.right") { mutate3D(id) { $0.rot = ($0.rot + settings.rotationStep).truncatingRemainder(dividingBy: 360) } }
+                        if !Openings.isOpening(z) {
+                            bar3Button("minus.square") { mutate3D(id) { $0.height3d = max(2, currentHeight($0) - 1) } }
+                            bar3Button("plus.square") { mutate3D(id) { $0.height3d = currentHeight($0) + 1 } }
+                        }
+                        if z.type == "door" {
+                            bar3Button("arrow.left.and.right.righttriangle.left.righttriangle.right") { mutate3D(id) { $0.flipH.toggle() } }
+                            bar3Button("arrow.up.and.down.righttriangle.up.righttriangle.down") { mutate3D(id) { $0.flipV.toggle() } }
+                        }
+                        Divider().frame(height: 20)
+                        bar3Button("plus.square.on.square") { duplicate3D(z, f.floor) }
+                        bar3Button(z.locked ? "lock.fill" : "lock.open", tint: z.locked ? Theme.warn : nil) { mutate3D(id) { $0.locked.toggle() } }
+                        bar3Button("trash", tint: .red) { store.deleteZone(id, floorId: f.floor.id); editSel = nil }
+                    }
+                }
+            } else {
+                Text("Touchez un élément pour le sélectionner, puis glissez-le sur le sol pour le déplacer.")
+                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .tint(Theme.accent)
+        .padding(12).glass(22).padding(.horizontal, 10).padding(.bottom, 8)
+    }
+
+    private func bar3Button(_ icon: String, enabled: Bool = true, tint: Color? = nil, _ action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); action() } label: {
+            Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(tint ?? Color.primary)
+                .frame(width: 36, height: 36).background(Color.primary.opacity(0.08), in: Circle())
+        }.buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.35)
+    }
+
+    private func duplicate3D(_ z: Zone, _ floor: Floor) {
+        var c = z
+        c.id = store.newZoneId(prefix: String(z.id.prefix(3)))
+        c.label = c.id
+        let g = settings.snapEnabled ? settings.gridSize : 10
+        c.x += g * 2; c.y += g * 2
+        if Openings.isOpening(z), let w = Openings.host(for: z, in: Openings.walls(in: floor)) {
+            c = Openings.attach(c, to: w, centerAlong: Openings.along(z.center, w) + max(z.w, z.h), step: nil, others: floor.zones + [z])
+        }
+        store.addRack(c, floorId: floor.id)
+        editSel = c.id
+        Haptics.success()
     }
 
     private func startImmersion() {
@@ -247,6 +405,11 @@ struct SceneContainer: UIViewRepresentable {
     var onSelect: (String) -> Void
     var onSnapshot: (UIImage) -> Void
     var onPhoto: (PTCapture) -> Void
+    var editMode = false
+    var selectedId: String? = nil
+    var gridStep: Double = 0
+    var onEditTap: (String?) -> Void = { _ in }
+    var onMoveCommit: (String, Double, Double) -> Void = { _, _, _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -264,6 +427,8 @@ struct SceneContainer: UIViewRepresentable {
         v.delegate = co
         co.installGestures(on: v)
         co.onSelect = onSelect; co.onSnapshot = onSnapshot; co.onPhoto = onPhoto
+        co.onEditTap = onEditTap; co.onMoveCommit = onMoveCommit
+        co.editMode = editMode; co.gridStep = gridStep; co.selectedId = selectedId
         co.autoOrbit = autoOrbit; co.freeOrbit = freeOrbit; co.ortho = ortho
         co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: highlightLevel, label: highlightLabel, legs: legs, opts: opts, resetCamera: true)
         co.signature = signature()
@@ -274,6 +439,9 @@ struct SceneContainer: UIViewRepresentable {
     func updateUIView(_ v: SCNView, context: Context) {
         let co = context.coordinator
         co.onSelect = onSelect; co.onSnapshot = onSnapshot; co.onPhoto = onPhoto
+        co.onEditTap = onEditTap; co.onMoveCommit = onMoveCommit
+        co.gridStep = gridStep
+        if co.editMode != editMode || co.selectedId != selectedId { co.editMode = editMode; co.selectedId = selectedId; co.applySelection() }
         co.autoOrbit = autoOrbit
         if co.freeOrbit != freeOrbit { co.freeOrbit = freeOrbit; if !freeOrbit { co.snapView() } }
         if co.ortho != ortho { co.ortho = ortho; co.refreshCamera() }
@@ -319,6 +487,18 @@ struct SceneContainer: UIViewRepresentable {
         var onSnapshot: (UIImage) -> Void = { _ in }
         var onPhoto: (PTCapture) -> Void = { _ in }
         var ambiance = 0
+        var onEditTap: (String?) -> Void = { _ in }
+        var onMoveCommit: (String, Double, Double) -> Void = { _, _, _ in }
+        var editMode = false
+        var selectedId: String?
+        var gridStep: Double = 0
+        var zones: [String: Zone] = [:]
+        private var editPanGR: UIPanGestureRecognizer?
+        private var orbitGR: UIPanGestureRecognizer?
+        private var dragOff = (x: Float(0), z: Float(0))
+        private var dragStart = SCNVector3Zero
+        private var dragCur = (x: 0.0, y: 0.0)
+        private var dragging = false
         var signature = ""
         var lastHighlight: String?
         var lastCommand: UUID?
@@ -348,7 +528,73 @@ struct SceneContainer: UIViewRepresentable {
             let dbl = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
             dbl.numberOfTapsRequired = 2
             tap.require(toFail: dbl)
-            for g in [orbit, pan, pinch, tap, dbl] as [UIGestureRecognizer] { g.delegate = self; v.addGestureRecognizer(g) }
+            let ed = UIPanGestureRecognizer(target: self, action: #selector(editDrag(_:)))
+            ed.minimumNumberOfTouches = 1; ed.maximumNumberOfTouches = 1
+            editPanGR = ed; orbitGR = orbit
+            for g in [orbit, ed, pan, pinch, tap, dbl] as [UIGestureRecognizer] { g.delegate = self; v.addGestureRecognizer(g) }
+        }
+
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let v = view else { return true }
+            if g === editPanGR || g === orbitGR {
+                let onSel = editMode && selectedId != nil && zoneId(at: g.location(in: v)) == selectedId && zones[selectedId ?? ""]?.locked == false
+                return g === editPanGR ? onSel : !onSel
+            }
+            return true
+        }
+
+        /// Point du sol (y = 0) sous un point de l'écran.
+        private func groundPoint(_ p: CGPoint, _ v: SCNView) -> SCNVector3? {
+            let a = v.unprojectPoint(SCNVector3(Float(p.x), Float(p.y), 0)), b = v.unprojectPoint(SCNVector3(Float(p.x), Float(p.y), 1))
+            let dy = b.y - a.y
+            guard abs(dy) > 1e-6 else { return nil }
+            let t = -a.y / dy
+            return SCNVector3(a.x + (b.x - a.x) * t, 0, a.z + (b.z - a.z) * t)
+        }
+
+        @objc func editDrag(_ g: UIPanGestureRecognizer) {
+            guard let v = g.view as? SCNView, editMode, let id = selectedId, let z = zones[id],
+                  let node = v.scene?.rootNode.childNode(withName: "zone:\(id)", recursively: true) else { return }
+            switch g.state {
+            case .began:
+                guard let h = groundPoint(g.location(in: v), v) else { return }
+                dragOff = (h.x - Float(z.x), h.z - Float(z.y)); dragStart = node.position
+                dragCur = (z.x, z.y); dragging = true; interacting = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            case .changed:
+                guard dragging, let h = groundPoint(g.location(in: v), v) else { return }
+                var nx = Double(h.x - dragOff.x), ny = Double(h.z - dragOff.z)
+                if gridStep > 0 { nx = (nx / gridStep).rounded() * gridStep; ny = (ny / gridStep).rounded() * gridStep }
+                if nx != dragCur.x || ny != dragCur.y { dragCur = (nx, ny); UISelectionFeedbackGenerator().selectionChanged() }
+                node.position = SCNVector3(Float(nx + z.w / 2), node.position.y, Float(ny + z.h / 2))
+            case .ended:
+                if dragging { dragging = false; interacting = false; onMoveCommit(id, dragCur.x, dragCur.y) }
+            default:
+                if dragging { dragging = false; interacting = false; node.position = dragStart }
+            }
+        }
+
+        /// Cadre de sélection (boîte translucide + arêtes) autour de l'élément édité.
+        func applySelection() {
+            guard let root = view?.scene?.rootNode else { return }
+            var old: [SCNNode] = []
+            root.enumerateChildNodes { n, _ in if n.name == "selbox" { old.append(n) } }
+            old.forEach { $0.removeFromParentNode() }
+            guard editMode, let id = selectedId, let z = zones[id], let c = root.childNode(withName: "zone:\(id)", recursively: true) else { return }
+            let hgt = max(CGFloat(c.boundingBox.max.y), 6)
+            let accent = UIColor(red: 0.36, green: 0.64, blue: 1.0, alpha: 1)
+            let holder = SCNNode(); holder.name = "selbox"; holder.position = SCNVector3(0, Float(hgt / 2), 0)
+            for wire in [false, true] {
+                let b = SCNBox(width: CGFloat(z.w) + 0.8, height: hgt + 0.8, length: CGFloat(z.h) + 0.8, chamferRadius: 0)
+                let m = SCNMaterial()
+                m.lightingModel = .constant; m.isDoubleSided = true; m.writesToDepthBuffer = false
+                m.diffuse.contents = wire ? accent : accent.withAlphaComponent(0.16)
+                if wire { m.fillMode = .lines }
+                b.materials = [m]
+                let n = SCNNode(geometry: b); n.renderingOrder = 100
+                holder.addChildNode(n)
+            }
+            c.addChildNode(holder)
         }
 
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
@@ -395,7 +641,11 @@ struct SceneContainer: UIViewRepresentable {
             for h in hits {
                 var n: SCNNode? = h.node
                 while let node = n {
-                    if let name = node.name, name.hasPrefix("zone:") { return String(name.dropFirst(5)) }
+                    if let name = node.name, name.hasPrefix("zone:") {
+                        let zid = String(name.dropFirst(5))
+                        if editMode && zones[zid]?.type == "room" { break }
+                        return zid
+                    }
                     n = node.parent
                 }
             }
@@ -404,7 +654,9 @@ struct SceneContainer: UIViewRepresentable {
 
         @objc func tapped(_ g: UITapGestureRecognizer) {
             guard let v = g.view else { return }
-            if let id = zoneId(at: g.location(in: v)) { UIImpactFeedbackGenerator(style: .light).impactOccurred(); onSelect(id) }
+            let id = zoneId(at: g.location(in: v))
+            if editMode { UIImpactFeedbackGenerator(style: .light).impactOccurred(); onEditTap(id); return }
+            if let id = id { UIImpactFeedbackGenerator(style: .light).impactOccurred(); onSelect(id) }
         }
 
         @objc func doubleTapped(_ g: UITapGestureRecognizer) {
@@ -612,6 +864,7 @@ struct SceneContainer: UIViewRepresentable {
             let b = SceneBuilder(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: level, label: label, legs: legs, opts: opts)
             let scene = b.build()
             ambiance = opts.ambiance
+            zones = Dictionary(floor.zones.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             centers = b.centers
             floorCenter = SCNVector3(Float(b.W / 2), 0, Float(b.D / 2))
             floorSpan = Float(max(b.W, b.D))
@@ -644,6 +897,7 @@ struct SceneContainer: UIViewRepresentable {
             v.scene = scene
             v.pointOfView = camNode
             applyCamera()
+            applySelection()
             if imm { immAvatar = nil; ensureAvatar(); immInit = false; immApply(dt: 1) }
         }
     }

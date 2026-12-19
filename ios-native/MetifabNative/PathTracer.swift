@@ -93,7 +93,7 @@ enum PTExtract {
         }
 
         func visit(_ n: SCNNode) {
-            if n.isHidden || n.opacity < 0.01 { return }
+            if n.isHidden || n.opacity < 0.01 || n.name == "selbox" { return }
             if let g = n.geometry, !(g is SCNText),
                !((g is SCNPlane) && !(n.constraints ?? []).isEmpty),
                let vs = g.sources(for: .vertex).first, vs.bytesPerComponent == 4, vs.componentsPerVector >= 3 {
