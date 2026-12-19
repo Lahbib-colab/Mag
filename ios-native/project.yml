@@ -12,8 +12,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.metifab.native
-        MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "14"
+        MARKETING_VERSION: "2.1"
+        CURRENT_PROJECT_VERSION: "15"
         SWIFT_VERSION: "5.9"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
@@ -23,6 +23,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_NSCameraUsageDescription: "Scanner les QR codes et codes-barres des pièces et emplacements."
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Se connecter à l'imprimante d'étiquettes Niimbot B1."
+        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: "Enregistrer les rendus HD du plan 3D dans vos photos."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Dicter un code de pièce à la voix."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Reconnaître le code de pièce que vous dictez."
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES

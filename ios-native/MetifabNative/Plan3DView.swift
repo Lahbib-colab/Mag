@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneKit
+import Metal
 
 /// Vues normalisées comme dans un logiciel de CAO (axe vertical fixe, plan jamais retourné).
 enum ViewPreset: String, CaseIterable, Identifiable {
@@ -32,7 +33,7 @@ enum ViewPreset: String, CaseIterable, Identifiable {
 }
 
 struct CameraCommand: Equatable {
-    enum Kind: Equatable { case iso, top, front, focus, rotL, rotR, tiltUp, tiltDown, preset(ViewPreset) }
+    enum Kind: Equatable { case iso, top, front, focus, rotL, rotR, tiltUp, tiltDown, preset(ViewPreset), snapshot }
     var id = UUID()
     var kind: Kind
 }
@@ -43,6 +44,7 @@ struct SceneOptions: Equatable {
     var shadows = true, props = true, bloom = true, labels = true
     var ambiance = 0
     var ceiling: CGFloat = 40
+    var quality = 1          // 0 standard · 1 élevée (HDR, SSAO, ombres douces) · 2 photoréaliste
 }
 
 struct Plan3DView: View {
@@ -51,6 +53,7 @@ struct Plan3DView: View {
     @EnvironmentObject var settings: Settings
     @State private var selected: String?
     @State private var command: CameraCommand?
+    @State private var snapshotImage: SnapshotItem?
     @State private var showSettings = false
     @State private var imm = false
     @State private var imPlaying = true
@@ -84,14 +87,15 @@ struct Plan3DView: View {
                                        highlightLabel: nav.highlightLabel,
                                        highlightLevel: nav.highlightLevelId,
                                        legs: nav.legs.filter { $0.floorId == floor.id },
-                                       opts: SceneOptions(shadows: settings.shadows3D, props: settings.props3D, bloom: settings.bloom3D, labels: settings.showLabels, ambiance: settings.ambiance3D, ceiling: CGFloat(settings.ceilingM * 100 / max(1, settings.unitCm))),
+                                       opts: SceneOptions(shadows: settings.shadows3D, props: settings.props3D, bloom: settings.bloom3D, labels: settings.showLabels, ambiance: settings.ambiance3D, ceiling: CGFloat(settings.ceilingM * 100 / max(1, settings.unitCm)), quality: settings.quality3D),
                                        autoOrbit: settings.autoOrbit,
                                        freeOrbit: settings.free3D,
                                        ortho: settings.ortho3D,
                                        immersive: imm, immPlaying: imPlaying, immSpeed: imSpeed, immChase: imChase, immSeekId: imSeek,
                                        immProgress: $imProgress,
                                        command: command,
-                                       onSelect: { selected = $0 })
+                                       onSelect: { selected = $0 },
+                                       onSnapshot: { snapshotImage = SnapshotItem(image: $0) })
                             .id(floor.id)
                         if !imm { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
                     }
@@ -119,6 +123,7 @@ struct Plan3DView: View {
                 ZoneSheet(zoneId: s.text).presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(item: $snapshotImage) { ActivitySheet(items: [$0.image]) }
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false } }
             .onChange(of: store.activeFloor?.id) { _, _ in imm = false }
         }
@@ -199,6 +204,7 @@ struct Plan3DView: View {
                 Image(systemName: settings.ortho3D ? "square.grid.3x3.square" : "perspective").font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38)
                     .foregroundStyle(settings.ortho3D ? Theme.accent : Color.primary).glass(19)
             }.buttonStyle(.plain).accessibilityLabel("Projection orthographique")
+            ctl("camera.aperture", "Rendu HD") { command = CameraCommand(kind: .snapshot) }
             if nav.highlightZoneId != nil { ctl("scope", "Cadrer la cible") { command = CameraCommand(kind: .focus) } }
             Button { settings.autoOrbit.toggle(); Haptics.tap() } label: {
                 Image(systemName: "rotate.3d").font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38)
@@ -235,20 +241,24 @@ struct SceneContainer: UIViewRepresentable {
     @Binding var immProgress: Double
     var command: CameraCommand?
     var onSelect: (String) -> Void
+    var onSnapshot: (UIImage) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> SCNView {
-        let v = SCNView()
+        // Moteur Metal explicite (SceneKit PBR sur GPU) ; jitter temporel pour un anticrénelage plus fin.
+        let v = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
         v.backgroundColor = .black
         v.antialiasingMode = .multisampling4X
+        v.isJitteringEnabled = opts.quality >= 1
+        v.preferredFramesPerSecond = 60
         v.allowsCameraControl = false
         v.rendersContinuously = true
         let co = context.coordinator
         co.view = v
         v.delegate = co
         co.installGestures(on: v)
-        co.onSelect = onSelect
+        co.onSelect = onSelect; co.onSnapshot = onSnapshot
         co.autoOrbit = autoOrbit; co.freeOrbit = freeOrbit; co.ortho = ortho
         co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: highlightLevel, label: highlightLabel, legs: legs, opts: opts, resetCamera: true)
         co.signature = signature()
@@ -258,7 +268,7 @@ struct SceneContainer: UIViewRepresentable {
 
     func updateUIView(_ v: SCNView, context: Context) {
         let co = context.coordinator
-        co.onSelect = onSelect
+        co.onSelect = onSelect; co.onSnapshot = onSnapshot
         co.autoOrbit = autoOrbit
         if co.freeOrbit != freeOrbit { co.freeOrbit = freeOrbit; if !freeOrbit { co.snapView() } }
         if co.ortho != ortho { co.ortho = ortho; co.refreshCamera() }
@@ -294,13 +304,14 @@ struct SceneContainer: UIViewRepresentable {
         let k = cartons.keys.sorted().map { "\($0):\(cartons[$0]!.count)" }.joined(separator: ",")
         let l = legs.map { "\($0.points.count)-\(Int(Router.length($0.points)))" }.joined(separator: ",")
         let z = floor.zones.map { "\($0.id)@\($0.x),\($0.y),\($0.w),\($0.h),\($0.rot)" }.joined(separator: ";")
-        return "\(floor.id)|\(z)|\(highlight ?? "")|\(highlightLevel ?? "")|\(c)|\(k)|\(l)|\(opts.shadows)\(opts.props)\(opts.bloom)\(opts.labels)\(opts.ambiance)\(opts.ceiling)"
+        return "\(floor.id)|\(z)|\(highlight ?? "")|\(highlightLevel ?? "")|\(c)|\(k)|\(l)|\(opts.shadows)\(opts.props)\(opts.bloom)\(opts.labels)\(opts.ambiance)\(opts.ceiling)\(opts.quality)"
     }
 
     // MARK: - Coordinateur : caméra orbitale maison + sélection
     final class Coordinator: NSObject, SCNSceneRendererDelegate, UIGestureRecognizerDelegate {
         weak var view: SCNView?
         var onSelect: (String) -> Void = { _ in }
+        var onSnapshot: (UIImage) -> Void = { _ in }
         var signature = ""
         var lastHighlight: String?
         var lastCommand: UUID?
@@ -425,6 +436,17 @@ struct SceneContainer: UIViewRepresentable {
             })
         }
 
+        /// Rendu HD hors écran (≈ 3200 px, MSAA 4×, mêmes ombres/HDR/SSAO) à partager ou enregistrer.
+        func renderHD() {
+            guard let v = view, let sc = v.scene, let dev = MTLCreateSystemDefaultDevice() else { return }
+            let r = SCNRenderer(device: dev, options: nil)
+            r.scene = sc; r.pointOfView = v.pointOfView
+            let ar = max(0.2, v.bounds.width / max(1, v.bounds.height))
+            let w: CGFloat = 3200
+            let img = r.snapshot(atTime: v.sceneTime, with: CGSize(width: w, height: (w / ar).rounded()), antialiasingMode: .multisampling4X)
+            onSnapshot(img)
+        }
+
         func run(_ kind: CameraCommand.Kind, highlight: String?) {
             switch kind {
             case .iso: applyPreset(.isoSE)
@@ -435,6 +457,7 @@ struct SceneContainer: UIViewRepresentable {
             case .rotR: animate(target: target, yaw: snappedYaw() + .pi / 2, pitch: pitch, dist: dist, duration: 0.55)
             case .tiltUp: animate(target: target, yaw: yaw, pitch: min(.pi / 2, pitch + 0.25), dist: dist, duration: 0.4)
             case .tiltDown: animate(target: target, yaw: yaw, pitch: max(0, pitch - 0.25), dist: dist, duration: 0.4)
+            case .snapshot: renderHD()
             case .focus: if let h = highlight { focus(zoneId: h) } else { run(.iso, highlight: nil) }
             }
         }
@@ -587,8 +610,21 @@ struct SceneContainer: UIViewRepresentable {
             let camNode = SCNNode()
             let cam = SCNCamera()
             cam.zNear = 1; cam.zFar = 8000; cam.fieldOfView = 45
-            cam.wantsHDR = opts.bloom
+            cam.wantsHDR = opts.bloom || opts.quality >= 1
             if opts.bloom { cam.bloomIntensity = 0.8; cam.bloomThreshold = 0.82; cam.bloomBlurRadius = 10 }
+            if opts.quality >= 1 {      // post-traitement Metal : occlusion ambiante écran, exposition, contraste
+                cam.screenSpaceAmbientOcclusionIntensity = opts.quality >= 2 ? 1.6 : 1.0
+                cam.screenSpaceAmbientOcclusionRadius = 8
+                cam.screenSpaceAmbientOcclusionBias = 0.03
+                cam.screenSpaceAmbientOcclusionDepthThreshold = 0.2
+                cam.screenSpaceAmbientOcclusionNormalThreshold = 0.3
+                cam.contrast = 0.12; cam.saturation = 1.08
+                cam.exposureOffset = 0.1
+            }
+            if opts.quality >= 2 {
+                cam.grainIntensity = 0.06; cam.grainScale = 1.2
+                cam.bloomIntensity = 0.55; cam.bloomThreshold = 0.9
+            }
             cam.vignettingIntensity = 0.35; cam.vignettingPower = 1
             camNode.camera = cam
             scene.rootNode.addChildNode(camNode)
@@ -698,10 +734,12 @@ struct SceneBuilder {
         sun.light?.color = amb == 2 ? UIColor(red: 0.6, green: 0.7, blue: 1, alpha: 1) : UIColor(red: 1, green: 0.96, blue: 0.9, alpha: 1)
         sun.light?.castsShadow = opts.shadows
         sun.light?.shadowMode = .deferred
-        sun.light?.shadowRadius = 5
-        sun.light?.shadowSampleCount = 8
+        sun.light?.shadowRadius = opts.quality >= 2 ? 9 : (opts.quality == 1 ? 7 : 5)
+        sun.light?.shadowSampleCount = opts.quality >= 2 ? 32 : (opts.quality == 1 ? 16 : 8)
+        sun.light?.automaticallyAdjustsShadowProjection = true
         sun.light?.shadowColor = UIColor(white: 0, alpha: 0.55)
-        sun.light?.shadowMapSize = CGSize(width: 2048, height: 2048)
+        let sm: CGFloat = opts.quality >= 1 ? 4096 : 2048
+        sun.light?.shadowMapSize = CGSize(width: sm, height: sm)
         sun.position = v3(W / 2 + 220, 700, D / 2 + 260)
         sun.look(at: v3(W / 2, 0, D / 2))
         scene.rootNode.addChildNode(sun)
@@ -1361,4 +1399,12 @@ extension SceneBuilder {
         for sx in [-1, 1] as [CGFloat] { put(box(0.4, 7.6, 0.4, frame), sx * (zw / 2 - 0.5), 6.4, -zh / 2 + 0.5, to: c) }
         put(box(zw - 0.6, 0.4, 0.4, steel), 0, 10.2, -zh / 2 + 0.5, to: c)
     }
+}
+
+struct SnapshotItem: Identifiable { let id = UUID(); let image: UIImage }
+
+struct ActivitySheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }

@@ -20,6 +20,7 @@ final class Settings: ObservableObject {
     @Published var shadows3D: Bool { didSet { d.set(shadows3D, forKey: "shadows3D") } }
     @Published var props3D: Bool { didSet { d.set(props3D, forKey: "props3D") } }
     @Published var bloom3D: Bool { didSet { d.set(bloom3D, forKey: "bloom3D") } }
+    @Published var quality3D: Int { didSet { d.set(quality3D, forKey: "quality3D") } }
     @Published var ambiance3D: Int { didSet { d.set(ambiance3D, forKey: "ambiance3D") } }
     @Published var autoOrbit: Bool { didSet { d.set(autoOrbit, forKey: "autoOrbit") } }
     @Published var ceilingM: Double { didSet { d.set(ceilingM, forKey: "ceilingM") } }
@@ -44,7 +45,7 @@ final class Settings: ObservableObject {
         snapEnabled = b("snapEnabled", true); snapToObjects = b("snapToObjects", true)
         gridSize = n("gridSize", 5); showGrid = b("showGrid", false); rotationStep = n("rotationStep", 90)
         unitCm = n("unitCm", 10); showLabels = b("showLabels", true); showBadges = b("showBadges", true); animateRoute = b("animateRoute", true)
-        shadows3D = b("shadows3D", true); props3D = b("props3D", true); bloom3D = b("bloom3D", true)
+        shadows3D = b("shadows3D", true); props3D = b("props3D", true); bloom3D = b("bloom3D", true); quality3D = Int(n("quality3D", 1))
         ambiance3D = Int(n("ambiance3D", 0)); autoOrbit = b("autoOrbit", false); ceilingM = n("ceilingM", 4); free3D = b("free3D", false); ortho3D = b("ortho3D", false)
         haptics = b("haptics", true)
         appearance = Int(n("appearance", 0)); barOpacity = n("barOpacity", 0.85); barLabels = b("barLabels", true)
@@ -95,6 +96,9 @@ struct SettingsView: View {
                 Section("Plan 3D") {
                     Picker("Ambiance", selection: $settings.ambiance3D) {
                         Text("Atelier").tag(0); Text("Jour").tag(1); Text("Nuit").tag(2)
+                    }
+                    Picker("Qualité de rendu (Metal)", selection: $settings.quality3D) {
+                        Text("Standard").tag(0); Text("Élevée").tag(1); Text("Photoréaliste").tag(2)
                     }
                     Toggle("Ombres portées", isOn: $settings.shadows3D)
                     Toggle("Cartons et accessoires", isOn: $settings.props3D)
