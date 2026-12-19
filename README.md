@@ -28,6 +28,7 @@ Workflow : `Build iOS native IPA` → artefact `MetifabNative-ipa`.
 
 - **Utilisation locale** : télécharger le fichier et l'ouvrir dans Chrome, Edge ou Firefox.
 - **En ligne** : GitHub > Settings > Pages > Branch `main`, dossier `/docs`, puis ouvrir `https://lahbib-colab.github.io/Mag/`.
-- **Import / export** : « Ouvrir une sauvegarde… » lit `sauvegarde-metifab.json` (export de l'app ou de la PWA). « Exporter > Sauvegarde JSON » produit le même format, à réimporter dans l'app. Seul le plan (`floors`) est modifié : articles, banque de codes et compteurs sont conservés tels quels. Exports PNG, SVG et impression PDF aussi.
+- **Import** (bouton « Importer… » ou glisser-déposer) : sauvegarde JSON (remplacer ou ajouter ses étages), JSON collé, adresse URL, éléments depuis un CSV (`id;label;type;x;y;w;h;rot` en mètres), image de fond à décalquer.
+- **Import / export** : l'import lit `sauvegarde-metifab.json` (export de l'app ou de la PWA). « Exporter > Sauvegarde JSON » produit le même format, à réimporter dans l'app. Seul le plan (`floors`) est modifié : articles, banque de codes et compteurs sont conservés tels quels. Exports PNG, SVG et impression PDF aussi.
 - **Fonctions** : étages, pièces, racks (même dimension, accolés, plaqués aux murs, allées égales), portes, fenêtres, quais et monte-charge accrochés aux murs, cotes, aimantation, annuler/rétablir, enregistrement automatique dans le navigateur.
 - **Raccourcis** : Suppr, Ctrl+Z/Y, Ctrl+D, Ctrl+C/V, R (pivoter), flèches (décaler), molette (zoom), clic droit ou Espace+glisser (déplacer la vue).

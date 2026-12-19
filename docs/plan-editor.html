@@ -51,7 +51,7 @@ dialog .opts{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height
 <body>
 <header>
   <h1>Metifab <span>· Éditeur de plan</span></h1>
-  <button class="btn pri" id="bOpen">Ouvrir une sauvegarde…</button>
+  <button class="btn pri" id="bOpen">⇩ Importer…</button>
   <button class="btn" id="bSample">Exemple</button>
   <button class="btn" id="bNew">Nouveau</button>
   <div class="sep"></div>
@@ -90,7 +90,7 @@ dialog .opts{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height
       <button class="btn" id="bUniform" title="Même dimension pour tous les racks">Racks identiques</button>
       <button class="btn" id="bTidy" title="Racks accolés, plaqués aux murs, allées égales">Aligner les racks</button>
     </div>
-    <div id="wrap"><canvas id="cv"></canvas><div id="status"></div><div id="toast"></div><div id="drop">Déposez la sauvegarde JSON ici</div></div>
+    <div id="wrap"><canvas id="cv"></canvas><div id="status"></div><div id="toast"></div><div id="drop">Déposez ici une sauvegarde JSON, un CSV ou une image</div></div>
   </div>
   <aside id="right"><div id="insp"></div></aside>
 </div>
@@ -467,6 +467,7 @@ function draw(c=ctx,exporting=false){
       c.stroke();
     }
   }
+  const B=bg[f.id];if(B&&!exporting){c.save();c.globalAlpha=B.alpha;const bw=B.w*k,bh=bw*B.img.naturalHeight/B.img.naturalWidth;c.drawImage(B.img,B.x*k+ox,B.y*k+oy,bw,bh);c.restore()}
   if(hostHL&&!exporting){const w=wallsOf(f).find(w=>w.id===hostHL);if(w){c.strokeStyle="#5ba4ff";c.lineWidth=2.5;rr(c,w.x*k+ox-3,w.y*k+oy-3,w.w*k+6,w.h*k+6,3);c.stroke()}}
   const pr=z=>z.type==="room"?0:z.type==="wall"?1:z.type==="rack"?3:2;
   const multi=f.zones.filter(z=>z.type==="room").length>1;
@@ -773,14 +774,14 @@ function buildPalette(){
 $("wrap").addEventListener("dragover",e=>{if(e.dataTransfer.types.includes("text/metifab")||e.dataTransfer.types.includes("Files"))e.preventDefault()});
 $("wrap").addEventListener("drop",e=>{
   e.preventDefault();$("drop").style.display="none";
-  if(e.dataTransfer.files.length){readFile(e.dataTransfer.files[0]);return}
+  if(e.dataTransfer.files.length){dropFile(e.dataTransfer.files[0]);return}
   const t=e.dataTransfer.getData("text/metifab");if(!t)return;const s=evPos(e);
   t==="room"?addRoom():addKind(t,toPlan(s.x,s.y));
 });
 window.addEventListener("dragenter",e=>{if(e.dataTransfer.types.includes("Files"))$("drop").style.display="flex"});
 $("drop").addEventListener("dragleave",()=>$("drop").style.display="none");
 $("drop").addEventListener("dragover",e=>e.preventDefault());
-$("drop").addEventListener("drop",e=>{e.preventDefault();$("drop").style.display="none";if(e.dataTransfer.files.length)readFile(e.dataTransfer.files[0])});
+$("drop").addEventListener("drop",e=>{e.preventDefault();$("drop").style.display="none";if(e.dataTransfer.files.length)dropFile(e.dataTransfer.files[0])});
 
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function field(label,id,val,type="text",extra=""){return "<div class='row'><label>"+label+"</label><input id='"+id+"' type='"+type+"' value='"+esc(val)+"' "+extra+"></div>"}
@@ -797,7 +798,9 @@ function buildInsp(){
     el.innerHTML="<h3>Étage</h3><div class='hint'>"+esc(f.name)+" · "+f.zones.length+" éléments · "+nR+" racks<br>Surface du plan : "+(d.w*u).toFixed(1)+" × "+(d.h*u).toFixed(1)+" m</div>"+
       "<h3>Réglages</h3><div class='row'><label>Unité</label><select id='uSel'>"+[5,10,20,25].map(v=>"<option value='"+v+"'"+(S.unitCm===v?" selected":"")+">1 unité = "+v+" cm</option>").join("")+"</select></div>"+
       "<label class='chk'><input type='checkbox' id='cUni'"+(opt.uniformRacks?" checked":"")+"> Racks toujours de même dimension</label>"+
+      (bg[f.id]?"<h3>Image de fond</h3><div class='row'><label>Opacité</label><input id='bgA' type='range' min='5' max='100' value='"+Math.round(bg[f.id].alpha*100)+"'></div><div class='row'><label>Largeur (m)</label><input id='bgW' type='number' step='0.5' value='"+(bg[f.id].w*u).toFixed(2)+"'></div><div class='row'><label>Décalage X (m)</label><input id='bgX' type='number' step='0.1' value='"+(bg[f.id].x*u).toFixed(2)+"'></div><div class='row'><label>Décalage Y (m)</label><input id='bgY' type='number' step='0.1' value='"+(bg[f.id].y*u).toFixed(2)+"'></div><div class='tools'><button class='btn' id='bgDel'>Retirer l'image</button></div>":"")+
       "<h3>Raccourcis</h3><div class='hint'>Clic : sélectionner · Maj+clic : multi-sélection · glisser dans le vide : cadre · clic droit / molette appuyée / Espace+glisser : déplacer la vue · molette : zoom · Suppr · Ctrl+Z / Y · Ctrl+D · Ctrl+C/V · R : pivoter · flèches : décaler</div>";
+    if($("bgA")){const B=bg[f.id];$("bgA").oninput=e=>{B.alpha=e.target.value/100;draw()};$("bgW").onchange=e=>{B.w=Math.max(1,num(e.target.value)/u);draw()};$("bgX").onchange=e=>{B.x=num(e.target.value)/u;draw()};$("bgY").onchange=e=>{B.y=num(e.target.value)/u;draw()};$("bgDel").onclick=()=>{delete bg[f.id];buildInsp();draw()}}
     $("uSel").onchange=e=>{S.unitCm=+e.target.value;save();draw()};$("cUni").onchange=e=>{opt.uniformRacks=e.target.checked;save()};return;
   }
   if(sel.size>1){
@@ -859,8 +862,62 @@ $("bFloorAdd").onclick=()=>{const n=prompt("Nom du nouvel étage :","Étage "+(S
 $("bFloorRen").onclick=()=>{const f=floor(),n=prompt("Nouveau nom :",f.name);if(!n)return;checkpoint();f.name=n;save();buildFloors()};
 $("bFloorDel").onclick=()=>{if(S.floors.length<2){toast("Il faut au moins un étage.");return}const f=floor();if(!confirm("Supprimer l'étage « "+f.name+" » et ses éléments ?"))return;
   checkpoint();S.floors=S.floors.filter(x=>x.id!==f.id);S.activeFloorId=S.floors[0].id;sel.clear();fit();save();refreshAll()};
-$("bOpen").onclick=()=>$("file").click();
-$("file").onchange=e=>{if(e.target.files[0])readFile(e.target.files[0]);e.target.value=""};
+/* ---- Importation ---- */
+const bg={};  // calques image par étage (en mémoire)
+function pickFile(accept,cb){const i=document.createElement("input");i.type="file";i.accept=accept;i.onchange=()=>{if(i.files[0])cb(i.files[0])};i.click()}
+function readText(file,cb){const r=new FileReader();r.onload=()=>cb(String(r.result));r.readAsText(file)}
+function parseBackup(txt){let o;try{o=JSON.parse(txt)}catch(e){throw new Error("JSON invalide ("+e.message+")")}
+  if(!o||typeof o!=="object")throw new Error("Format inattendu.");return o}
+function mergeData(o){
+  const add=(Array.isArray(o.floors)?o.floors:[]).map(normFloor);
+  if(!add.length)throw new Error("Aucun étage dans ce fichier.");
+  checkpoint();const fmap={},zmap={};
+  for(const f of add){let id=f.id;while(S.floors.some(x=>x.id===id)||Object.values(fmap).includes(id))id+="-2";fmap[f.id]=id}
+  const used=new Set(S.floors.flatMap(f=>f.zones.map(z=>z.id.toUpperCase())));
+  for(const f of add)for(const z of f.zones){let id=z.id;while(used.has(id.toUpperCase()))id+="-2";used.add(id.toUpperCase());if(id!==z.id){zmap[z.id]=id;z.id=id;if(z.type==="rack")z.levels=defaultLevels(id)}}
+  for(const f of add){f.id=fmap[f.id]||f.id;f.entranceZoneId=f.entranceZoneId?(zmap[f.entranceZoneId]||f.entranceZoneId):null;
+    for(const z of f.zones)if(z.connectsToFloorId&&fmap[z.connectsToFloorId])z.connectsToFloorId=fmap[z.connectsToFloorId];S.floors.push(f)}
+  S.activeFloorId=add[0].id;sel.clear();fit();save();refreshAll();toast(add.length+" étage(s) ajouté(s) : "+add.map(f=>f.name).join(", "));
+}
+function importCSV(txt){
+  const lines=txt.replace(/^\uFEFF/,"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean);if(!lines.length)throw new Error("Fichier vide.");
+  const sep=lines[0].includes(";")?";":",",u=S.unitCm/100,f=floor();let head=lines[0].toLowerCase().split(sep).map(x=>x.trim()),start=1;
+  if(!head.includes("x")||!head.includes("y")){head=["id","label","type","x","y","w","h","rot"];start=0}
+  const col=n=>head.indexOf(n);let n=0,skipped=0;checkpoint();
+  for(let i=start;i<lines.length;i++){
+    const c=lines[i].split(sep).map(x=>x.trim()),g=n=>col(n)>=0?c[col(n)]:undefined;
+    const type=(g("type")||"rack").toLowerCase();if(!KIND[type]){skipped++;continue}
+    let id=g("id")||newId(type==="rack"?"R":"Z");if(idExists(id)){skipped++;continue}
+    const k=KIND[type],sc=10/S.unitCm;
+    const z=normZone({id,label:g("label")||id,type,x:num(g("x"))/u,y:num(g("y"))/u,w:g("w")?num(g("w"))/u:(k.w||20)*sc,h:g("h")?num(g("h"))/u:(k.h||20)*sc,rot:num(g("rot")),levels:type==="rack"?defaultLevels(id):[]});
+    f.zones.push(z);n++;
+  }
+  save();refreshAll();toast(n+" élément(s) importé(s) depuis le CSV"+(skipped?" ("+skipped+" ignoré(s) : type inconnu ou identifiant existant)":"")+".\nColonnes : id;label;type;x;y;w;h;rot — positions et dimensions en mètres.");
+}
+function setBg(file){
+  const img=new Image();img.onload=()=>{const f=floor(),d=dims(f);bg[f.id]={img,x:0,y:0,w:d.w,alpha:.5};refreshUI();draw();toast("Image de fond ajoutée : calquez le plan par-dessus.\nRéglez l'échelle et l'opacité dans le panneau de droite.")};
+  img.onerror=()=>toast("Image illisible.");img.src=URL.createObjectURL(file);
+}
+function pasteDialog(){
+  $("dlgT").textContent="Coller le contenu JSON d'une sauvegarde";const o=$("dlgO");o.innerHTML="<textarea id='pasteTa' rows='10' style='width:420px;max-width:80vw;background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font:12px monospace'></textarea>";
+  const b=document.createElement("button");b.className="btn pri";b.textContent="Importer (remplace le plan)";b.onclick=()=>{try{const o=parseBackup($("pasteTa").value);$("dlg").close();applyData(o);toast("Sauvegarde chargée.")}catch(e){toast(e.message)}};o.appendChild(b);
+  $("dlg").showModal();
+}
+function importMenu(){
+  $("dlgT").textContent="Importer";const o=$("dlgO");o.innerHTML="";
+  const items=[
+   ["Sauvegarde JSON — remplacer le plan","Fichier sauvegarde-metifab.json exporté de l'app iOS ou de la PWA",()=>pickFile(".json,application/json",f=>readText(f,t=>{try{applyData(parseBackup(t));toast("Sauvegarde chargée : "+S.floors.length+" étage(s).")}catch(e){toast("Import impossible : "+e.message)}}))],
+   ["Sauvegarde JSON — ajouter ses étages","Fusionne les étages d'un autre fichier sans toucher au plan actuel",()=>pickFile(".json,application/json",f=>readText(f,t=>{try{mergeData(parseBackup(t))}catch(e){toast("Import impossible : "+e.message)}}))],
+   ["Coller du JSON","Colle le contenu d'une sauvegarde",pasteDialog],
+   ["Depuis une adresse (URL)","Charge un fichier JSON en ligne (le serveur doit autoriser l'accès)",()=>{const u=prompt("Adresse du fichier JSON :");if(!u)return;fetch(u).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.text()}).then(t=>{applyData(parseBackup(t));toast("Sauvegarde chargée.")}).catch(e=>toast("Téléchargement impossible : "+e.message))}],
+   ["Éléments depuis un CSV / Excel","Colonnes : id;label;type;x;y;w;h;rot (mètres), ajoutés à l'étage actuel",()=>pickFile(".csv,.txt,text/csv",f=>readText(f,t=>{try{importCSV(t)}catch(e){toast("Import impossible : "+e.message)}}))],
+   ["Image de fond (calque à décalquer)","Photo ou plan scanné (PNG, JPG) placé sous le plan de l'étage actuel",()=>pickFile("image/*",setBg)]
+  ];
+  for(const it of items){const b=document.createElement("button");b.className="btn";b.style.textAlign="left";b.innerHTML="<b>"+esc(it[0])+"</b><br><span class='hint'>"+esc(it[1])+"</span>";b.onclick=()=>{$("dlg").close();it[2]()};o.appendChild(b)}
+  $("dlg").showModal();
+}
+$("bOpen").onclick=importMenu;
+function dropFile(f){const n=f.name.toLowerCase();if(f.type.startsWith('image/'))setBg(f);else if(/\.(csv|txt)$/.test(n))readText(f,t=>{try{importCSV(t)}catch(e){toast(e.message)}});else readFile(f)}
 function readFile(file){const r=new FileReader();r.onload=()=>{try{applyData(JSON.parse(r.result));toast("Sauvegarde chargée : "+S.floors.length+" étage(s).")}catch(err){toast("Fichier illisible : "+err.message)}};r.readAsText(file)}
 $("bSample").onclick=()=>{if(S.floors.length&&!confirm("Remplacer le plan actuel par l'exemple ?"))return;applyData(sampleData())};
 $("bNew").onclick=()=>{if(!confirm("Créer un plan vide ? (le plan actuel sera remplacé)"))return;
