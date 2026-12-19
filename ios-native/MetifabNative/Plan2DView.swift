@@ -50,6 +50,7 @@ struct Plan2DView: View {
     @State private var showFloors = false
     @State private var showSettings = false
     @State private var showRoom = false
+    @State private var roomSizeId: String?
     @AppStorage("planShowDims") private var showDims = true
     @Environment(\.colorScheme) private var scheme
 
@@ -76,7 +77,7 @@ struct Plan2DView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button { editMode.toggle(); editSelected = nil; Haptics.tap() } label: { Label(editMode ? "Terminer l'édition" : "Éditer le plan", systemImage: editMode ? "checkmark" : "pencil.and.ruler") }
-                        Button { showRoom = true } label: { Label("Taille de la pièce", systemImage: "ruler") }
+                        Button { roomSizeId = nil; showRoom = true } label: { Label("Taille de la pièce", systemImage: "ruler") }
                         Button { showFloors = true } label: { Label("Gérer les étages", systemImage: "square.3.layers.3d") }
                         Button { settings.showGrid.toggle() } label: { Label(settings.showGrid ? "Masquer la grille" : "Afficher la grille", systemImage: "grid") }
                         Button { showSettings = true } label: { Label("Réglages", systemImage: "gearshape") }
@@ -91,7 +92,7 @@ struct Plan2DView: View {
                 ZoneSheet(zoneId: s.text).presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showFloors) { FloorsSheet() }
-            .sheet(isPresented: $showRoom) { if let f = store.activeFloor { RoomSizeSheet(floorId: f.id).presentationDetents([.medium, .large]) } }
+            .sheet(isPresented: $showRoom) { if let f = store.activeFloor { RoomSizeSheet(floorId: f.id, roomId: roomSizeId).presentationDetents([.medium, .large]) } }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(item: $editingZone) { e in
                 if let f = store.zone(e.text) {
@@ -202,8 +203,15 @@ struct Plan2DView: View {
 
     private func hit(floor: Floor, x: Double, y: Double) -> String? {
         let order: [String: Int] = ["room": 0, "wall": 1, "door": 2, "doubledoor": 2, "stairs": 2, "lift": 2, "rack": 3]
-        return floor.zones.filter { $0.type != "room" && x >= $0.x - 2 && x <= $0.x + $0.w + 2 && y >= $0.y - 2 && y <= $0.y + $0.h + 2 }
-            .sorted { (order[$0.type] ?? 2) > (order[$1.type] ?? 2) }.first?.id
+        if let id = floor.zones.filter({ $0.type != "room" && x >= $0.x - 2 && x <= $0.x + $0.w + 2 && y >= $0.y - 2 && y <= $0.y + $0.h + 2 })
+            .sorted(by: { (order[$0.type] ?? 2) > (order[$1.type] ?? 2) }).first?.id { return id }
+        guard editMode else { return nil }
+        // Pièce : se saisit par son pourtour (bande de 40 cm), pas par son intérieur.
+        let band = 4.0
+        return floor.zones.first { r in
+            r.type == "room" && x >= r.x - band && x <= r.x + r.w + band && y >= r.y - band && y <= r.y + r.h + band
+                && !(x > r.x + band && x < r.x + r.w - band && y > r.y + band && y < r.y + r.h - band)
+        }?.id
     }
 
     // MARK: Glisser (déplacer / redimensionner / panoramique)
@@ -216,7 +224,14 @@ struct Plan2DView: View {
                 for (m, pt) in corners {
                     let h = toScreen(pt, fit: fit, origin: origin, c: c)
                     if hypot(h.x - v.startLocation.x, h.y - v.startLocation.y) < 26 {
-                        dragMode = m; dragZone = z; store.checkpoint(); Haptics.tap(); return
+                        dragMode = m; dragZone = z; store.checkpoint(); Haptics.tap()
+                        dragHosted = []
+                        if z.type == "room" {
+                            for w in Openings.walls(in: floor) where w.id.hasPrefix(z.id + ":") {
+                                for o in Openings.hosted(by: w, in: floor) where !dragHosted.contains(where: { $0.id == o.id }) { dragHosted.append(o) }
+                            }
+                        }
+                        return
                     }
                 }
             }
@@ -226,6 +241,13 @@ struct Plan2DView: View {
             } else if let id = hit(floor: floor, x: sp.x, y: sp.y), let z = floor.zones.first(where: { $0.id == id }) {
                 dragMode = .move; editSelected = id; dragZone = z; dragOrigin = CGPoint(x: z.x, y: z.y); store.checkpoint(); Haptics.tap()
                 dragHosted = []
+                if z.type == "room" {                  // la pièce emmène son contenu et ses ouvertures
+                    let rr = CGRect(x: z.x - 1, y: z.y - 1, width: z.w + 2, height: z.h + 2)
+                    dragHosted = floor.zones.filter { $0.id != z.id && $0.type != "room" && rr.contains($0.center) }
+                    for w in Openings.walls(in: floor) where w.id.hasPrefix(z.id + ":") {
+                        for o in Openings.hosted(by: w, in: floor) where !dragHosted.contains(where: { $0.id == o.id }) { dragHosted.append(o) }
+                    }
+                }
                 if z.type == "wall", z.rot == 0 {      // les portes et fenêtres du mur le suivent
                     dragHosted = Openings.hosted(by: WallSeg(id: z.id, rect: CGRect(x: z.x, y: z.y, width: z.w, height: z.h)), in: floor)
                 }
@@ -275,6 +297,7 @@ struct Plan2DView: View {
             guideX = r.guideX; guideY = r.guideY
             if CGPoint(x: r.x, y: r.y) != lastSnap { lastSnap = CGPoint(x: r.x, y: r.y); Haptics.tick() }
             store.updateZone(z, floorId: floor.id)
+            reflowOpenings(old: z0, new: z, floorId: floor.id)
         case .resizeTL, .resizeTR, .resizeBL:
             guard let z0 = dragZone, var z = floor.zones.first(where: { $0.id == z0.id }) else { return }
             let dx = Double(v.translation.width / k), dy = Double(v.translation.height / k)
@@ -288,6 +311,7 @@ struct Plan2DView: View {
             z.x = left; z.y = top; z.w = right - left; z.h = bottom - top
             if np != lastSnap { lastSnap = np; Haptics.tick() }
             store.updateZone(z, floorId: floor.id)
+            reflowOpenings(old: z0, new: z, floorId: floor.id)
         default:
             offset = CGSize(width: lastOffset.width + v.translation.width, height: lastOffset.height + v.translation.height)
         }
@@ -300,6 +324,7 @@ struct Plan2DView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     Menu {
+                        Button { addRoom() } label: { Label("Nouvelle pièce", systemImage: "square.dashed") }
                         ForEach(Furniture.categories, id: \.self) { cat in
                             Section(cat) {
                                 ForEach(Furniture.kinds(in: cat)) { k in
@@ -382,6 +407,9 @@ struct Plan2DView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         if editTab == 0 {
+                            if z.type == "room" {
+                                Button { roomSizeId = id; showRoom = true } label: { actionLabel("Dimensions", "ruler") }
+                            }
                             pill {
                                 nudgeButton("arrow.left", id, -1, 0); nudgeButton("arrow.up", id, 0, -1)
                                 nudgeButton("arrow.down", id, 0, 1); nudgeButton("arrow.right", id, 1, 0)
@@ -587,6 +615,12 @@ struct Plan2DView: View {
         Haptics.success()
     }
 
+    private static func drawRoomLabel(_ c: inout GraphicsContext, rect: CGRect, text: String) {
+        guard rect.width > 50 else { return }
+        let t = c.resolve(Text(text).font(.system(size: 11, weight: .semibold)).foregroundColor(Color.primary.opacity(0.55)))
+        c.draw(t, at: CGPoint(x: rect.minX + 10, y: rect.minY + 12), anchor: .topLeading)
+    }
+
     /// Symbole d'architecte : vantail ouvert à 90° + arc de débattement ; charnière et sens réglables.
     private static func drawDoorSwing(_ c: inout GraphicsContext, rect: CGRect, flipH: Bool, flipV: Bool) {
         let horiz = rect.width >= rect.height
@@ -608,6 +642,34 @@ struct Plan2DView: View {
         var leaf = Path()
         leaf.move(to: CGPoint(x: hx, y: hy)); leaf.addLine(to: CGPoint(x: hx + px * L, y: hy + py * L))
         c.stroke(leaf, with: .color(Color.primary.opacity(0.7)), lineWidth: 1.4)
+    }
+
+    /// Crée une pièce (4 murs) au centre de l'étage, 8 m × 6 m.
+    private func addRoom() {
+        guard let f = store.activeFloor else { return }
+        let w = (800 / settings.unitCm).rounded(), h = (600 / settings.unitCm).rounded()
+        let g = settings.snapEnabled ? settings.gridSize : 1
+        let n = f.zones.filter { $0.type == "room" }.count + 1
+        let id = store.newZoneId(prefix: "P")
+        let dim = f.dimensions
+        let z = Zone(id: id, label: "Pièce \(n)", type: "room", x: Snap.grid(Double(dim.width) / 2 - w / 2, g), y: Snap.grid(Double(dim.height) / 2 - h / 2, g), w: w, h: h, isPerimeter: true)
+        store.addRack(z, floorId: f.id)
+        editSelected = id
+        Haptics.success()
+    }
+
+    /// Quand une pièce est redimensionnée, ses portes et fenêtres restent sur leur mur.
+    private func reflowOpenings(old: Zone, new: Zone, floorId: String) {
+        guard new.type == "room" else { return }
+        let t = Openings.roomThickness
+        for h0 in dragHosted where Openings.isOpening(h0) {
+            var h = h0
+            if h0.y + h0.h > old.y + old.h - t - 1 && h0.w >= h0.h { h.y = h0.y + (new.y + new.h) - (old.y + old.h) }          // mur bas
+            else if h0.y < old.y + t + 1 && h0.w >= h0.h { h.y = h0.y + new.y - old.y }                                          // mur haut
+            if h0.x + h0.w > old.x + old.w - t - 1 && h0.h > h0.w { h.x = h0.x + (new.x + new.w) - (old.x + old.w) }            // mur droit
+            else if h0.x < old.x + t + 1 && h0.h > h0.w { h.x = h0.x + new.x - old.x }                                           // mur gauche
+            store.updateZone(h, floorId: floorId)
+        }
     }
 
     /// Les ouvertures et le monte-charge demandent sur quel mur les placer.
@@ -771,6 +833,7 @@ struct Plan2DView: View {
                 let r = CGRect(x: origin.x + hw.rect.minX * fit, y: origin.y + hw.rect.minY * fit, width: hw.rect.width * fit, height: hw.rect.height * fit).insetBy(dx: -3, dy: -3)
                 ctx.stroke(Path(roundedRect: r, cornerRadius: 3), with: .color(Theme.accent.opacity(0.9)), lineWidth: 2.5)
             }
+            let multiRoom = floor.zones.filter { $0.type == "room" }.count > 1
             let pulse = 0.5 + 0.5 * sin(phase * 4)
             for z in ordered {
                 let rect = CGRect(x: origin.x + z.x * fit, y: origin.y + z.y * fit, width: z.w * fit, height: z.h * fit)
@@ -782,6 +845,8 @@ struct Plan2DView: View {
                 if z.type == "room" {
                     c.stroke(Path(roundedRect: rect, cornerRadius: 4), with: .color(Color(red: 0.62, green: 0.66, blue: 0.76)), lineWidth: max(2.5, 4 * fit))
                     c.stroke(Path(roundedRect: rect.insetBy(dx: max(1.5, 2.5 * fit), dy: max(1.5, 2.5 * fit)), cornerRadius: 3), with: .color(.black.opacity(0.35)), lineWidth: 1)
+                    if isSel { c.stroke(Path(roundedRect: rect.insetBy(dx: -3, dy: -3), cornerRadius: 6), with: .color(Theme.accent), style: StrokeStyle(lineWidth: 2, dash: [6, 4])) }
+                    if multiRoom || isSel { Self.drawRoomLabel(&c, rect: rect, text: z.label) }
                     continue
                 }
                 let base = Theme.color(for: z.type)

@@ -235,11 +235,11 @@ final class Store: ObservableObject {
         floors[fi].zones[zi] = z
     }
     /// Redimensionne la pièce de l'étage (la crée si elle n'existe pas) et ajuste l'emprise du plan.
-    func setRoomSize(floorId: String, w: Double, h: Double) {
+    func setRoomSize(floorId: String, w: Double, h: Double, roomId: String? = nil) {
         checkpoint()
         guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }
         var ox = 6.0, oy = 6.0
-        if let zi = floors[fi].zones.firstIndex(where: { $0.type == "room" }) {
+        if let zi = floors[fi].zones.firstIndex(where: { $0.type == "room" && (roomId == nil || $0.id == roomId) }) {
             floors[fi].zones[zi].w = w; floors[fi].zones[zi].h = h
             ox = floors[fi].zones[zi].x; oy = floors[fi].zones[zi].y
         } else {

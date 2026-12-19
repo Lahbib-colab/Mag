@@ -6,11 +6,12 @@ struct RoomSizeSheet: View {
     @EnvironmentObject var settings: Settings
     @Environment(\.dismiss) private var dismiss
     let floorId: String
+    var roomId: String? = nil
     @State private var wText = ""
     @State private var hText = ""
 
     private var floor: Floor? { store.floor(floorId) }
-    private var room: Zone? { floor?.zones.first(where: { $0.type == "room" }) }
+    private var room: Zone? { floor?.zones.first(where: { $0.type == "room" && (roomId == nil || $0.id == roomId) }) }
     private func num(_ s: String) -> Double? { Double(s.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)) }
     private var wM: Double? { num(wText).flatMap { $0 >= 2 ? $0 : nil } }
     private var hM: Double? { num(hText).flatMap { $0 >= 2 ? $0 : nil } }
@@ -67,7 +68,7 @@ struct RoomSizeSheet: View {
 
     private func apply() {
         guard let w = wM, let h = hM else { return }
-        store.setRoomSize(floorId: floorId, w: units(w), h: units(h))
+        store.setRoomSize(floorId: floorId, w: units(w), h: units(h), roomId: roomId)
         Haptics.success()
         dismiss()
     }

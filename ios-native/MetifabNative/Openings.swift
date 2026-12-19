@@ -130,7 +130,9 @@ enum Openings {
     /// Point situé du côté intérieur d'un mur (centre de la pièce, sinon de l'étage).
     static func interior(of w: WallSeg, in f: Floor?) -> CGPoint {
         guard let f = f else { return CGPoint(x: w.rect.midX + 1, y: w.rect.midY + 1) }
-        if let room = f.zones.first(where: { $0.type == "room" }) { return room.center }
+        let mid = CGPoint(x: w.rect.midX, y: w.rect.midY)
+        let rooms = f.zones.filter { $0.type == "room" }
+        if let room = rooms.first(where: { CGRect(x: $0.x - 3, y: $0.y - 3, width: $0.w + 6, height: $0.h + 6).contains(mid) }) ?? rooms.first { return room.center }
         return CGPoint(x: f.dimensions.width / 2, y: f.dimensions.height / 2)
     }
 
