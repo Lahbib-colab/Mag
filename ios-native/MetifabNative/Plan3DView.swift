@@ -33,7 +33,7 @@ enum ViewPreset: String, CaseIterable, Identifiable {
 }
 
 struct CameraCommand: Equatable {
-    enum Kind: Equatable { case iso, top, front, focus, rotL, rotR, tiltUp, tiltDown, preset(ViewPreset), snapshot }
+    enum Kind: Equatable { case iso, top, front, focus, rotL, rotR, tiltUp, tiltDown, preset(ViewPreset), snapshot, photo }
     var id = UUID()
     var kind: Kind
 }
@@ -54,6 +54,7 @@ struct Plan3DView: View {
     @State private var selected: String?
     @State private var command: CameraCommand?
     @State private var snapshotImage: SnapshotItem?
+    @State private var photo: PTCapture?
     @State private var showSettings = false
     @State private var imm = false
     @State private var imPlaying = true
@@ -95,7 +96,8 @@ struct Plan3DView: View {
                                        immProgress: $imProgress,
                                        command: command,
                                        onSelect: { selected = $0 },
-                                       onSnapshot: { snapshotImage = SnapshotItem(image: $0) })
+                                       onSnapshot: { snapshotImage = SnapshotItem(image: $0) },
+                                       onPhoto: { photo = $0 })
                             .id(floor.id)
                         if !imm { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
                     }
@@ -123,6 +125,7 @@ struct Plan3DView: View {
                 ZoneSheet(zoneId: s.text).presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .fullScreenCover(item: $photo) { PathTraceSheet(capture: $0) }
             .sheet(item: $snapshotImage) { ActivitySheet(items: [$0.image]) }
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false } }
             .onChange(of: store.activeFloor?.id) { _, _ in imm = false }
@@ -204,6 +207,7 @@ struct Plan3DView: View {
                 Image(systemName: settings.ortho3D ? "square.grid.3x3.square" : "perspective").font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38)
                     .foregroundStyle(settings.ortho3D ? Theme.accent : Color.primary).glass(19)
             }.buttonStyle(.plain).accessibilityLabel("Projection orthographique")
+            ctl("sparkles", "Rendu photo (lancer de rayons)") { command = CameraCommand(kind: .photo) }
             ctl("camera.aperture", "Rendu HD") { command = CameraCommand(kind: .snapshot) }
             if nav.highlightZoneId != nil { ctl("scope", "Cadrer la cible") { command = CameraCommand(kind: .focus) } }
             Button { settings.autoOrbit.toggle(); Haptics.tap() } label: {
@@ -242,6 +246,7 @@ struct SceneContainer: UIViewRepresentable {
     var command: CameraCommand?
     var onSelect: (String) -> Void
     var onSnapshot: (UIImage) -> Void
+    var onPhoto: (PTCapture) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -258,7 +263,7 @@ struct SceneContainer: UIViewRepresentable {
         co.view = v
         v.delegate = co
         co.installGestures(on: v)
-        co.onSelect = onSelect; co.onSnapshot = onSnapshot
+        co.onSelect = onSelect; co.onSnapshot = onSnapshot; co.onPhoto = onPhoto
         co.autoOrbit = autoOrbit; co.freeOrbit = freeOrbit; co.ortho = ortho
         co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: highlightLevel, label: highlightLabel, legs: legs, opts: opts, resetCamera: true)
         co.signature = signature()
@@ -268,7 +273,7 @@ struct SceneContainer: UIViewRepresentable {
 
     func updateUIView(_ v: SCNView, context: Context) {
         let co = context.coordinator
-        co.onSelect = onSelect; co.onSnapshot = onSnapshot
+        co.onSelect = onSelect; co.onSnapshot = onSnapshot; co.onPhoto = onPhoto
         co.autoOrbit = autoOrbit
         if co.freeOrbit != freeOrbit { co.freeOrbit = freeOrbit; if !freeOrbit { co.snapView() } }
         if co.ortho != ortho { co.ortho = ortho; co.refreshCamera() }
@@ -312,6 +317,8 @@ struct SceneContainer: UIViewRepresentable {
         weak var view: SCNView?
         var onSelect: (String) -> Void = { _ in }
         var onSnapshot: (UIImage) -> Void = { _ in }
+        var onPhoto: (PTCapture) -> Void = { _ in }
+        var ambiance = 0
         var signature = ""
         var lastHighlight: String?
         var lastCommand: UUID?
@@ -458,6 +465,7 @@ struct SceneContainer: UIViewRepresentable {
             case .tiltUp: animate(target: target, yaw: yaw, pitch: min(.pi / 2, pitch + 0.25), dist: dist, duration: 0.4)
             case .tiltDown: animate(target: target, yaw: yaw, pitch: max(0, pitch - 0.25), dist: dist, duration: 0.4)
             case .snapshot: renderHD()
+            case .photo: if let v = view, let cap = PTExtract.capture(view: v, ambiance: ambiance) { onPhoto(cap) }
             case .focus: if let h = highlight { focus(zoneId: h) } else { run(.iso, highlight: nil) }
             }
         }
@@ -603,6 +611,7 @@ struct SceneContainer: UIViewRepresentable {
             guard let v = view else { return }
             let b = SceneBuilder(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: level, label: label, legs: legs, opts: opts)
             let scene = b.build()
+            ambiance = opts.ambiance
             centers = b.centers
             floorCenter = SCNVector3(Float(b.W / 2), 0, Float(b.D / 2))
             floorSpan = Float(max(b.W, b.D))
