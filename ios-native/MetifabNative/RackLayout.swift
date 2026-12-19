@@ -158,7 +158,7 @@ extension RackLayout {
         let order = racks.indices.sorted { racks[$0].y < racks[$1].y }
         var rows: [[Int]] = []
         for i in order {
-            if let first = rows.last?.first, abs(racks[i].y - racks[first].y) <= tol { rows[rows.count - 1].append(i) } else { rows.append([i]) }
+            if let first = rows.last?.first, abs(racks[i].y - racks[first].y) <= max(tol, 0.4 * s.S) { rows[rows.count - 1].append(i) } else { rows.append([i]) }
         }
         let blockTol = max(tol, 0.5 * s.S)
         var aisleXs: [Double] = []

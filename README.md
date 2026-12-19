@@ -21,3 +21,13 @@ Remplacer `ios/Metifab/Resources/index.html` par la dernière version, puis pous
 Scan QR/codes-barres, gestion des emplacements (racks, niveaux, pièces, QR à imprimer), plan 2D, plan 3D (SceneKit)
 et itinéraires (pièce unique ou tournée de picking, multi-étages). Importe la sauvegarde JSON de la PWA Metifab.
 Workflow : `Build iOS native IPA` → artefact `MetifabNative-ipa`.
+
+## Éditeur de plan web (PC)
+
+`docs/plan-editor.html` est un éditeur de plan autonome (un seul fichier, aucune dépendance, fonctionne hors ligne) pour modifier plus confortablement le plan depuis un PC.
+
+- **Utilisation locale** : télécharger le fichier et l'ouvrir dans Chrome, Edge ou Firefox.
+- **En ligne** : GitHub > Settings > Pages > Branch `main`, dossier `/docs`, puis ouvrir `https://lahbib-colab.github.io/Mag/`.
+- **Import / export** : « Ouvrir une sauvegarde… » lit `sauvegarde-metifab.json` (export de l'app ou de la PWA). « Exporter > Sauvegarde JSON » produit le même format, à réimporter dans l'app. Seul le plan (`floors`) est modifié : articles, banque de codes et compteurs sont conservés tels quels. Exports PNG, SVG et impression PDF aussi.
+- **Fonctions** : étages, pièces, racks (même dimension, accolés, plaqués aux murs, allées égales), portes, fenêtres, quais et monte-charge accrochés aux murs, cotes, aimantation, annuler/rétablir, enregistrement automatique dans le navigateur.
+- **Raccourcis** : Suppr, Ctrl+Z/Y, Ctrl+D, Ctrl+C/V, R (pivoter), flèches (décaler), molette (zoom), clic droit ou Espace+glisser (déplacer la vue).
