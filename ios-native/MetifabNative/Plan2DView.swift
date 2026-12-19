@@ -298,6 +298,7 @@ struct Plan2DView: View {
             if CGPoint(x: r.x, y: r.y) != lastSnap { lastSnap = CGPoint(x: r.x, y: r.y); Haptics.tick() }
             store.updateZone(z, floorId: floor.id)
             reflowOpenings(old: z0, new: z, floorId: floor.id)
+            syncRacks(from: z, floorId: floor.id)
         case .resizeTL, .resizeTR, .resizeBL:
             guard let z0 = dragZone, var z = floor.zones.first(where: { $0.id == z0.id }) else { return }
             let dx = Double(v.translation.width / k), dy = Double(v.translation.height / k)
@@ -312,6 +313,7 @@ struct Plan2DView: View {
             if np != lastSnap { lastSnap = np; Haptics.tick() }
             store.updateZone(z, floorId: floor.id)
             reflowOpenings(old: z0, new: z, floorId: floor.id)
+            syncRacks(from: z, floorId: floor.id)
         default:
             offset = CGSize(width: lastOffset.width + v.translation.width, height: lastOffset.height + v.translation.height)
         }
@@ -358,6 +360,8 @@ struct Plan2DView: View {
                             .padding(.horizontal, 12).frame(height: 38).background(Color.primary.opacity(0.08), in: Capsule())
                     }
                     Menu {
+                        Button { tidyRacks() } label: { Label("Uniformiser et aligner les racks", systemImage: "rectangle.split.3x3") }
+                        Button { uniformRackSize(nil) } label: { Label("Même dimension pour tous les racks", systemImage: "square.on.square") }
                         Button { snapAllToGrid() } label: { Label("Aligner tout sur la grille", systemImage: "square.grid.3x3") }
                         Button { setLock(types: ["room", "wall"], true) } label: { Label("Verrouiller murs et pièce", systemImage: "lock") }
                         Button { setLock(types: nil, true) } label: { Label("Tout verrouiller", systemImage: "lock.fill") }
@@ -437,6 +441,7 @@ struct Plan2DView: View {
                             Section("Vers la droite") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: true) } } }
                             Section("Vers le bas") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: false) } } }
                         } label: { iconCircle("square.on.square.dashed") }
+                        if z.isRack { Button { uniformRackSize(z) } label: { iconCircle("square.arrowtriangle.4.outward") } }
                         Button { duplicate(z, f.floor.id) } label: { iconCircle("plus.square.on.square") }
                         Button { mutate(id) { $0.locked.toggle() }; Haptics.tap() } label: { iconCircle(z.locked ? "lock.fill" : "lock.open", tint: z.locked ? Theme.warn : nil) }
                         Button(role: .destructive) { Haptics.tap(); store.deleteZone(id, floorId: f.floor.id); editSelected = nil } label: { iconCircle("trash", tint: .red) }
@@ -544,6 +549,41 @@ struct Plan2DView: View {
             case .grid: z.x = Snap.grid(z.x, g); z.y = Snap.grid(z.y, g)
             }
         }
+        Haptics.success()
+    }
+
+    /// Si « Racks toujours de même dimension » est actif, redimensionner un rack redimensionne tous les autres.
+    private func syncRacks(from z: Zone, floorId: String) {
+        guard settings.uniformRacks, z.isRack, let f = store.floor(floorId) else { return }
+        let size = RackLayout.Size(L: max(z.w, z.h), S: min(z.w, z.h))
+        settings.rackL = size.L; settings.rackS = size.S
+        for r in f.zones where r.isRack && r.id != z.id && !r.locked {
+            let n = RackLayout.resized(r, to: size)
+            if n.w != r.w || n.h != r.h { store.updateZone(n, floorId: floorId) }
+        }
+    }
+
+    /// Même dimension pour tous les racks (celle du rack choisi, sinon la plus fréquente).
+    private func uniformRackSize(_ ref: Zone?) {
+        guard let f = store.activeFloor else { return }
+        let size: RackLayout.Size
+        if let r = ref { size = RackLayout.Size(L: max(r.w, r.h).rounded(), S: min(r.w, r.h).rounded()) }
+        else if let s = RackLayout.standard(in: f, settings: settings, useStored: false) { size = s }
+        else { return }
+        store.checkpoint()
+        settings.rackL = size.L; settings.rackS = size.S
+        for z in RackLayout.uniformSize(floor: f, to: size) { store.updateZone(z, floorId: f.id) }
+        Haptics.success()
+    }
+
+    /// Même dimension, plaqués aux murs, alignés en lignes et colonnes, écarts réguliers.
+    private func tidyRacks() {
+        guard let f = store.activeFloor else { return }
+        guard let size = RackLayout.standard(in: f, settings: settings) else { return }
+        store.checkpoint()
+        settings.rackL = size.L; settings.rackS = size.S
+        let g = settings.snapEnabled ? settings.gridSize : 1
+        for z in RackLayout.tidy(floor: f, size: size, grid: g, tol: max(3, g)) { store.updateZone(z, floorId: f.id) }
         Haptics.success()
     }
 
@@ -715,6 +755,7 @@ struct Plan2DView: View {
             let n = (settings.ceilingM * 100 / 17).rounded(.up)
             w = 140 / settings.unitCm; h = (n * 28 / settings.unitCm).rounded()
         }
+        if type == "rack", let s = RackLayout.standard(in: f, settings: settings) { w = s.S; h = s.L }
         let dim = f.dimensions
         let g = settings.snapEnabled ? settings.gridSize : 1
         var z = Zone(id: id, label: id, type: type, x: Snap.grid(dim.width / 2 - w / 2, g), y: Snap.grid(dim.height / 2 - h / 2, g), w: w, h: h)

@@ -7,6 +7,9 @@ final class Settings: ObservableObject {
 
     // Édition
     @Published var snapEnabled: Bool { didSet { d.set(snapEnabled, forKey: "snapEnabled") } }
+    @Published var rackL: Double { didSet { d.set(rackL, forKey: "rackL") } }
+    @Published var rackS: Double { didSet { d.set(rackS, forKey: "rackS") } }
+    @Published var uniformRacks: Bool { didSet { d.set(uniformRacks, forKey: "uniformRacks") } }
     @Published var snapToObjects: Bool { didSet { d.set(snapToObjects, forKey: "snapToObjects") } }
     @Published var gridSize: Double { didSet { d.set(gridSize, forKey: "gridSize") } }
     @Published var showGrid: Bool { didSet { d.set(showGrid, forKey: "showGrid") } }
@@ -42,7 +45,7 @@ final class Settings: ObservableObject {
     init() {
         func b(_ k: String, _ v: Bool) -> Bool { UserDefaults.standard.object(forKey: k) as? Bool ?? v }
         func n(_ k: String, _ v: Double) -> Double { UserDefaults.standard.object(forKey: k) as? Double ?? v }
-        snapEnabled = b("snapEnabled", true); snapToObjects = b("snapToObjects", true)
+        snapEnabled = b("snapEnabled", true); snapToObjects = b("snapToObjects", true); rackL = n("rackL", 0); rackS = n("rackS", 0); uniformRacks = b("uniformRacks", true)
         gridSize = n("gridSize", 5); showGrid = b("showGrid", false); rotationStep = n("rotationStep", 90)
         unitCm = n("unitCm", 10); showLabels = b("showLabels", true); showBadges = b("showBadges", true); animateRoute = b("animateRoute", true)
         shadows3D = b("shadows3D", true); props3D = b("props3D", true); bloom3D = b("bloom3D", true); quality3D = Int(n("quality3D", 1))
@@ -80,6 +83,7 @@ struct SettingsView: View {
                         ForEach([1.0, 2.0, 5.0, 10.0], id: \.self) { Text("\(Int($0)) u · \(String(format: "%g", settings.metres($0))) m").tag($0) }
                     }
                     Toggle("Aimanter aux autres éléments", isOn: $settings.snapToObjects)
+                    Toggle("Racks toujours de même dimension", isOn: $settings.uniformRacks)
                     Toggle("Afficher la grille", isOn: $settings.showGrid)
                     Picker("Pas de rotation", selection: $settings.rotationStep) {
                         ForEach([15.0, 45.0, 90.0], id: \.self) { Text("\(Int($0))°").tag($0) }

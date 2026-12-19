@@ -22,6 +22,22 @@ enum Snap {
         guard settings.snapToObjects else { return r }
         let cands = others.filter { $0.id != z.id && $0.type != "room" }
         var bestDX = threshold, bestDY = threshold
+        // Parements intérieurs des pièces : les racks se plaquent contre les murs
+        for room in others where room.type == "room" {
+            let t = Openings.roomThickness
+            for oe in [room.x + t, room.x + room.w - t] {
+                for me in [0.0, z.w] {
+                    let d = (px + me) - oe
+                    if abs(d) < bestDX { bestDX = abs(d); r.x = oe - me; r.guideX = oe }
+                }
+            }
+            for oe in [room.y + t, room.y + room.h - t] {
+                for me in [0.0, z.h] {
+                    let d = (py + me) - oe
+                    if abs(d) < bestDY { bestDY = abs(d); r.y = oe - me; r.guideY = oe }
+                }
+            }
+        }
         for o in cands {
             for oe in edgesX(o) {
                 for (k, me) in [0.0, z.w / 2, z.w].enumerated() {
