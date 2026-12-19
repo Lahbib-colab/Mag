@@ -171,6 +171,7 @@ struct Plan3DView: View {
                 z = Openings.attach(z0, to: w, centerAlong: Openings.along(centre, w), step: settings.snapEnabled ? settings.gridSize / 2 : nil, others: f.floor.zones, in: f.floor)
             }
         }
+        if z.isRack { z = Snap.separate(z, others: f.floor.zones) }
         store.checkpoint()
         store.updateZone(z, floorId: f.floor.id)
         for h in shifted { store.updateZone(h, floorId: f.floor.id) }

@@ -35,6 +35,7 @@ struct Plan2DView: View {
     @State private var editMode = false
     @State private var editSelected: String?
     @State private var editTab = 0
+    @State private var tidyInfo: String?
     @State private var pendingKind: FurnitureKind?
     @State private var showWallPicker = false
     @State private var dragMode: DragMode = .none
@@ -280,6 +281,7 @@ struct Plan2DView: View {
             }
             let r = Snap.move(z0, toX: px, y: py, others: floor.zones, settings: settings, threshold: Double(7 / k))
             z.x = r.x; z.y = r.y
+            if z.isRack { z = Snap.separate(z, others: floor.zones) }
             guideX = r.guideX; guideY = r.guideY
             if CGPoint(x: r.x, y: r.y) != lastSnap { lastSnap = CGPoint(x: r.x, y: r.y); Haptics.tick() }
             store.updateZone(z, floorId: floor.id)
@@ -466,6 +468,7 @@ struct Plan2DView: View {
             }
             Button("Annuler", role: .cancel) {}
         }
+        .alert("Racks alignés", isPresented: Binding(get: { tidyInfo != nil }, set: { if !$0 { tidyInfo = nil } })) { Button("OK", role: .cancel) {} } message: { Text(tidyInfo ?? "") }
         .animation(.snappy(duration: 0.25), value: editSelected)
         .animation(.snappy(duration: 0.2), value: editTab)
     }
@@ -583,8 +586,14 @@ struct Plan2DView: View {
         store.checkpoint()
         settings.rackL = size.L; settings.rackS = size.S
         let g = settings.snapEnabled ? settings.gridSize : 1
-        for z in RackLayout.tidy(floor: f, size: size, grid: g, tol: max(3, g)) { store.updateZone(z, floorId: f.id) }
+        let res = RackLayout.arrange(floor: f, size: size, grid: g, tol: max(3, g))
+        for z in res.zones { store.updateZone(z, floorId: f.id) }
         Haptics.success()
+        var msg = "\(res.rows) rangée(s) de racks accolés, plaqués aux murs."
+        func m(_ u: Double) -> String { String(format: "%.2f m", settings.metres(u)).replacingOccurrences(of: ".", with: ",") }
+        if let a = res.aisleY { msg += "\nAllées entre rangées : \(m(a))" + (settings.metres(a) < 1.2 ? " (étroite : moins de 1,20 m)." : ".") }
+        if let a = res.aisleX { msg += "\nAllées dans les rangées : \(m(a))" + (settings.metres(a) < 1.2 ? " (étroite : moins de 1,20 m)." : ".") }
+        tidyInfo = msg
     }
 
     private func snapAllToGrid() {
