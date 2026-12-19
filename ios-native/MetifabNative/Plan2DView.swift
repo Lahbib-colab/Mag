@@ -34,6 +34,7 @@ struct Plan2DView: View {
     @State private var selected: String?
     @State private var editMode = false
     @State private var editSelected: String?
+    @State private var editTab = 0
     @State private var dragMode: DragMode = .none
     @State private var dragDecided = false
     @State private var dragOrigin = CGPoint.zero
@@ -292,9 +293,10 @@ struct Plan2DView: View {
 
     // MARK: Barre d'édition
     private var editBar: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
+            // Rangée 1 : outils globaux
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
+                HStack(spacing: 10) {
                     Menu {
                         ForEach(Furniture.categories, id: \.self) { cat in
                             Section(cat) {
@@ -303,73 +305,154 @@ struct Plan2DView: View {
                                 }
                             }
                         }
-                    } label: { Label("Ajouter", systemImage: "plus.square.on.square").labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold)) }
-                    barDivider
-                    Button { store.undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!store.canUndo)
-                    Button { store.redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!store.canRedo)
-                    barDivider
-                    toggleIcon("magnet.fill", "magnet", on: settings.snapEnabled) { settings.snapEnabled.toggle() }
-                    toggleIcon("rectangle.connected.to.line.below", "rectangle.connected.to.line.below", on: settings.snapToObjects) { settings.snapToObjects.toggle() }
-                    toggleIcon("ruler.fill", "ruler", on: showDims) { showDims.toggle() }
-                    toggleIcon("grid", "grid", on: settings.showGrid) { settings.showGrid.toggle() }
+                    } label: {
+                        Label("Ajouter", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 14).frame(height: 38)
+                            .background(Theme.accent, in: Capsule())
+                    }
+                    pill {
+                        barButton("arrow.uturn.backward", enabled: store.canUndo) { store.undo() }
+                        barButton("arrow.uturn.forward", enabled: store.canRedo) { store.redo() }
+                    }
+                    pill {
+                        toolToggle("magnet.fill", "magnet", "Aimant", on: settings.snapEnabled) { settings.snapEnabled.toggle() }
+                        toolToggle("rectangle.connected.to.line.below", "rectangle.connected.to.line.below", "Objets", on: settings.snapToObjects) { settings.snapToObjects.toggle() }
+                        toolToggle("ruler.fill", "ruler", "Cotes", on: showDims) { showDims.toggle() }
+                        toolToggle("grid", "grid", "Grille", on: settings.showGrid) { settings.showGrid.toggle() }
+                    }
                     Menu {
-                        ForEach([1.0, 2.0, 5.0, 10.0, 20.0], id: \.self) { g in Button("Grille \(Int(g)) u") { settings.gridSize = g; settings.showGrid = true } }
-                    } label: { Text("\(Int(settings.gridSize)) u").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4).background(Color.primary.opacity(0.1), in: Capsule()) }
+                        ForEach([1.0, 2.0, 5.0, 10.0, 20.0], id: \.self) { g in
+                            Button { settings.gridSize = g; settings.showGrid = true } label: {
+                                Label("\(Int(g)) u · \(Int((g * settings.unitCm).rounded())) cm", systemImage: settings.gridSize == g ? "checkmark" : "square.grid.3x3")
+                            }
+                        }
+                    } label: {
+                        Text("\(Int((settings.gridSize * settings.unitCm).rounded())) cm").font(.footnote.weight(.semibold)).monospacedDigit()
+                            .padding(.horizontal, 12).frame(height: 38).background(Color.primary.opacity(0.08), in: Capsule())
+                    }
                     Menu {
                         Button { snapAllToGrid() } label: { Label("Aligner tout sur la grille", systemImage: "square.grid.3x3") }
                         Button { setLock(types: ["room", "wall"], true) } label: { Label("Verrouiller murs et pièce", systemImage: "lock") }
                         Button { setLock(types: nil, true) } label: { Label("Tout verrouiller", systemImage: "lock.fill") }
                         Button { setLock(types: nil, false) } label: { Label("Tout déverrouiller", systemImage: "lock.open") }
-                    } label: { Image(systemName: "wand.and.stars") }
+                    } label: {
+                        Image(systemName: "wand.and.stars").font(.system(size: 16, weight: .semibold)).frame(width: 38, height: 38)
+                            .background(Color.primary.opacity(0.08), in: Circle())
+                    }
                 }
-                .font(.system(size: 17)).padding(.horizontal, 14)
+                .padding(.horizontal, 12)
             }
+
             if let id = editSelected, let f = store.zone(id) {
                 let z = f.zone
-                Divider().padding(.horizontal, 14)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
+                // Fiche de l'élément sélectionné
+                HStack(spacing: 10) {
+                    Image(systemName: Furniture.kind(z.type)?.icon ?? (z.isRack ? "books.vertical.fill" : "square.dashed"))
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.accent)
+                        .frame(width: 32, height: 32).background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
-                            if z.locked { Image(systemName: "lock.fill").font(.caption2) }
-                            Text(z.label).font(.caption.bold())
-                        }.foregroundStyle(Theme.accent).padding(.horizontal, 10).padding(.vertical, 5).background(Theme.accent.opacity(0.14), in: Capsule())
-                        // Déplacement précis
-                        HStack(spacing: 2) {
-                            nudgeButton("arrow.left", id, -1, 0); nudgeButton("arrow.up", id, 0, -1)
-                            nudgeButton("arrow.down", id, 0, 1); nudgeButton("arrow.right", id, 1, 0)
-                        }.padding(.horizontal, 4).background(Color.primary.opacity(0.07), in: Capsule())
-                        Button { mutate(id) { $0.rot = ($0.rot - settings.rotationStep).truncatingRemainder(dividingBy: 360) } } label: { Image(systemName: "rotate.left") }
-                        Button { mutate(id) { $0.rot = ($0.rot + settings.rotationStep).truncatingRemainder(dividingBy: 360) } } label: { Image(systemName: "rotate.right") }
-                        Button { swapSides(id) } label: { Image(systemName: "arrow.left.arrow.right.square") }
-                        Menu {
-                            Button { align(id, .centerH) } label: { Label("Centrer horizontalement", systemImage: "align.horizontal.center") }
-                            Button { align(id, .centerV) } label: { Label("Centrer verticalement", systemImage: "align.vertical.center") }
-                            Button { align(id, .left) } label: { Label("Coller à gauche", systemImage: "align.horizontal.left") }
-                            Button { align(id, .right) } label: { Label("Coller à droite", systemImage: "align.horizontal.right") }
-                            Button { align(id, .top) } label: { Label("Coller en haut", systemImage: "align.vertical.top") }
-                            Button { align(id, .bottom) } label: { Label("Coller en bas", systemImage: "align.vertical.bottom") }
-                            Button { align(id, .grid) } label: { Label("Caler sur la grille", systemImage: "square.grid.3x3") }
-                        } label: { Image(systemName: "align.horizontal.center") }
-                        Menu {
-                            Section("Vers la droite") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: true) } } }
-                            Section("Vers le bas") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: false) } } }
-                        } label: { Image(systemName: "square.on.square.dashed") }
-                        if z.type == "door" {
-                            Button { mutate(id) { $0.flipH.toggle() }; Haptics.tap() } label: { Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right") }
-                            Button { mutate(id) { $0.flipV.toggle() }; Haptics.tap() } label: { Image(systemName: "arrow.up.and.down.righttriangle.up.righttriangle.down") }
+                            Text(z.label).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            if z.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(Theme.warn) }
                         }
-                        Button { duplicate(z, f.floor.id) } label: { Image(systemName: "plus.square.on.square") }
-                        Button { mutate(id) { $0.locked.toggle() }; Haptics.tap() } label: { Image(systemName: z.locked ? "lock.fill" : "lock.open").foregroundStyle(z.locked ? Theme.warn : Color.primary) }
-                        Button { editingZone = QRItem(text: id) } label: { Image(systemName: "slider.horizontal.3") }
-                        Button(role: .destructive) { store.deleteZone(id, floorId: f.floor.id); editSelected = nil } label: { Image(systemName: "trash") }
+                        Text(String(format: "%@ · %.2f × %.2f m", typeName(z.type), settings.metres(z.w), settings.metres(z.h)).replacingOccurrences(of: ".", with: ","))
+                            .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
                     }
-                    .font(.system(size: 17)).padding(.horizontal, 14)
+                    Spacer(minLength: 4)
+                    Button { editingZone = QRItem(text: id) } label: {
+                        Label("Détails", systemImage: "slider.horizontal.3").font(.footnote.weight(.semibold))
+                            .padding(.horizontal, 12).frame(height: 34).background(Color.primary.opacity(0.08), in: Capsule())
+                    }
+                    Button { editSelected = nil } label: {
+                        Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).frame(width: 34, height: 34).background(Color.primary.opacity(0.08), in: Circle())
+                    }
+                }
+                .padding(.horizontal, 12)
+
+                // Onglets d'actions
+                Picker("", selection: $editTab) {
+                    Label("Position", systemImage: "arrow.up.and.down.and.arrow.left.and.right").tag(0)
+                    Label("Forme", systemImage: "rotate.right").tag(1)
+                    Label("Organiser", systemImage: "square.on.square").tag(2)
+                }
+                .pickerStyle(.segmented).padding(.horizontal, 12)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        if editTab == 0 {
+                            pill {
+                                nudgeButton("arrow.left", id, -1, 0); nudgeButton("arrow.up", id, 0, -1)
+                                nudgeButton("arrow.down", id, 0, 1); nudgeButton("arrow.right", id, 1, 0)
+                            }
+                            Menu {
+                                Button { align(id, .centerH) } label: { Label("Centrer horizontalement", systemImage: "align.horizontal.center") }
+                                Button { align(id, .centerV) } label: { Label("Centrer verticalement", systemImage: "align.vertical.center") }
+                                Button { align(id, .left) } label: { Label("Coller à gauche", systemImage: "align.horizontal.left") }
+                                Button { align(id, .right) } label: { Label("Coller à droite", systemImage: "align.horizontal.right") }
+                                Button { align(id, .top) } label: { Label("Coller en haut", systemImage: "align.vertical.top") }
+                                Button { align(id, .bottom) } label: { Label("Coller en bas", systemImage: "align.vertical.bottom") }
+                                Button { align(id, .grid) } label: { Label("Caler sur la grille", systemImage: "square.grid.3x3") }
+                            } label: { actionLabel("Aligner", "align.horizontal.center") }
+                        } else if editTab == 1 {
+                            pill {
+                                barButton("rotate.left") { mutate(id) { $0.rot = ($0.rot - settings.rotationStep).truncatingRemainder(dividingBy: 360) } }
+                                barButton("rotate.right") { mutate(id) { $0.rot = ($0.rot + settings.rotationStep).truncatingRemainder(dividingBy: 360) } }
+                                barButton("arrow.left.arrow.right.square") { swapSides(id) }
+                            }
+                            if z.type == "door" {
+                                pill {
+                                    barButton("arrow.left.and.right.righttriangle.left.righttriangle.right") { mutate(id) { $0.flipH.toggle() }; Haptics.tap() }
+                                    barButton("arrow.up.and.down.righttriangle.up.righttriangle.down") { mutate(id) { $0.flipV.toggle() }; Haptics.tap() }
+                                }
+                            }
+                        } else {
+                            Button { duplicate(z, f.floor.id) } label: { actionLabel("Dupliquer", "plus.square.on.square") }
+                            Menu {
+                                Section("Vers la droite") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: true) } } }
+                                Section("Vers le bas") { ForEach([2, 3, 4, 5, 6], id: \.self) { n in Button("× \(n)") { repeatZone(id, count: n, horizontal: false) } } }
+                            } label: { actionLabel("Répéter", "square.on.square.dashed") }
+                            Button { mutate(id) { $0.locked.toggle() }; Haptics.tap() } label: {
+                                actionLabel(z.locked ? "Déverrouiller" : "Verrouiller", z.locked ? "lock.open" : "lock", tint: z.locked ? Theme.warn : nil)
+                            }
+                            Button(role: .destructive) { Haptics.tap(); store.deleteZone(id, floorId: f.floor.id); editSelected = nil } label: {
+                                actionLabel("Supprimer", "trash", tint: .red)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
                 }
             } else {
-                Text("Touchez un élément pour le sélectionner · glissez pour le déplacer · poignées ● aux 4 coins pour redimensionner").font(.caption2).foregroundStyle(.secondary).padding(.horizontal)
+                HStack(spacing: 8) {
+                    Image(systemName: "hand.tap").foregroundStyle(Theme.accent)
+                    Text("Touchez un élément pour le modifier · glissez pour le déplacer · poignées aux coins pour le redimensionner")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.padding(.horizontal, 14).padding(.bottom, 2)
             }
         }
-        .padding(.vertical, 10).glass(18).padding(.horizontal, Theme.gap)
+        .tint(Theme.accent)
+        .padding(.vertical, 10).glass(22).padding(.horizontal, Theme.gap)
+        .animation(.snappy(duration: 0.25), value: editSelected)
+        .animation(.snappy(duration: 0.2), value: editTab)
+    }
+
+    // MARK: Composants de la barre d'édition
+    private func pill<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 0) { content() }
+            .padding(.horizontal, 4).frame(height: 38).background(Color.primary.opacity(0.08), in: Capsule())
+    }
+    private func barButton(_ icon: String, enabled: Bool = true, _ action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); action() } label: { Image(systemName: icon).font(.system(size: 16, weight: .semibold)).frame(width: 38, height: 38).contentShape(Rectangle()) }
+            .disabled(!enabled).opacity(enabled ? 1 : 0.35)
+    }
+    private func toolToggle(_ on: String, _ off: String, _ name: String, on isOn: Bool, _ action: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); action() } label: {
+            Image(systemName: isOn ? on : off).font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(isOn ? Theme.accent : Color.secondary).frame(width: 38, height: 38).contentShape(Rectangle())
+        }.accessibilityLabel(name)
+    }
+    private func actionLabel(_ title: String, _ icon: String, tint: Color? = nil) -> some View {
+        Label(title, systemImage: icon).font(.footnote.weight(.semibold)).foregroundStyle(tint ?? Color.primary)
+            .padding(.horizontal, 14).frame(height: 38).background((tint ?? Color.primary).opacity(tint == nil ? 0.08 : 0.14), in: Capsule())
     }
 
     private var barDivider: some View { Divider().frame(height: 20) }
@@ -381,7 +464,7 @@ struct Plan2DView: View {
             let g = settings.snapEnabled ? settings.gridSize : 1
             mutate(id) { if !$0.locked { $0.x += dx * g; $0.y += dy * g } }
             Haptics.tick()
-        } label: { Image(systemName: icon).font(.system(size: 13, weight: .bold)).frame(width: 30, height: 30) }
+        } label: { Image(systemName: icon).font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38).contentShape(Rectangle()) }
     }
 
     // MARK: Actions d'édition
