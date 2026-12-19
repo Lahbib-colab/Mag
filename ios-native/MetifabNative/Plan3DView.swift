@@ -56,6 +56,8 @@ struct Plan3DView: View {
     @State private var snapshotImage: SnapshotItem?
     @State private var photo: PTCapture?
     @State private var edit3D = false
+    @State private var pendingKind: FurnitureKind?
+    @State private var showWallPicker = false
     @State private var editSel: String?
     @State private var showSettings = false
     @State private var imm = false
@@ -165,8 +167,8 @@ struct Plan3DView: View {
         }
         if Openings.isOpening(z0) {
             let centre = CGPoint(x: x + z0.w / 2, y: y + z0.h / 2)
-            if let w = Openings.nearest(to: centre, in: Openings.walls(in: f.floor), maxDist: 4) {
-                z = Openings.attach(z0, to: w, centerAlong: Openings.along(centre, w), step: settings.snapEnabled ? settings.gridSize / 2 : nil, others: f.floor.zones)
+            if let w = Openings.nearest(to: centre, in: Openings.walls(in: f.floor), maxDist: 4 + (z0.type == "lift" ? max(z0.w, z0.h) / 2 : 0)) {
+                z = Openings.attach(z0, to: w, centerAlong: Openings.along(centre, w), step: settings.snapEnabled ? settings.gridSize / 2 : nil, others: f.floor.zones, in: f.floor)
             }
         }
         store.checkpoint()
@@ -187,7 +189,12 @@ struct Plan3DView: View {
         return Furniture.kind(z.type).map { Double($0.height) } ?? 20
     }
 
-    private func addElement(_ k: FurnitureKind) {
+    private func requestAdd3D(_ k: FurnitureKind) {
+        if Openings.types.contains(k.type), let f = store.activeFloor, !Openings.walls(in: f).isEmpty { pendingKind = k; showWallPicker = true }
+        else { addElement(k) }
+    }
+
+    private func addElement(_ k: FurnitureKind, wall chosen: WallSeg? = nil) {
         guard let f = store.activeFloor else { return }
         let prefix = k.type == "rack" ? "R" : k.name.prefix(3).uppercased().folding(options: .diacriticInsensitive, locale: .current)
         let id = store.newZoneId(prefix: prefix)
@@ -199,9 +206,9 @@ struct Plan3DView: View {
         var z = Zone(id: id, label: id, type: k.type, x: Snap.grid(Double(dim.width) / 2 - w / 2, g), y: Snap.grid(Double(dim.height) / 2 - h / 2, g), w: w, h: h)
         if Openings.types.contains(k.type) {
             let walls = Openings.walls(in: f)
-            let wall = editSel.flatMap { sel in walls.first { $0.id == sel } } ?? walls.first { $0.id.hasSuffix(":bottom") } ?? walls.first
+            let wall = chosen ?? editSel.flatMap { sel in walls.first { $0.id == sel } } ?? walls.first { $0.id.hasSuffix(":bottom") } ?? walls.first
             if let wall = wall {
-                z = Openings.attach(z, to: wall, centerAlong: Double(wall.rect.midX), step: nil, others: f.zones)
+                z = Openings.attach(z, to: wall, centerAlong: Openings.along(CGPoint(x: wall.rect.midX, y: wall.rect.midY), wall), step: nil, others: f.zones, in: f)
             }
         }
         store.addRack(z, floorId: f.id)
@@ -214,7 +221,7 @@ struct Plan3DView: View {
             HStack(spacing: 8) {
                 Menu {
                     ForEach(Furniture.categories, id: \.self) { cat in
-                        Section(cat) { ForEach(Furniture.kinds(in: cat)) { k in Button { addElement(k) } label: { Label(k.name, systemImage: k.icon) } } }
+                        Section(cat) { ForEach(Furniture.kinds(in: cat)) { k in Button { requestAdd3D(k) } label: { Label(k.name, systemImage: k.icon) } } }
                     }
                 } label: {
                     Label("Ajouter", systemImage: "plus").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
@@ -250,7 +257,16 @@ struct Plan3DView: View {
                             bar3Button("minus.square") { mutate3D(id) { $0.height3d = max(2, currentHeight($0) - 1) } }
                             bar3Button("plus.square") { mutate3D(id) { $0.height3d = currentHeight($0) + 1 } }
                         }
-                        if z.type == "door" {
+                        if Openings.isOpening(z) {
+                            Menu {
+                                ForEach(Openings.walls(in: f.floor), id: \.id) { w in
+                                    Button(Openings.name(of: w, in: f.floor)) { mutate3D(id) { $0 = Openings.move($0, to: w, in: f.floor) }; Haptics.success() }
+                                }
+                            } label: {
+                                Image(systemName: "rectangle.split.1x2").font(.system(size: 15, weight: .semibold)).frame(width: 36, height: 36).background(Color.primary.opacity(0.08), in: Circle())
+                            }
+                        }
+                        if Openings.isDoor(z.type) {
                             bar3Button("arrow.left.and.right.righttriangle.left.righttriangle.right") { mutate3D(id) { $0.flipH.toggle() } }
                             bar3Button("arrow.up.and.down.righttriangle.up.righttriangle.down") { mutate3D(id) { $0.flipV.toggle() } }
                         }
@@ -267,6 +283,14 @@ struct Plan3DView: View {
         }
         .tint(Theme.accent)
         .padding(12).glass(22).padding(.horizontal, 10).padding(.bottom, 8)
+        .confirmationDialog("Placer sur quel mur ?", isPresented: $showWallPicker, titleVisibility: .visible) {
+            if let k = pendingKind {
+                ForEach(Openings.walls(in: floor), id: \.id) { w in
+                    Button(Openings.name(of: w, in: floor)) { addElement(k, wall: w) }
+                }
+            }
+            Button("Annuler", role: .cancel) {}
+        }
     }
 
     private func bar3Button(_ icon: String, enabled: Bool = true, tint: Color? = nil, _ action: @escaping () -> Void) -> some View {
@@ -927,7 +951,7 @@ struct SceneBuilder {
         centers = c
     }
 
-    static let heights: [String: CGFloat] = ["rack": 32, "wall": 40, "door": 22, "stairs": 40, "bench": 10, "lift": 40, "cart": 14,
+    static let heights: [String: CGFloat] = ["rack": 32, "wall": 40, "door": 22, "doubledoor": 22, "stairs": 40, "bench": 10, "lift": 40, "cart": 14,
                                             "compressor": 20, "palletjack": 8, "pallet": 6, "carton": 14, "forklift": 26, "cabinet": 30,
                                             "dockdoor": 30, "window": 18, "computer": 6]
 
@@ -1058,7 +1082,7 @@ struct SceneBuilder {
             let cs = z.rot == 0 ? self.cuts(for: seg, vertical: zh > zw, negate: zh > zw) : []
             self.wallPieces(L: L, T: T, height: height, cuts: cs, mat: m, chamfer: 0.2, alongZ: false, into: n)
             self.put(self.box(L + 0.4, 1, T + 0.6, self.pbr(UIColor(white: 0.95, alpha: 1), rough: 0.5), chamfer: 0.2), 0, height, 0, to: n) }
-        case "door": door(container, zw, zh, height: height, isHL: isHL, hl: hl, flipH: z.flipH, flipV: z.flipV)
+        case "door", "doubledoor": door(container, zw, zh, height: height, isHL: isHL, hl: hl, flipH: z.flipH, flipV: z.flipV, forceDouble: z.type == "doubledoor")
         case "dockdoor": dockDoor(container, zw, zh, height: height)
         case "window": window(container, zw, zh, hosted: Openings.host(for: z, in: wallSegs) != nil)
         case "stairs": stairs(container, zw, zh, height: height, color: UIColor(Theme.color(for: "stairs")))
@@ -1095,6 +1119,7 @@ struct SceneBuilder {
     private func cutHeights(_ o: Zone) -> (sill: CGFloat, head: CGFloat) {
         let h = (o.height3d.flatMap { $0 > 0 ? $0 : nil }).map { CGFloat($0) } ?? defaultHeight(o.type)
         if o.type == "window" { return (9, 9 + 13.5) }
+        if o.type == "lift" { return (0, 10000) }       // monte-charge encastré : le mur est supprimé sur toute sa hauteur
         return (0, h)
     }
 
@@ -1252,7 +1277,7 @@ struct SceneBuilder {
         }
     }
 
-    private func door(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height: CGFloat, isHL: Bool, hl: UIColor, flipH: Bool, flipV: Bool) {
+    private func door(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height: CGFloat, isHL: Bool, hl: UIColor, flipH: Bool, flipV: Bool, forceDouble: Bool = false) {
         let vert = zh > zw
         let hingeLeft = vert ? flipH : !flipH                 // même convention que le symbole du plan 2D
         let sg: CGFloat = (vert ? !flipV : flipV) ? 1 : -1       // +1 : le vantail s'ouvre vers +z local
@@ -1268,7 +1293,7 @@ struct SceneBuilder {
             self.put(self.box(L, fw, T + 0.4, frame, chamfer: 0.05), 0, height - fw / 2, 0, to: n)
             self.put(self.box(L, 0.2, T, steel, chamfer: 0.05), 0, 0.1, 0, to: n)
             let clear = L - fw * 2
-            let double = L > 11                       // au-delà de 1,10 m : porte à deux vantaux
+            let double = forceDouble || L > 11                       // au-delà de 1,10 m : porte à deux vantaux
             let lh = height - fw - 0.2
             func vantail(_ w: CGFloat, left: Bool) {
                 let pivot = SCNNode()

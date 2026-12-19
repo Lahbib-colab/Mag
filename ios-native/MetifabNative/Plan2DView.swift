@@ -35,6 +35,8 @@ struct Plan2DView: View {
     @State private var editMode = false
     @State private var editSelected: String?
     @State private var editTab = 0
+    @State private var pendingKind: FurnitureKind?
+    @State private var showWallPicker = false
     @State private var dragMode: DragMode = .none
     @State private var dragDecided = false
     @State private var dragOrigin = CGPoint.zero
@@ -99,7 +101,7 @@ struct Plan2DView: View {
         }
     }
 
-    private static let passThrough: Set<String> = ["room", "door", "window", "dockdoor", "stairs", "floorzone"]
+    private static let passThrough: Set<String> = ["room", "door", "doubledoor", "window", "dockdoor", "stairs", "floorzone"]
     static func collides(_ z: Zone, in floor: Floor) -> Bool {
         if passThrough.contains(z.type) { return false }
         for o in floor.zones where o.id != z.id && !passThrough.contains(o.type) {
@@ -199,7 +201,7 @@ struct Plan2DView: View {
     }
 
     private func hit(floor: Floor, x: Double, y: Double) -> String? {
-        let order: [String: Int] = ["room": 0, "wall": 1, "door": 2, "stairs": 2, "lift": 2, "rack": 3]
+        let order: [String: Int] = ["room": 0, "wall": 1, "door": 2, "doubledoor": 2, "stairs": 2, "lift": 2, "rack": 3]
         return floor.zones.filter { $0.type != "room" && x >= $0.x - 2 && x <= $0.x + $0.w + 2 && y >= $0.y - 2 && y <= $0.y + $0.h + 2 }
             .sorted { (order[$0.type] ?? 2) > (order[$1.type] ?? 2) }.first?.id
     }
@@ -240,9 +242,9 @@ struct Plan2DView: View {
                 // Porte / fenêtre : s'accroche au mur le plus proche, adopte son épaisseur, coulisse le long du mur.
                 let centre = CGPoint(x: px + z0.w / 2, y: py + z0.h / 2)
                 let walls = Openings.walls(in: floor)
-                if let w = Openings.nearest(to: centre, in: walls, maxDist: Double(34 / k)) {
+                if let w = Openings.nearest(to: centre, in: walls, maxDist: Double(34 / k) + (z0.type == "lift" ? max(z0.w, z0.h) / 2 : 0)) {
                     let step = settings.snapEnabled ? settings.gridSize / 2 : nil
-                    z = Openings.attach(z0, to: w, centerAlong: Openings.along(centre, w), step: step, others: floor.zones)
+                    z = Openings.attach(z0, to: w, centerAlong: Openings.along(centre, w), step: step, others: floor.zones, in: floor)
                     if hostWallId != w.id { hostWallId = w.id; Haptics.success() }
                     guideX = nil; guideY = nil
                     let np = CGPoint(x: z.x, y: z.y)
@@ -301,7 +303,7 @@ struct Plan2DView: View {
                         ForEach(Furniture.categories, id: \.self) { cat in
                             Section(cat) {
                                 ForEach(Furniture.kinds(in: cat)) { k in
-                                    Button { addZone(type: k.type, label: k.name, w: k.w, h: k.h) } label: { Label(k.name, systemImage: k.icon) }
+                                    Button { requestAdd(k) } label: { Label(k.name, systemImage: k.icon) }
                                 }
                             }
                         }
@@ -399,7 +401,14 @@ struct Plan2DView: View {
                                 barButton("rotate.right") { mutate(id) { $0.rot = ($0.rot + settings.rotationStep).truncatingRemainder(dividingBy: 360) } }
                                 barButton("arrow.left.arrow.right.square") { swapSides(id) }
                             }
-                            if z.type == "door" {
+                            if Openings.isOpening(z) {
+                                Menu {
+                                    ForEach(Openings.walls(in: f.floor), id: \.id) { w in
+                                        Button(Openings.name(of: w, in: f.floor)) { mutate(id) { $0 = Openings.move($0, to: w, in: f.floor) }; Haptics.success() }
+                                    }
+                                } label: { actionLabel("Mur", "rectangle.split.1x2") }
+                            }
+                            if Openings.isDoor(z.type) {
                                 pill {
                                     barButton("arrow.left.and.right.righttriangle.left.righttriangle.right") { mutate(id) { $0.flipH.toggle() }; Haptics.tap() }
                                     barButton("arrow.up.and.down.righttriangle.up.righttriangle.down") { mutate(id) { $0.flipV.toggle() }; Haptics.tap() }
@@ -431,6 +440,14 @@ struct Plan2DView: View {
         }
         .tint(Theme.accent)
         .padding(.vertical, 10).glass(22).padding(.horizontal, Theme.gap)
+        .confirmationDialog("Placer sur quel mur ?", isPresented: $showWallPicker, titleVisibility: .visible) {
+            if let k = pendingKind, let f = store.activeFloor {
+                ForEach(Openings.walls(in: f), id: \.id) { w in
+                    Button(Openings.name(of: w, in: f)) { addZone(type: k.type, label: k.name, w: Double(k.w), h: Double(k.h), wall: w) }
+                }
+            }
+            Button("Annuler", role: .cancel) {}
+        }
         .animation(.snappy(duration: 0.25), value: editSelected)
         .animation(.snappy(duration: 0.2), value: editTab)
     }
@@ -593,7 +610,14 @@ struct Plan2DView: View {
         c.stroke(leaf, with: .color(Color.primary.opacity(0.7)), lineWidth: 1.4)
     }
 
-    private func addZone(type: String, label: String, w: Double, h: Double) {
+    /// Les ouvertures et le monte-charge demandent sur quel mur les placer.
+    private func requestAdd(_ k: FurnitureKind) {
+        if Openings.types.contains(k.type), let f = store.activeFloor, !Openings.walls(in: f).isEmpty {
+            pendingKind = k; showWallPicker = true
+        } else { addZone(type: k.type, label: k.name, w: Double(k.w), h: Double(k.h)) }
+    }
+
+    private func addZone(type: String, label: String, w: Double, h: Double, wall: WallSeg? = nil) {
         guard let f = store.activeFloor else { return }
         let prefix: String = type == "rack" ? "R" : label.prefix(3).uppercased().folding(options: .diacriticInsensitive, locale: .current)
         let id = store.newZoneId(prefix: prefix)
@@ -608,11 +632,11 @@ struct Plan2DView: View {
         var z = Zone(id: id, label: id, type: type, x: Snap.grid(dim.width / 2 - w / 2, g), y: Snap.grid(dim.height / 2 - h / 2, g), w: w, h: h)
         if Openings.types.contains(type) {            // une ouverture se pose dans un mur : le mur sélectionné, sinon le bas de la pièce
             let walls = Openings.walls(in: f)
-            let wall = editSelected.flatMap { sel in walls.first { $0.id == sel } }
+            let wall = wall ?? editSelected.flatMap { sel in walls.first { $0.id == sel } }
                 ?? walls.first { $0.id.hasSuffix(":bottom") } ?? walls.first
             if let wall = wall {
                 let c = CGPoint(x: wall.rect.midX, y: wall.rect.midY)
-                z = Openings.attach(z, to: wall, centerAlong: Openings.along(c, wall), step: nil, others: f.zones)
+                z = Openings.attach(z, to: wall, centerAlong: Openings.along(c, wall), step: nil, others: f.zones, in: f)
             }
         }
         store.addRack(z, floorId: f.id)
@@ -775,9 +799,16 @@ struct Plan2DView: View {
                     if rect.width >= rect.height { m.move(to: CGPoint(x: rect.minX, y: rect.midY)); m.addLine(to: CGPoint(x: rect.maxX, y: rect.midY)) }
                     else { m.move(to: CGPoint(x: rect.midX, y: rect.minY)); m.addLine(to: CGPoint(x: rect.midX, y: rect.maxY)) }
                     c.stroke(m, with: .color(.white.opacity(0.8)), lineWidth: 1)
-                case "door", "dockdoor":
+                case "door", "doubledoor", "dockdoor":
                     c.fill(path, with: .color(base.opacity(0.95)))
                     if z.type == "door" { Self.drawDoorSwing(&c, rect: rect, flipH: z.flipH, flipV: z.flipV) }
+                    if z.type == "doubledoor" {
+                        let horiz = rect.width >= rect.height
+                        let a = horiz ? CGRect(x: rect.minX, y: rect.minY, width: rect.width / 2, height: rect.height) : CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height / 2)
+                        let b = horiz ? CGRect(x: rect.midX, y: rect.minY, width: rect.width / 2, height: rect.height) : CGRect(x: rect.minX, y: rect.midY, width: rect.width, height: rect.height / 2)
+                        Self.drawDoorSwing(&c, rect: a, flipH: false, flipV: z.flipV)
+                        Self.drawDoorSwing(&c, rect: b, flipH: true, flipV: z.flipV)
+                    }
                 case "stairs":
                     c.fill(path, with: .color(base.opacity(0.9)))
                     let n = 8
@@ -1075,6 +1106,9 @@ struct ZoneSheet: View {
         let u = settings.unitCm / 100
         func m(_ v: Double) -> String { String(format: "%.2f", v).replacingOccurrences(of: ".", with: ",") + " m" }
         switch z.type {
+        case "doubledoor":
+            let len = max(z.w, z.h) * u
+            return [(len >= 1.40, len >= 1.40 ? "Passage \(m(len)) : conforme à deux unités de passage (1,40 m)." : "Passage \(m(len)) : inférieur aux 1,40 m pour deux unités de passage.")]
         case "door":
             let len = max(z.w, z.h) * u
             var out: [(ok: Bool, text: String)] = [(len >= 0.90, len >= 0.90 ? "Passage \(m(len)) : conforme à l'unité de passage de 0,90 m." : "Passage \(m(len)) : inférieur aux 0,90 m exigés pour une unité de passage.")]

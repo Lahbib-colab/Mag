@@ -12,7 +12,10 @@ struct WallSeg: Hashable {
 /// L'ouverture s'accroche au mur le plus proche, prend son épaisseur et son orientation, coulisse le long du mur
 /// et perce réellement la paroi en 3D. L'hébergement est géométrique : aucune donnée supplémentaire à stocker.
 enum Openings {
-    static let types: Set<String> = ["door", "window", "dockdoor"]
+    static let types: Set<String> = ["door", "doubledoor", "window", "dockdoor", "lift"]
+    static func isDoor(_ t: String) -> Bool { t == "door" || t == "doubledoor" }
+    /// Le monte-charge est encastré : il découpe le mur sur toute sa hauteur et occupe l'emplacement.
+    static func isRecessed(_ z: Zone) -> Bool { z.type == "lift" }
     static let roomThickness = 2.5
 
     static func isOpening(_ z: Zone) -> Bool { types.contains(z.type) }
@@ -37,6 +40,17 @@ enum Openings {
     /// Mur qui porte l'ouverture (centre dans l'épaisseur du mur, même orientation).
     static func host(for o: Zone, in walls: [WallSeg]) -> WallSeg? {
         guard isOpening(o), o.rot == 0 else { return nil }
+        if isRecessed(o) {
+            let rect = CGRect(x: o.x, y: o.y, width: o.w, height: o.h)
+            var bestR: (WallSeg, Double)?
+            for w in walls {
+                let i = w.rect.intersection(rect)
+                guard !i.isNull, i.width > 0.2, i.height > 0.2 else { continue }
+                let a = Double(i.width * i.height)
+                if bestR == nil || a > bestR!.1 { bestR = (w, a) }
+            }
+            return bestR?.0
+        }
         let horiz = o.w >= o.h
         let cx = Double(o.center.x), cy = Double(o.center.y)
         var best: (WallSeg, Double)?
@@ -70,11 +84,12 @@ enum Openings {
 
     /// Place l'ouverture dans le mur : épaisseur et orientation du mur, centre ramené sur l'axe du mur,
     /// position le long du mur éventuellement calée sur un pas, sans chevaucher les autres ouvertures.
-    static func attach(_ o: Zone, to w: WallSeg, centerAlong: Double, step: Double?, others: [Zone]) -> Zone {
+    static func attach(_ o: Zone, to w: WallSeg, centerAlong: Double, step: Double?, others: [Zone], in floor: Floor? = nil) -> Zone {
         var z = o
         z.rot = 0
         let r = w.rect, horiz = w.horizontal
-        let len = max(2, min(max(o.w, o.h), w.length - 2))
+        let recessed = isRecessed(o)
+        let len = recessed ? max(2, min(horiz ? o.w : o.h, w.length - 2)) : max(2, min(max(o.w, o.h), w.length - 2))
         let lo = Double(horiz ? r.minX : r.minY) + 1, hi = Double(horiz ? r.maxX : r.maxY) - 1
         var start = centerAlong - len / 2
         if let s = step, s > 0 { start = (start / s).rounded() * s }
@@ -92,6 +107,18 @@ enum Openings {
             let valid = cands.filter { $0 >= lo && $0 + len <= hi && free($0) }
             if let b = valid.min(by: { abs($0 - start) < abs($1 - start) }) { start = b }
         }
+        if recessed {
+            // Encastré : face avant à fleur du parement intérieur, caisson dans l'épaisseur du mur et au-delà.
+            let c = interior(of: w, in: floor)
+            if horiz {
+                z.x = start; z.w = len
+                z.y = c.y > Double(r.midY) ? Double(r.maxY) - o.h : Double(r.minY)
+            } else {
+                z.y = start; z.h = len
+                z.x = c.x > Double(r.midX) ? Double(r.maxX) - o.w : Double(r.minX)
+            }
+            return z
+        }
         if horiz { z.x = start; z.w = len; z.y = Double(r.minY); z.h = Double(r.height) }
         else { z.y = start; z.h = len; z.x = Double(r.minX); z.w = Double(r.width) }
         return z
@@ -99,4 +126,26 @@ enum Openings {
 
     /// Coordonnée d'un point le long d'un mur.
     static func along(_ p: CGPoint, _ w: WallSeg) -> Double { Double(w.horizontal ? p.x : p.y) }
+
+    /// Point situé du côté intérieur d'un mur (centre de la pièce, sinon de l'étage).
+    static func interior(of w: WallSeg, in f: Floor?) -> CGPoint {
+        guard let f = f else { return CGPoint(x: w.rect.midX + 1, y: w.rect.midY + 1) }
+        if let room = f.zones.first(where: { $0.type == "room" }) { return room.center }
+        return CGPoint(x: f.dimensions.width / 2, y: f.dimensions.height / 2)
+    }
+
+    /// Nom lisible d'un mur pour les menus.
+    static func name(of w: WallSeg, in f: Floor) -> String {
+        for (suf, n) in [("top", "haut"), ("bottom", "bas"), ("left", "gauche"), ("right", "droite")] where w.id.hasSuffix(":" + suf) {
+            return "Pièce · mur " + n
+        }
+        let label = f.zones.first(where: { $0.id == w.id })?.label ?? w.id
+        return "Mur \(label) (" + (w.horizontal ? "horizontal" : "vertical") + ")"
+    }
+
+    /// Déplace une ouverture sur un autre mur (au milieu, première place libre).
+    static func move(_ o: Zone, to w: WallSeg, in f: Floor) -> Zone {
+        let c = CGPoint(x: w.rect.midX, y: w.rect.midY)
+        return attach(o, to: w, centerAlong: along(c, w), step: nil, others: f.zones, in: f)
+    }
 }

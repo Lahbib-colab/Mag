@@ -40,6 +40,7 @@ enum Furniture {
         // Bâtiment
         .init(type: "wall", name: "Mur", category: "Bâtiment", icon: "rectangle.split.1x2.fill", w: 80, h: 2, height: 40, r: 0.55, g: 0.58, b: 0.66),
         .init(type: "door", name: "Porte", category: "Bâtiment", icon: "door.left.hand.open", w: 10, h: 2, height: 20.4, r: 0.70, g: 0.50, b: 0.28),
+        .init(type: "doubledoor", name: "Porte double", category: "Bâtiment", icon: "rectangle.split.2x1", w: 18, h: 2, height: 20.4, r: 0.70, g: 0.50, b: 0.28),
         .init(type: "window", name: "Fenêtre", category: "Bâtiment", icon: "window.vertical.closed", w: 15, h: 2, height: 18, r: 0.55, g: 0.80, b: 0.90),
         .init(type: "dockdoor", name: "Porte de quai", category: "Bâtiment", icon: "rectangle.portrait.arrowtriangle.2.outward", w: 25, h: 2, height: 28, r: 0.80, g: 0.55, b: 0.25),
         .init(type: "stairs", name: "Escalier", category: "Bâtiment", icon: "stairs", w: 14, h: 67, height: 40, r: 0.45, g: 0.62, b: 0.80),

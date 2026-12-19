@@ -252,7 +252,7 @@ enum Theme {
         switch type {
         case "rack": return Color(red: 0.22, green: 0.30, blue: 0.46)
         case "room", "wall": return Color(red: 0.55, green: 0.58, blue: 0.66)
-        case "door": return Color(red: 0.70, green: 0.50, blue: 0.28)
+        case "door", "doubledoor": return Color(red: 0.70, green: 0.50, blue: 0.28)
         case "dockdoor": return Color(red: 0.80, green: 0.55, blue: 0.25)
         case "stairs": return Color(red: 0.45, green: 0.62, blue: 0.80)
         case "lift": return Color(red: 0.50, green: 0.55, blue: 0.70)

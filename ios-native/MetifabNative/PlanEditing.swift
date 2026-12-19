@@ -39,7 +39,7 @@ struct ZoneEditor: View {
                         Text("Un élément miroir est créé automatiquement sur l'étage d'arrivée.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                if z.isConnector || z.type == "door" || z.type == "dockdoor" {
+                if z.isConnector || Openings.isDoor(z.type) || z.type == "dockdoor" {
                     Section("Itinéraires") { Toggle("Point de départ des itinéraires sur cet étage", isOn: $isEntrance) }
                 }
                 Section { Button("Supprimer", role: .destructive) { store.deleteZone(z.id, floorId: f.floor.id); dismiss() } }
@@ -91,7 +91,7 @@ struct FloorsSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             TextField("Nom", text: Binding(get: { store.floor(f.id)?.name ?? f.name }, set: { store.renameFloor(f.id, to: $0) }))
                                 .font(.headline)
-                            let starts = f.zones.filter { $0.isConnector || $0.type == "door" || $0.type == "dockdoor" }
+                            let starts = f.zones.filter { $0.isConnector || Openings.isDoor($0.type) || $0.type == "dockdoor" }
                             if !starts.isEmpty {
                                 Picker("Départ", selection: Binding(get: { store.floor(f.id)?.entranceZoneId ?? "" }, set: { store.setEntrance($0.isEmpty ? nil : $0, floorId: f.id) })) {
                                     Text("Automatique").tag("")
