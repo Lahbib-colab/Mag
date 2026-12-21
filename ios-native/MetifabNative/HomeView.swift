@@ -188,20 +188,23 @@ struct PlanTabView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
-                Picker("Mode", selection: $nav.planMode) {
-                    Text("2D").tag(PlanMode.d2)
-                    Text("3D").tag(PlanMode.d3)
+            VStack(spacing: nav.hideChrome ? 0 : 12) {
+                if !nav.hideChrome {
+                    Picker("Mode", selection: $nav.planMode) {
+                        Text("2D").tag(PlanMode.d2)
+                        Text("3D").tag(PlanMode.d3)
+                    }
+                    .pickerStyle(.segmented).frame(maxWidth: 240).padding(.top, 4)
                 }
-                .pickerStyle(.segmented).frame(maxWidth: 240).padding(.top, 4)
                 Group {
                     if nav.planMode == .d2 { Plan2DView() } else { Plan3DView() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                NavPanel()
+                if !nav.hideChrome { NavPanel() }
             }
             // Espace réservé explicitement sous la barre flottante : rien ne passe dessous.
-            .padding(.bottom, nav.barHeight + 14)
+            .padding(.bottom, nav.hideChrome ? 0 : nav.barHeight + 14)
+            .toolbar(nav.hideChrome ? .hidden : .visible, for: .navigationBar)
             .background(AppBackground())
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

@@ -38,6 +38,9 @@ final class Nav: ObservableObject {
     @Published var guideIndex = 0
     @Published var startOverride: RoutePosition?
     @Published var quickFind = false
+    /// Immersion plein écran en cours (masque barre d'onglets, titres et cartes).
+    @Published var immersive = false
+    var hideChrome: Bool { immersive && (current == .plan || current == .plan2D || current == .plan3D) }
     @Published var barHeight: CGFloat = 76
 
     /// Point de départ des itinéraires : position choisie sur le plan, sinon entrée de l'étage actif.
@@ -221,6 +224,8 @@ struct RootView: View {
                 }
             }
             FloatingTabBar()
+                .opacity(nav.hideChrome ? 0 : 1).offset(y: nav.hideChrome ? 160 : 0).allowsHitTesting(!nav.hideChrome)
+                .animation(.snappy(duration: 0.35), value: nav.hideChrome)
         }
         .onPreferenceChange(BarHeightKey.self) { barHeight = $0; nav.barHeight = $0 }
         .onChange(of: nav.current) { _, t in visited.insert(t) }
