@@ -60,51 +60,54 @@ struct HomeView: View {
         return out
     }
 
+    private var routableRacks: Int { Set(routable.compactMap { store.match($0.loc)?.zone.id }).count }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(greeting).font(.system(.largeTitle, design: .rounded, weight: .bold))
-                        Text(pending.isEmpty ? "Tout est récupéré — beau travail." : "\(pending.count) pièce(s) à récupérer · \(store.floors.count) étage(s)")
-                            .foregroundStyle(.secondary)
-                    }
+                VStack(alignment: .leading, spacing: 26) {
+                    header
                     if nav.tourActive { TourCard() }
                     if nav.tourFinished {
-                        Label("Tournée terminée", systemImage: "checkmark.seal.fill").foregroundStyle(Theme.route).padding().frame(maxWidth: .infinity, alignment: .leading).glass(20)
+                        Label("Tournée terminée", systemImage: "checkmark.seal.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.route).card(22).frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    if !routable.isEmpty && !nav.tourActive { hero }
                     HStack(spacing: 12) {
                         kpi("\(pending.count)", "À récupérer", "shippingbox.fill", Theme.accent) { nav.locationsMode = 1; nav.tab = .locations }
                         kpi("\(low.count)", "Stock faible", "exclamationmark.triangle.fill", Theme.warn) { nav.locationsMode = 1; nav.tab = .locations }
                         kpi("\(store.allRacks.count)", "Racks", "square.stack.3d.up.fill", .purple) { nav.locationsMode = 0; nav.tab = .locations }
                     }
-                    HStack(spacing: 12) {
-                        action("Scanner", "qrcode.viewfinder") { nav.tab = .scan }
-                        action("Tournée", "figure.walk.motion") { if nav.startTour(store: store) { Haptics.success(); nav.tab = .plan2D } }
-                        action("Plan 3D", "cube.fill") { nav.tab = .plan3D }
-                        action("Ajouter", "plus") { addingItem = true }
+                    VStack(alignment: .leading, spacing: 12) {
+                        SectionTitle(title: "Accès rapide")
+                        HStack(spacing: 12) {
+                            action("Scanner", "qrcode.viewfinder", Theme.accent) { nav.tab = .scan }
+                            action("Tournée", "figure.walk.motion", Theme.route) { if nav.startTour(store: store) { Haptics.success(); nav.tab = .plan2D } }
+                            action("Plan 3D", "cube.fill", .purple) { nav.tab = .plan3D }
+                            action("Ajouter", "plus", Theme.highlight) { addingItem = true }
+                        }
                     }
-                    if !insights.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Suggestions").font(.title3.bold())
-                            ForEach(insights) { i in
+                    let list = insights.filter { if case .tour = $0.action { return false } else { return true } }
+                    if !list.isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            SectionTitle(title: "Suggestions")
+                            ForEach(list) { i in
                                 Button { run(i.action) } label: {
-                                    HStack(spacing: 12) {
-                                        IconTile(systemName: i.icon, color: i.color)
-                                        VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 14) {
+                                        Badge(icon: i.icon, color: i.color, size: 42)
+                                        VStack(alignment: .leading, spacing: 3) {
                                             Text(i.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).multilineTextAlignment(.leading)
-                                            Text(i.detail).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                                            Text(i.detail).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading).lineLimit(2)
                                         }
                                         Spacer(minLength: 0)
-                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                                     }
-                                    .padding(12).glass(18)
-                                }.buttonStyle(.plain)
+                                    .card(22, padding: 14)
+                                }.buttonStyle(PressableStyle())
                             }
                         }
                     }
                 }
-                .padding()
+                .padding(.horizontal, Theme.margin + 4).padding(.top, 8).padding(.bottom, 24)
             }
             .background(AppBackground())
             .navigationTitle("Metifab")
@@ -115,25 +118,58 @@ struct HomeView: View {
         }
     }
 
-    private func kpi(_ value: String, _ label: String, _ icon: String, _ color: Color, _ tap: @escaping () -> Void) -> some View {
-        Button { Haptics.tap(); tap() } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: icon).foregroundStyle(color)
-                Text(value).font(.system(.title, design: .rounded, weight: .bold)).foregroundStyle(.primary)
-                Text(label).font(.caption).foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(14).glass(20)
-        }.buttonStyle(.plain)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
+                .font(.caption.weight(.semibold)).tracking(1.2).foregroundStyle(.secondary)
+            Text(greeting).font(.system(size: 36, weight: .bold, design: .rounded))
+            Text(pending.isEmpty ? "Tout est récupéré — beau travail." : "\(pending.count) pièce(s) à récupérer · \(store.floors.count) étage(s)")
+                .font(.callout).foregroundStyle(.secondary)
+        }
     }
 
-    private func action(_ title: String, _ icon: String, _ tap: @escaping () -> Void) -> some View {
-        Button { Haptics.tap(); tap() } label: {
-            VStack(spacing: 8) {
-                Image(systemName: icon).font(.title3.weight(.semibold)).foregroundStyle(Theme.accent)
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.primary)
+    private var hero: some View {
+        Button { run(.tour) } label: {
+            HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("TOURNÉE PRÊTE").font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(.white.opacity(0.78))
+                    Text("\(routable.count) pièce(s) · \(routableRacks) rack(s)").font(.title3.weight(.bold)).foregroundStyle(.white)
+                    Text("Ordre de passage optimisé").font(.footnote).foregroundStyle(.white.opacity(0.8))
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "play.fill").font(.title2).foregroundStyle(.white)
+                    .frame(width: 58, height: 58).background(.white.opacity(0.22), in: Circle())
             }
-            .frame(maxWidth: .infinity).padding(.vertical, 14).glass(18)
-        }.buttonStyle(.plain)
+            .padding(22).frame(maxWidth: .infinity)
+            .background(LinearGradient(colors: [Theme.route, Color(red: 0.07, green: 0.52, blue: 0.46)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.8))
+            .shadow(color: Theme.route.opacity(0.32), radius: 22, y: 12)
+        }.buttonStyle(PressableStyle())
+    }
+
+    private func kpi(_ value: String, _ label: String, _ icon: String, _ color: Color, _ tap: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); tap() } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                Badge(icon: icon, color: color, size: 34)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(value).font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(.primary).minimumScaleFactor(0.7).lineLimit(1)
+                    Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).card(22, padding: 14)
+        }.buttonStyle(PressableStyle())
+    }
+
+    private func action(_ title: String, _ icon: String, _ color: Color, _ tap: @escaping () -> Void) -> some View {
+        Button { Haptics.tap(); tap() } label: {
+            VStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundStyle(color)
+                    .frame(width: 46, height: 46).background(color.opacity(0.16), in: Circle())
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 14).glass(22)
+        }.buttonStyle(PressableStyle())
     }
 
     private func run(_ a: Insight.Action) {

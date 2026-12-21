@@ -150,7 +150,7 @@ struct SettingsView: View {
                     Text("Metifab — gestion de magasin, plans 2D/3D et itinéraires.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .scrollContentBackground(.hidden)
+            .premiumList()
             .background(AppBackground())
             .sheet(isPresented: $showNiimbot) { NiimbotConnectView().presentationDetents([.large]) }
             .navigationTitle("Réglages")

@@ -16,13 +16,13 @@ struct RouteView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("", selection: $mode) { Text("Une pièce").tag(0); Text("Tournée").tag(1) }
-                    .pickerStyle(.segmented).padding([.horizontal, .top])
+                    .pickerStyle(.segmented).padding(.horizontal, Theme.margin + 4).padding(.top, 8).padding(.bottom, 8)
                 if store.floors.count > 1 {
                     HStack {
                         Text("Départ").font(.subheadline).foregroundStyle(.secondary)
-                        Picker("Départ", selection: $startFloorId) { ForEach(store.floors) { Text($0.name).tag($0.id) } }
+                        Picker("Départ", selection: $startFloorId) { ForEach(store.floors) { Text($0.name).tag($0.id) } }.tint(Theme.accent)
                         Spacer()
-                    }.padding(.horizontal)
+                    }.padding(.horizontal, Theme.margin + 4).padding(.bottom, 4)
                 }
                 if mode == 0 { single } else { tour }
             }
@@ -54,14 +54,17 @@ struct RouteView: View {
                             Text("\(entry.item.code) · \(entry.match.floor.name)").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(entry.item.loc).font(.subheadline.monospaced()).foregroundStyle(Theme.accent)
+                        Text(entry.item.loc).font(.subheadline.monospaced().weight(.semibold)).foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 10).padding(.vertical, 4).background(Theme.accent.opacity(0.14), in: Capsule())
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
                     }
                 }
                 .buttonStyle(.plain)
                 .itemSwipes(entry.item)
             }
+            .premiumRow()
         }
+        .premiumList()
         .searchable(text: $search, prompt: "Pièce, code ou emplacement")
     }
 
@@ -96,12 +99,12 @@ struct RouteView: View {
                     .disabled(routable == 0)
                 Button { compute() } label: { Label("Prévisualiser l'ordre de passage", systemImage: "list.number") }
                     .disabled(routable == 0)
-            }
+            }.premiumRow()
             if computed {
                 Section("Ordre de passage") {
                     ForEach(Array(plan.enumerated()), id: \.element.id) { idx, s in
                         HStack(spacing: 12) {
-                            Text("\(idx + 1)").font(.headline).frame(width: 28, height: 28).background(Theme.accent, in: Circle())
+                            Text("\(idx + 1)").font(.subheadline.weight(.bold)).foregroundStyle(.white).frame(width: 30, height: 30).background(Theme.accent.gradient, in: Circle())
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(s.item.designation).strikethrough(s.item.done)
                                 Text("\(s.item.loc) · \(store.floor(s.floorId)?.name ?? "")").font(.caption).foregroundStyle(.secondary)
@@ -122,9 +125,10 @@ struct RouteView: View {
                 }
             }
             if routable < pending.count {
-                Section { Label("\(pending.count - routable) pièce(s) sans emplacement valide sont ignorées.", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
+                Section { Label("\(pending.count - routable) pièce(s) sans emplacement valide sont ignorées.", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }.premiumRow()
             }
         }
+        .premiumList()
     }
 
     private func show(_ tab: AppTab) {

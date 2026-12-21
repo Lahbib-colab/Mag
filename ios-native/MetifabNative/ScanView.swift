@@ -120,17 +120,16 @@ struct ScanView: View {
                     .allowsHitTesting(false)
                 VStack(spacing: 10) {
                     Text("Visez un QR code ou un code-barres (pièce ou emplacement)")
-                        .font(.footnote.weight(.semibold)).padding(.horizontal, 14).padding(.vertical, 9).glass(20)
+                        .font(.footnote.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 16).padding(.vertical, 10).glass(22)
                     HStack {
                         TextField("Saisir un code (ex. JT-1202, A01B)", text: $manual)
                             .textInputAutocapitalization(.characters).autocorrectionDisabled()
                             .submitLabel(.search).onSubmit { handle(manual); manual = "" }
                         Button { handle(manual); manual = "" } label: { Image(systemName: "magnifyingglass") }
                     }
-                    .padding(14).glass(20)
+                    .padding(16).glass(24)
                 }
-                .padding()
-                .padding(.bottom, nav.barHeight)
+                .padding(.horizontal, Theme.margin).padding(.bottom, nav.barHeight + 12)
             }
             .navigationTitle("Scanner")
             .navigationBarTitleDisplayMode(.inline)

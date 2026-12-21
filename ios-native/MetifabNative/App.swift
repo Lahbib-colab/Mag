@@ -166,30 +166,34 @@ struct FloatingTabBar: View {
         (.home, "Accueil", "house.fill"), (.scan, "Scan", "qrcode.viewfinder"), (.locations, "Stock", "square.grid.3x3.square"),
         (.plan, "Plan", "map.fill"), (.route, "Tournée", "figure.walk.motion")]
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             ForEach(items, id: \.0.rawValue) { item in
                 let on = nav.current == item.0
                 Button {
-                    if !on { Haptics.tick(); withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { nav.current = item.0 } }
+                    if !on { Haptics.tick(); withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { nav.current = item.0 } }
                 } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: item.2).font(.system(size: 19, weight: .semibold))
-                        if settings.barLabels { Text(item.1).font(.system(size: 10, weight: .semibold)) }
+                    VStack(spacing: 4) {
+                        Image(systemName: item.2).font(.system(size: 20, weight: .semibold)).symbolVariant(on ? .fill : .none)
+                        if settings.barLabels { Text(item.1).font(.system(size: 10.5, weight: .semibold)).lineLimit(1) }
                     }
                     .foregroundStyle(on ? Color.white : Color.secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, settings.barLabels ? 9 : 13)
+                    .frame(maxWidth: .infinity).padding(.vertical, settings.barLabels ? 10 : 14)
                     .background {
-                        if on { Capsule().fill(Theme.accent.gradient).matchedGeometryEffect(id: "tabpill", in: ns) }
+                        if on {
+                            Capsule().fill(Theme.accent.gradient)
+                                .shadow(color: Theme.accent.opacity(0.45), radius: 10, y: 4)
+                                .matchedGeometryEffect(id: "tabpill", in: ns)
+                        }
                     }
                     .contentShape(Capsule())
-                }.buttonStyle(.plain)
+                }.buttonStyle(PressableStyle())
             }
         }
-        .padding(6)
+        .padding(7)
         .background(Capsule().fill(.ultraThinMaterial).opacity(settings.barOpacity))
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12 * settings.barOpacity), lineWidth: 0.8))
-        .shadow(color: .black.opacity(0.18 * settings.barOpacity), radius: 14, y: 6)
-        .padding(.horizontal, 18).padding(.bottom, 4)
+        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14 * settings.barOpacity), lineWidth: 0.8))
+        .shadow(color: .black.opacity(0.22 * settings.barOpacity), radius: 22, y: 10)
+        .padding(.horizontal, 20).padding(.bottom, 6)
         .background(GeometryReader { g in Color.clear.preference(key: BarHeightKey.self, value: g.size.height) })
     }
 }

@@ -29,7 +29,7 @@ struct LocationsView: View {
             VStack(spacing: 0) {
                 Picker("", selection: $mode) {
                     Text("Pièces").tag(1); Text("Racks").tag(0); Text("Stock réel").tag(2)
-                }.pickerStyle(.segmented).padding()
+                }.pickerStyle(.segmented).padding(.horizontal, Theme.margin + 4).padding(.vertical, 10)
                 if mode == 0 { racksList } else if mode == 1 { PiecesView() } else { StockReelView() }
             }
             .scrollContentBackground(.hidden)
@@ -77,7 +77,7 @@ struct LocationsView: View {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Rechercher un rack", text: $search).autocorrectionDisabled()
                 }
-                .padding(.horizontal, 14).padding(.vertical, 11).background(Theme.card, in: Capsule())
+                .padding(.horizontal, 16).padding(.vertical, 12).background(Theme.card, in: Capsule()).overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.6))
             }.listRowBackground(Color.clear).listRowSeparator(.hidden)
             ForEach(store.floors) { f in
                 let racks = f.zones.filter { $0.isRack && (search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) || $0.label.localizedCaseInsensitiveContains(search)) }
@@ -87,21 +87,23 @@ struct LocationsView: View {
                             NavigationLink { RackDetailView(zoneId: z.id) } label: {
                                 let c = store.counts(forRack: z.id)
                                 HStack {
-                                    Image(systemName: "square.stack.3d.up").foregroundStyle(Theme.rackColor(todo: c.todo, done: c.done, low: c.low))
-                                    VStack(alignment: .leading) {
+                                    Badge(icon: "square.stack.3d.up", color: Theme.rackColor(todo: c.todo, done: c.done, low: c.low), size: 36)
+                                    VStack(alignment: .leading, spacing: 2) {
                                         Text(z.label).font(.headline)
                                         Text("\(z.levels.count) niveaux").font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    if c.todo > 0 { Text("\(c.todo)").font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3).background(Theme.accent, in: Capsule()) }
+                                    if c.todo > 0 { Text("\(c.todo)").font(.caption.bold()).foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 4).background(Theme.accent.gradient, in: Capsule()) }
                                     if c.low > 0 { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
                                 }
                             }
                         }
+                        .premiumRow()
                     }
                 }
             }
         }
+        .premiumList()
     }
 
     private var filteredItems: [Item] {
