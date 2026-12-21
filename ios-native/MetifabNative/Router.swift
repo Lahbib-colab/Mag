@@ -25,8 +25,143 @@ enum Router {
         return CGPoint(x: floor.width / 2, y: floor.height - 20)
     }
 
-    /// Chemin sur un seul étage, de `start` jusqu'à la zone cible.
+    // MARK: Itinéraire propre : segments orthogonaux, peu de virages, arrivée face au rack
+
+    /// Point d'arrêt devant une face de la cible. `walk` = sens de marche à l'arrivée (vers la cible).
+    struct Approach { var point: CGPoint; var walk: (dx: Int, dy: Int) }
+    static let standOff = 6.0     // distance entre la face et l'opérateur (≈ 60 cm)
+
+    /// Racks : on s'arrête face aux grands côtés (côté allée). Autres éléments : les quatre faces.
+    static func approaches(for t: Zone) -> [Approach] {
+        let c = t.center
+        let left = Approach(point: CGPoint(x: t.x - standOff, y: c.y), walk: (1, 0))
+        let right = Approach(point: CGPoint(x: t.x + t.w + standOff, y: c.y), walk: (-1, 0))
+        let top = Approach(point: CGPoint(x: c.x, y: t.y - standOff), walk: (0, 1))
+        let bottom = Approach(point: CGPoint(x: c.x, y: t.y + t.h + standOff), walk: (0, -1))
+        if t.isRack { return t.h >= t.w ? [left, right] : [top, bottom] }
+        return [left, right, top, bottom]
+    }
+
+    /// Chemin sur un seul étage, de `start` jusqu'à une position bien en face de la zone cible.
     static func path(on fl: Floor, from start: CGPoint, to target: Zone) -> [CGPoint] {
+        let dim = fl.dimensions
+        let cols = Int(ceil(dim.width / cell)), rows = Int(ceil(dim.height / cell))
+        guard cols > 0, rows > 0 else { return [start, target.center] }
+        var blocked = [Bool](repeating: false, count: cols * rows)
+        func setBlocked(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ v: Bool) {
+            let x0 = max(0, Int(Foundation.floor((x - pad) / cell))), x1 = min(cols - 1, Int(ceil((x + w + pad) / cell)))
+            let y0 = max(0, Int(Foundation.floor((y - pad) / cell))), y1 = min(rows - 1, Int(ceil((y + h + pad) / cell)))
+            if x0 > x1 || y0 > y1 { return }
+            for gy in y0...y1 { for gx in x0...x1 { blocked[gy * cols + gx] = v } }
+        }
+        for z in fl.zones {
+            if z.type == "room" {
+                let t = wallThickness
+                setBlocked(z.x, z.y, z.w, t, true); setBlocked(z.x, z.y + z.h - t, z.w, t, true)
+                setBlocked(z.x, z.y, t, z.h, true); setBlocked(z.x + z.w - t, z.y, t, z.h, true)
+            } else if blocking.contains(z.type) { setBlocked(z.x, z.y, z.w, z.h, true) }
+        }
+        for z in fl.zones where Openings.isDoor(z.type) || z.type == "dockdoor" {
+            setBlocked(z.x - doorClearance, z.y - doorClearance, z.w + doorClearance * 2, z.h + doorClearance * 2, false)
+        }
+        func toCell(_ p: CGPoint) -> Int {
+            let cx = min(cols - 1, max(0, Int((p.x / cell).rounded()))), cy = min(rows - 1, max(0, Int((p.y / cell).rounded())))
+            return cy * cols + cx
+        }
+        let startIdx = toCell(start)
+        blocked[startIdx] = false
+
+        let appr = approaches(for: target)
+        var goalAt: [Int: Int] = [:]
+        for (i, a) in appr.enumerated() {
+            let g = toCell(a.point)
+            if !blocked[g] && goalAt[g] == nil { goalAt[g] = i }
+        }
+        if goalAt.isEmpty { return legacyPath(on: fl, from: start, to: target) }
+
+        var near = [Bool](repeating: false, count: cols * rows)
+        for cy in 0..<rows { for cx in 0..<cols where blocked[cy * cols + cx] {
+            for dy in -1...1 { for dx in -1...1 {
+                let nx = cx + dx, ny = cy + dy
+                if nx >= 0, ny >= 0, nx < cols, ny < rows { near[ny * cols + nx] = true }
+            } }
+        } }
+
+        // Dijkstra à 4 directions avec pénalité de virage : trajets droits, peu de coudes, au milieu des allées.
+        let dirs: [(Int, Int)] = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+        var dist = [Double](repeating: .infinity, count: cols * rows * 4)
+        var prev = [Int](repeating: -1, count: cols * rows * 4)
+        var heap = MinHeap()
+        for d in 0..<4 { dist[startIdx * 4 + d] = 0; heap.push(0, startIdx * 4 + d) }
+        var found = -1
+        while let (dd, st) = heap.pop() {
+            if dd > dist[st] { continue }
+            let ci = st / 4, d = st % 4, cx = ci % cols, cy = ci / cols
+            if let gi = goalAt[ci] {
+                let w = appr[gi].walk
+                if (dirs[d].0 == w.dx && dirs[d].1 == w.dy) || ci == startIdx { found = st; break }
+            }
+            for nd in 0..<4 where nd != (d + 2) % 4 {
+                let nx = cx + dirs[nd].0, ny = cy + dirs[nd].1
+                if nx < 0 || ny < 0 || nx >= cols || ny >= rows { continue }
+                let n = ny * cols + nx
+                if blocked[n] { continue }
+                let c = dd + (near[n] ? 2.0 : 1.0) + (nd != d ? 3.0 : 0)
+                let ns = n * 4 + nd
+                if c < dist[ns] { dist[ns] = c; prev[ns] = st; heap.push(c, ns) }
+            }
+        }
+        if found == -1 { return legacyPath(on: fl, from: start, to: target) }
+
+        var seq: [Int] = []
+        var cur = found
+        while cur != -1 { seq.append(cur); cur = prev[cur] }
+        seq.reverse()
+        func pt(_ st: Int) -> CGPoint { let ci = st / 4; return CGPoint(x: Double(ci % cols) * cell, y: Double(ci / cols) * cell) }
+        var pts: [CGPoint] = []
+        for (k, st) in seq.enumerated() {
+            if k == 0 || k == seq.count - 1 { pts.append(pt(st)); continue }
+            if seq[k + 1] % 4 != st % 4 { pts.append(pt(st)) }     // sommet = changement de direction
+        }
+        let ap = appr[goalAt[found / 4] ?? 0]
+        let goal = ap.point
+        let firstHorizontal = pts.count > 1 && abs(pts[1].y - pts[0].y) < 0.01
+        var q = pts
+        // Arrivée exacte : face au centre du rack, dernier tronçon perpendiculaire à la face.
+        q[q.count - 1] = goal
+        if q.count >= 2 {
+            let i = q.count - 2
+            if ap.walk.dx == 0 { q[i].x = goal.x } else { q[i].y = goal.y }
+        }
+        // Départ exact, premier tronçon droit.
+        q[0] = start
+        if q.count >= 3 { if firstHorizontal { q[1].y = start.y } else { q[1].x = start.x } }
+        // Tout tronçon resté oblique reçoit un coude orthogonal.
+        var out: [CGPoint] = [q[0]]
+        for i in 1..<q.count {
+            let a = out[out.count - 1], b = q[i]
+            if abs(b.x - a.x) > 0.5 && abs(b.y - a.y) > 0.5 {
+                out.append(i == q.count - 1 ? (ap.walk.dx == 0 ? CGPoint(x: goal.x, y: a.y) : CGPoint(x: a.x, y: goal.y)) : CGPoint(x: b.x, y: a.y))
+            }
+            out.append(b)
+        }
+        // Nettoyage : points confondus et points alignés.
+        var clean: [CGPoint] = []
+        for p in out {
+            if let l = clean.last, hypot(Double(p.x - l.x), Double(p.y - l.y)) < 0.5 { continue }
+            while clean.count >= 2 {
+                let a = clean[clean.count - 2], b = clean[clean.count - 1]
+                let sameX = abs(a.x - b.x) < 0.01 && abs(b.x - p.x) < 0.01, sameY = abs(a.y - b.y) < 0.01 && abs(b.y - p.y) < 0.01
+                if sameX || sameY { clean.removeLast() } else { break }
+            }
+            clean.append(p)
+        }
+        if clean.count < 2 { clean.append(goal) }
+        return clean
+    }
+
+    /// Ancien calcul (8 directions, arrivée au plus près) : secours si aucun point d'approche n'est atteignable.
+    static func legacyPath(on fl: Floor, from start: CGPoint, to target: Zone) -> [CGPoint] {
         let dim = fl.dimensions
         let cols = Int(ceil(dim.width / cell)), rows = Int(ceil(dim.height / cell))
         guard cols > 0, rows > 0 else { return [start, target.center] }

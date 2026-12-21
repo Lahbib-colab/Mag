@@ -1482,6 +1482,14 @@ struct SceneBuilder {
                     d += 24
                 }
                 actions.append(.move(to: v3(b.x, 3.5, b.y), duration: Double(len) / 55))
+                if i < leg.points.count - 1 {      // jonction arrondie aux virages
+                    let joint = SCNNode(geometry: SCNCylinder(radius: 1.6, height: 0.7)); joint.geometry?.firstMaterial = glow
+                    joint.position = v3(b.x, 0.5, b.y); world.addChildNode(joint)
+                }
+            }
+            if let e = leg.points.last, leg.targetZoneId != nil {   // pastille d'arrivée au sol, face à la cible
+                let pad = SCNNode(geometry: SCNCylinder(radius: 5.5, height: 0.25)); pad.geometry?.firstMaterial = pbr(UIColor(Theme.highlight), rough: 0.5, emissive: UIColor(Theme.highlight).withAlphaComponent(0.8))
+                pad.position = v3(e.x, 0.4, e.y); world.addChildNode(pad)
             }
             let avatar = SCNNode()
             let orb = SCNNode(geometry: SCNSphere(radius: 2.8)); orb.geometry?.firstMaterial = pbr(.white, rough: 0.3, emissive: .white)
