@@ -67,6 +67,9 @@ struct Plan3DView: View {
     @State private var imSpeed = 1.0
     @State private var imChase = false
     @State private var imSeek = UUID()
+    @State private var hudExpanded = false
+    @State private var scrubbing = false
+    @State private var hudStamp = UUID()
 
     private func cartons(for floor: Floor) -> [String: [CartonSpec]] {
         var out: [String: [CartonSpec]] = [:]
@@ -81,8 +84,8 @@ struct Plan3DView: View {
 
     var body: some View {
         Group {
-            VStack(spacing: 12) {
-                FloorPicker()
+            VStack(spacing: imm ? 0 : 12) {
+                if !imm { FloorPicker() }
                 if let floor = store.activeFloor {
                     ZStack(alignment: .topTrailing) {
                         SceneContainer(floor: floor,
@@ -108,11 +111,13 @@ struct Plan3DView: View {
                             .id(floor.id)
                         if !imm && !edit3D { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
                     }
-                    .overlay(alignment: .bottom) { if imm { immHUD(legs: nav.legs.filter { $0.floorId == floor.id }) } }
+                    .overlay { if imm { Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.snappy) { hudExpanded.toggle() }; hudStamp = UUID() } } }
+                    .overlay(alignment: .top) { if imm { immHUD(legs: nav.legs.filter { $0.floorId == floor.id }).transition(.move(edge: .top).combined(with: .opacity)) } }
                     .overlay(alignment: .bottom) { if edit3D && !imm { editBar3D(floor) } }
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
-                    .padding(.horizontal, Theme.margin)
+                    .clipShape(RoundedRectangle(cornerRadius: imm ? 0 : Theme.cardRadius, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: imm ? 0 : Theme.cardRadius, style: .continuous).strokeBorder(imm ? Color.clear : Theme.hairline, lineWidth: 1))
+                    .padding(.horizontal, imm ? 0 : Theme.margin)
+                    .animation(.snappy(duration: 0.35), value: imm)
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
                 }
@@ -139,6 +144,10 @@ struct Plan3DView: View {
             .fullScreenCover(item: $photo) { PathTraceSheet(capture: $0) }
             .sheet(item: $snapshotImage) { ActivitySheet(items: [$0.image]) }
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false } }
+            .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
+            .onChange(of: nav.current) { _, _ in if imm { imm = false } }
+            .onDisappear { if nav.immersive { nav.immersive = false } }
+            .task(id: hudStamp) { try? await Task.sleep(nanoseconds: 5_000_000_000); if !scrubbing && hudExpanded { withAnimation(.snappy) { hudExpanded = false } } }
             .onChange(of: store.activeFloor?.id) { _, _ in imm = false }
         }
     }
@@ -316,7 +325,7 @@ struct Plan3DView: View {
     }
 
     private func startImmersion() {
-        imProgress = 0; imPlaying = true; imWasPlaying = true; imSeek = UUID(); imm = true; Haptics.success()
+        imProgress = 0; imPlaying = true; imWasPlaying = true; imSeek = UUID(); hudExpanded = false; imm = true; Haptics.success()
     }
 
     /// Distance (unités) au début de chaque consigne, pour afficher l'étape en cours.
@@ -335,38 +344,53 @@ struct Plan3DView: View {
         return best ?? steps.first
     }
 
+    /// Lecteur d'immersion discret : une fine pastille en haut (consigne + lecture + fermer).
+    /// Un tap sur la scène déploie la timeline et les réglages ; ils se replient seuls après 5 s.
     private func immHUD(legs: [RouteLeg]) -> some View {
         let total = max(1, legs.reduce(0.0) { $0 + Router.length($1.points) })
         let dist = imProgress * total
         let remaining = settings.metres(max(0, total - dist))
         let arrived = imProgress >= 0.999
         let step = currentStep(legs: legs, dist: dist)
-        return VStack(spacing: 10) {
+        return VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Image(systemName: arrived ? "mappin.circle.fill" : (step?.icon ?? "figure.walk")).font(.system(size: 26, weight: .bold)).foregroundStyle(arrived ? Theme.highlight : Theme.route).frame(width: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(arrived ? "Arrivé · \(nav.highlightLabel ?? "destination")" : (step?.text ?? "En route")).font(.subheadline.weight(.semibold)).lineLimit(2)
-                    Text(arrived ? "Itinéraire terminé" : "\(String(format: remaining < 10 ? "%.1f" : "%.0f", remaining)) m restants · \(Int(imProgress * 100)) %").font(.caption).foregroundStyle(.secondary)
+                Image(systemName: arrived ? "mappin.circle.fill" : (step?.icon ?? "figure.walk")).font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(arrived ? Theme.highlight : Theme.route).frame(width: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(arrived ? "Arrivé · \(nav.highlightLabel ?? "destination")" : (step?.text ?? "En route")).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(arrived ? "Itinéraire terminé" : "\(String(format: remaining < 10 ? "%.1f" : "%.0f", remaining)) m restants").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Button { imm = false; Haptics.tap() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 34).background(Color.primary.opacity(0.1), in: Circle()) }.buttonStyle(.plain)
-            }
-            Slider(value: $imProgress, in: 0...1) { editing in
-                if editing { imWasPlaying = imPlaying; imPlaying = false } else { imPlaying = imWasPlaying && imProgress < 0.999 }
-            }.tint(Theme.route)
-            HStack(spacing: 22) {
-                Button { imProgress = 0; imSeek = UUID(); imPlaying = true; Haptics.tap() } label: { Image(systemName: "arrow.counterclockwise") }
                 Button {
                     if arrived { imProgress = 0; imSeek = UUID(); imPlaying = true } else { imPlaying.toggle() }
                     Haptics.tap()
-                } label: { Image(systemName: imPlaying && !arrived ? "pause.fill" : "play.fill").font(.system(size: 22)).frame(width: 44, height: 44).background(Theme.route.opacity(0.25), in: Circle()) }
-                Menu {
-                    ForEach([0.5, 1.0, 2.0, 3.0], id: \.self) { v in Button { imSpeed = v } label: { Label("\(v == 0.5 ? "0,5" : String(Int(v))) ×", systemImage: imSpeed == v ? "checkmark" : "speedometer") } }
-                } label: { Text("\(imSpeed == 0.5 ? "0,5" : String(Int(imSpeed))) ×").font(.subheadline.weight(.bold)).frame(width: 44, height: 34).background(Color.primary.opacity(0.1), in: Capsule()) }
-                Button { imChase.toggle(); imSeek = UUID(); Haptics.tap() } label: { Image(systemName: imChase ? "person.fill.viewfinder" : "eye.fill").foregroundStyle(imChase ? Theme.accent : Color.primary) }
-            }.font(.system(size: 17)).buttonStyle(.plain)
+                } label: { Image(systemName: imPlaying && !arrived ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .bold)).frame(width: 36, height: 36).background(Theme.route.opacity(0.22), in: Circle()) }
+                Button { imm = false; Haptics.tap() } label: { Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).frame(width: 36, height: 36).background(Color.primary.opacity(0.1), in: Circle()) }
+            }
+            .buttonStyle(.plain)
+            if hudExpanded {
+                Slider(value: $imProgress, in: 0...1) { editing in
+                    scrubbing = editing
+                    if editing { imWasPlaying = imPlaying; imPlaying = false } else { imPlaying = imWasPlaying && imProgress < 0.999; hudStamp = UUID() }
+                }.tint(Theme.route)
+                HStack(spacing: 26) {
+                    Button { imProgress = 0; imSeek = UUID(); imPlaying = true; Haptics.tap(); hudStamp = UUID() } label: { Image(systemName: "arrow.counterclockwise") }
+                    Menu {
+                        ForEach([0.5, 1.0, 2.0, 3.0], id: \.self) { v in Button { imSpeed = v; hudStamp = UUID() } label: { Label("\(v == 0.5 ? "0,5" : String(Int(v))) ×", systemImage: imSpeed == v ? "checkmark" : "speedometer") } }
+                    } label: { Text("\(imSpeed == 0.5 ? "0,5" : String(Int(imSpeed))) ×").font(.subheadline.weight(.bold)).frame(width: 46, height: 32).background(Color.primary.opacity(0.1), in: Capsule()) }
+                    Button { imChase.toggle(); imSeek = UUID(); Haptics.tap(); hudStamp = UUID() } label: { Image(systemName: imChase ? "person.fill.viewfinder" : "eye.fill").foregroundStyle(imChase ? Theme.accent : Color.primary) }
+                }.font(.system(size: 17)).buttonStyle(.plain)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
         }
-        .padding(14).glass(22).padding(10)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .glass(26)
+        .overlay(alignment: .bottomLeading) {
+            Capsule().fill(Theme.route).frame(height: 3).scaleEffect(x: max(0.001, imProgress), anchor: .leading)
+                .padding(.horizontal, 22).padding(.bottom, 4)
+        }
+        .padding(.horizontal, Theme.margin).padding(.top, 8)
+        .animation(.snappy, value: hudExpanded)
     }
 
     private func controls(hasRoute: Bool) -> some View {
