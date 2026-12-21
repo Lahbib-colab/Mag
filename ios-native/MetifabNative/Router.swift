@@ -71,11 +71,20 @@ enum Router {
         let startIdx = toCell(start)
         blocked[startIdx] = false
 
-        let appr = approaches(for: target)
+        // Point d'arrêt : centré sur la face, à la première case libre en s'éloignant de la face
+        // (la marge de sécurité autour des racks occupe les premières cases).
+        var appr: [Approach] = []
         var goalAt: [Int: Int] = [:]
-        for (i, a) in appr.enumerated() {
-            let g = toCell(a.point)
-            if !blocked[g] && goalAt[g] == nil { goalAt[g] = i }
+        for a in approaches(for: target) {
+            for k in 0...10 {
+                let p = CGPoint(x: a.point.x - CGFloat(a.walk.dx * k), y: a.point.y - CGFloat(a.walk.dy * k))
+                let gi = toCell(p)
+                if blocked[gi] { continue }
+                var q = CGPoint(x: Double(gi % cols) * cell, y: Double(gi / cols) * cell)
+                if a.walk.dx == 0 { q.x = a.point.x } else { q.y = a.point.y }
+                if goalAt[gi] == nil { appr.append(Approach(point: q, walk: a.walk)); goalAt[gi] = appr.count - 1 }
+                break
+            }
         }
         if goalAt.isEmpty { return legacyPath(on: fl, from: start, to: target) }
 
