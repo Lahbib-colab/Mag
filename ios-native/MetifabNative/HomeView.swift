@@ -152,12 +152,12 @@ struct PlanTabView: View {
     @EnvironmentObject var store: Store
     var body: some View {
         NavigationStack {
-            VStack(spacing: 8) {
+            VStack(spacing: 12) {
                 Picker("Mode", selection: $nav.planMode) {
                     Text("2D").tag(PlanMode.d2)
                     Text("3D").tag(PlanMode.d3)
                 }
-                .pickerStyle(.segmented).frame(maxWidth: 240).padding(.top, 2)
+                .pickerStyle(.segmented).frame(maxWidth: 240).padding(.top, 4)
                 Group {
                     if nav.planMode == .d2 { Plan2DView() } else { Plan3DView() }
                 }
@@ -165,7 +165,7 @@ struct PlanTabView: View {
                 NavPanel()
             }
             // Espace réservé explicitement sous la barre flottante : rien ne passe dessous.
-            .padding(.bottom, nav.barHeight + 6)
+            .padding(.bottom, nav.barHeight + 14)
             .background(AppBackground())
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

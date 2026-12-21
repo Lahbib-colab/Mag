@@ -81,7 +81,7 @@ struct Plan3DView: View {
 
     var body: some View {
         Group {
-            VStack(spacing: 8) {
+            VStack(spacing: 12) {
                 FloorPicker()
                 if let floor = store.activeFloor {
                     ZStack(alignment: .topTrailing) {
@@ -110,15 +110,15 @@ struct Plan3DView: View {
                     }
                     .overlay(alignment: .bottom) { if imm { immHUD(legs: nav.legs.filter { $0.floorId == floor.id }) } }
                     .overlay(alignment: .bottom) { if edit3D && !imm { editBar3D(floor) } }
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
-                    .padding(.horizontal, Theme.gap)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+                    .padding(.horizontal, Theme.margin)
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
                 }
                 if nav.highlightLabel == nil && !imm && !edit3D {
                     Text(settings.free3D ? "1 doigt : tourner · 2 doigts : déplacer · pincer : zoom · double-tap : cadrer" : "Glisser : déplacer · pincer : zoom · ↺ ↻ : pivoter de 90° · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 8).glass(14).padding(.horizontal, Theme.gap).padding(.bottom, 4)
+                        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 10).padding(.horizontal, 14).glass(18).padding(.horizontal, Theme.margin).padding(.bottom, 4)
                 }
             }
             .navigationTitle("Plan 3D")
@@ -370,35 +370,43 @@ struct Plan3DView: View {
     }
 
     private func controls(hasRoute: Bool) -> some View {
-        VStack(spacing: 10) {
-            if hasRoute { Button { startImmersion() } label: { Image(systemName: "figure.walk").font(.system(size: 16, weight: .bold)).frame(width: 38, height: 38).foregroundStyle(Theme.route).glass(19) }.buttonStyle(.plain).accessibilityLabel("Immersion dans l'itinéraire") }
-            ctl("rotate.left", "Pivoter à gauche de 90°") { command = CameraCommand(kind: .rotL) }
-            ctl("rotate.right", "Pivoter à droite de 90°") { command = CameraCommand(kind: .rotR) }
-            ctl("chevron.up", "Plus de dessus") { command = CameraCommand(kind: .tiltUp) }
-            ctl("chevron.down", "Plus de face") { command = CameraCommand(kind: .tiltDown) }
-            Menu {
-                Section("Vues normalisées") {
-                    ForEach([ViewPreset.top, .front, .back, .left, .right]) { p in Button { command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
-                }
-                Section("Isométrique") {
-                    ForEach([ViewPreset.isoSE, .isoSW, .isoNE, .isoNW]) { p in Button { command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
-                }
-            } label: {
-                Image(systemName: "cube.transparent").font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38).glass(19)
+        VStack(alignment: .trailing, spacing: 12) {
+            if hasRoute {
+                ControlCluster { ClusterButton(icon: "figure.walk", label: "Immersion dans l'itinéraire", tint: Theme.route) { startImmersion() } }
             }
-            Button { settings.ortho3D.toggle(); Haptics.tap() } label: {
-                Image(systemName: settings.ortho3D ? "square.grid.3x3.square" : "perspective").font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38)
-                    .foregroundStyle(settings.ortho3D ? Theme.accent : Color.primary).glass(19)
-            }.buttonStyle(.plain).accessibilityLabel("Projection orthographique")
-            ctl("sparkles", "Rendu photo (lancer de rayons)") { command = CameraCommand(kind: .photo) }
-            ctl("camera.aperture", "Rendu HD") { command = CameraCommand(kind: .snapshot) }
-            if nav.highlightZoneId != nil { ctl("scope", "Cadrer la cible") { command = CameraCommand(kind: .focus) } }
-            Button { settings.autoOrbit.toggle(); Haptics.tap() } label: {
-                Image(systemName: "rotate.3d").font(.system(size: 15, weight: .bold)).frame(width: 38, height: 38)
-                    .foregroundStyle(settings.autoOrbit ? Theme.accent : Color.primary).glass(19)
-            }.buttonStyle(.plain)
+            ControlCluster {
+                ClusterButton(icon: "rotate.left", label: "Pivoter à gauche de 90°") { command = CameraCommand(kind: .rotL) }
+                ClusterDivider()
+                ClusterButton(icon: "rotate.right", label: "Pivoter à droite de 90°") { command = CameraCommand(kind: .rotR) }
+                ClusterDivider()
+                ClusterButton(icon: "chevron.up", label: "Plus de dessus") { command = CameraCommand(kind: .tiltUp) }
+                ClusterDivider()
+                ClusterButton(icon: "chevron.down", label: "Plus de face") { command = CameraCommand(kind: .tiltDown) }
+            }
+            ControlCluster {
+                Menu {
+                    Section("Vues normalisées") {
+                        ForEach([ViewPreset.top, .front, .back, .left, .right]) { p in Button { Haptics.tap(); command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
+                    }
+                    Section("Isométrique") {
+                        ForEach([ViewPreset.isoSE, .isoSW, .isoNE, .isoNW]) { p in Button { Haptics.tap(); command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
+                    }
+                    Section("Affichage") {
+                        Button { settings.ortho3D.toggle(); Haptics.tap() } label: { Label("Projection orthographique", systemImage: settings.ortho3D ? "checkmark" : "perspective") }
+                        Button { settings.autoOrbit.toggle(); Haptics.tap() } label: { Label("Rotation automatique", systemImage: settings.autoOrbit ? "checkmark" : "rotate.3d") }
+                        if nav.highlightZoneId != nil { Button { Haptics.tap(); command = CameraCommand(kind: .focus) } label: { Label("Cadrer la cible", systemImage: "scope") } }
+                    }
+                } label: { ClusterIcon(icon: "cube.transparent", tint: (settings.ortho3D || settings.autoOrbit) ? Theme.accent : nil) }
+                .accessibilityLabel("Vues et affichage")
+                ClusterDivider()
+                Menu {
+                    Button { Haptics.tap(); command = CameraCommand(kind: .photo) } label: { Label("Rendu photo (lancer de rayons)", systemImage: "sparkles") }
+                    Button { Haptics.tap(); command = CameraCommand(kind: .snapshot) } label: { Label("Rendu HD", systemImage: "camera.aperture") }
+                } label: { ClusterIcon(icon: "camera.aperture") }
+                .accessibilityLabel("Rendus")
+            }
         }
-        .padding(10)
+        .padding(14)
     }
 
     private func ctl(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
@@ -898,7 +906,7 @@ struct SceneContainer: UIViewRepresentable {
             let cam = SCNCamera()
             cam.zNear = 1; cam.zFar = 8000; cam.fieldOfView = 45
             cam.wantsHDR = opts.bloom || opts.quality >= 1
-            if opts.bloom { cam.bloomIntensity = 0.8; cam.bloomThreshold = 0.82; cam.bloomBlurRadius = 10 }
+            if opts.bloom { cam.bloomIntensity = 0.55; cam.bloomThreshold = 0.88; cam.bloomBlurRadius = 12 }
             if opts.quality >= 1 {      // post-traitement Metal : occlusion ambiante écran, exposition, contraste
                 cam.screenSpaceAmbientOcclusionIntensity = opts.quality >= 2 ? 1.6 : 1.0
                 cam.screenSpaceAmbientOcclusionRadius = 8
@@ -1164,7 +1172,7 @@ struct SceneBuilder {
         let zw = CGFloat(z.w), zh = CGFloat(z.h), t: CGFloat = 2.5, H: CGFloat = opts.ceiling
         let glass = pbr(UIColor(red: 0.72, green: 0.78, blue: 0.90, alpha: 1), metal: 0.1, rough: 0.25, alpha: 0.18)
         let base = pbr(UIColor(red: 0.22, green: 0.24, blue: 0.30, alpha: 1), rough: 0.6)
-        let cap = pbr(UIColor(white: 0.9, alpha: 1), rough: 0.4)
+        let cap = pbr(UIColor(white: 0.72, alpha: 1), rough: 0.5)
         let segs: [(String, CGFloat, CGFloat, CGFloat, Bool)] = [("top", zw, 0, -zh / 2 + t / 2, false), ("bottom", zw, 0, zh / 2 - t / 2, false),
                                                                   ("left", zh, -zw / 2 + t / 2, 0, true), ("right", zh, zw / 2 - t / 2, 0, true)]
         for (name, L, px, pz, vertical) in segs {

@@ -10,12 +10,12 @@ struct FloorPicker: View {
                         let on = f.id == store.activeFloorId
                         Button { Haptics.tap(); store.activeFloorId = f.id } label: {
                             Text(f.name).font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 14).padding(.vertical, 7)
+                                                                .padding(.horizontal, 16).padding(.vertical, 8)
                                 .foregroundStyle(on ? Color.white : Color.secondary)
                                 .background(on ? Theme.accent : Color.primary.opacity(0.08), in: Capsule())
                         }.buttonStyle(.plain)
                     }
-                }.padding(.horizontal)
+                }.padding(.horizontal, Theme.margin)
             }
         }
     }
@@ -131,17 +131,14 @@ struct Plan2DView: View {
                 .offset(offset)
 
                 scaleBar(fit: fit)
-                VStack(spacing: 0) {
-                    zoomButton("plus") { setScale(scale * 1.4) }
-                    Divider().frame(width: 22)
-                    zoomButton("minus") { setScale(scale / 1.4) }
-                    Divider().frame(width: 22)
-                    zoomButton("scope") { resetView() }
+                ControlCluster {
+                    ClusterButton(icon: "plus", label: "Zoom avant") { setScale(scale * 1.4) }
+                    ClusterDivider()
+                    ClusterButton(icon: "minus", label: "Zoom arrière") { setScale(scale / 1.4) }
+                    ClusterDivider()
+                    ClusterButton(icon: "scope", label: "Recentrer") { resetView() }
                 }
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.8))
-                .opacity(0.92)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(14)
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Rectangle())

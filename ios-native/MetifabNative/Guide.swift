@@ -214,7 +214,7 @@ struct NavPanel: View {
     private var card: some View {
         let steps = nav.guideSteps
         let stop = nav.currentStop
-        return HStack(alignment: .top, spacing: 12) {
+        return HStack(alignment: .top, spacing: 14) {
             if let r = rackInfo, !collapsed {
                 VStack(spacing: 4) {
                     RackElevationView(rack: r.zone, levelId: r.level.id, counts: counts(r.zone))
@@ -222,7 +222,7 @@ struct NavPanel: View {
                     Text(r.level.label).font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Theme.highlight)
                 }
             }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 header(stop: stop)
                 if !collapsed, let r = rackInfo {
                     Text("Rack \(r.zone.label) · niveau \((r.zone.levels.firstIndex(where: { $0.id == r.level.id }) ?? 0) + 1)/\(r.zone.levels.count) · \(hint(r))")
@@ -237,9 +237,9 @@ struct NavPanel: View {
                 if !collapsed, stop != nil { tourButtons }
             }
         }
-        .padding(12)
-        .glass(22)
-        .padding(.horizontal, Theme.gap)
+        .padding(16)
+        .glass(26)
+        .padding(.horizontal, Theme.margin)
         .animation(.snappy, value: collapsed)
     }
 
@@ -256,10 +256,10 @@ struct NavPanel: View {
             VStack(alignment: .leading, spacing: 1) {
                 if let s = stop {
                     Text("ARRÊT \(nav.tourIndex + 1)/\(nav.tourStops.count)").font(.system(size: 10, weight: .bold)).tracking(0.6).foregroundStyle(Theme.route)
-                    Text(s.item.designation).font(.subheadline.weight(.bold)).lineLimit(1)
+                    Text(s.item.designation).font(.headline).lineLimit(1)
                 } else {
                     Text("DESTINATION").font(.system(size: 10, weight: .bold)).tracking(0.6).foregroundStyle(Theme.highlight)
-                    Text(nav.highlightLabel ?? "Cible").font(.subheadline.weight(.bold)).lineLimit(1)
+                    Text(nav.highlightLabel ?? "Cible").font(.headline).lineLimit(1)
                 }
             }
             Spacer(minLength: 4)
@@ -276,15 +276,15 @@ struct NavPanel: View {
         let i = min(nav.guideIndex, steps.count - 1)
         let s = steps[i]
         let remaining = steps[i...].reduce(0) { $0 + $1.meters }
-        return HStack(spacing: 10) {
+        return HStack(spacing: 14) {
             Image(systemName: s.icon).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                .frame(width: 38, height: 38).background(Theme.route.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(width: 46, height: 46).background(Theme.route.gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
-                Text(s.text).font(.footnote.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Text("\(i + 1)/\(steps.count) · reste \(dist(remaining))").font(.caption2).foregroundStyle(.secondary)
+                Text(s.text).font(.subheadline.weight(.semibold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                Text("\(i + 1)/\(steps.count) · reste \(dist(remaining))").font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 2)
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 stepButton("chevron.left", enabled: i > 0) { move(-1, steps) }
                 stepButton("chevron.right", enabled: i < steps.count - 1) { move(1, steps) }
             }
@@ -293,7 +293,7 @@ struct NavPanel: View {
 
     private func stepButton(_ icon: String, enabled: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 13, weight: .bold)).frame(width: 34, height: 34)
+            Image(systemName: icon).font(.system(size: 14, weight: .bold)).frame(width: 40, height: 40)
                 .background(Color.primary.opacity(enabled ? 0.10 : 0.04), in: Circle())
         }.buttonStyle(.plain).disabled(!enabled).foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.5))
     }
