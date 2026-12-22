@@ -31,22 +31,56 @@ enum Router {
     struct Approach { var point: CGPoint; var walk: (dx: Int, dy: Int) }
     static let standOff = 6.0     // distance entre la face et l'opérateur (≈ 60 cm)
 
+    /// Emprise réelle d'une zone dans le plan (tient compte de la rotation autour du centre).
+    static func footprint(_ z: Zone) -> CGRect {
+        let c = z.center
+        let a = abs(z.rot.truncatingRemainder(dividingBy: 180))
+        var w = z.w, h = z.h
+        if a >= 0.5 && a <= 179.5 {
+            if abs(a - 90) < 0.5 { swap(&w, &h) }
+            else {
+                let r = z.rot * .pi / 180
+                let cw = abs(cos(r)) * z.w + abs(sin(r)) * z.h, ch = abs(sin(r)) * z.w + abs(cos(r)) * z.h
+                w = cw; h = ch
+            }
+        }
+        return CGRect(x: Double(c.x) - w / 2, y: Double(c.y) - h / 2, width: w, height: h)
+    }
+
     /// Racks : on s'arrête face aux grands côtés (côté allée). Autres éléments : les quatre faces.
     static func approaches(for t: Zone) -> [Approach] {
-        let c = t.center
-        let left = Approach(point: CGPoint(x: t.x - standOff, y: c.y), walk: (1, 0))
-        let right = Approach(point: CGPoint(x: t.x + t.w + standOff, y: c.y), walk: (-1, 0))
-        let top = Approach(point: CGPoint(x: c.x, y: t.y - standOff), walk: (0, 1))
-        let bottom = Approach(point: CGPoint(x: c.x, y: t.y + t.h + standOff), walk: (0, -1))
-        if t.isRack { return t.h >= t.w ? [left, right] : [top, bottom] }
+        let f = footprint(t), c = CGPoint(x: f.midX, y: f.midY)
+        let left = Approach(point: CGPoint(x: f.minX - standOff, y: c.y), walk: (1, 0))
+        let right = Approach(point: CGPoint(x: f.maxX + standOff, y: c.y), walk: (-1, 0))
+        let top = Approach(point: CGPoint(x: c.x, y: f.minY - standOff), walk: (0, 1))
+        let bottom = Approach(point: CGPoint(x: c.x, y: f.maxY + standOff), walk: (0, -1))
+        if t.isRack { return f.height >= f.width ? [left, right] : [top, bottom] }
         return [left, right, top, bottom]
     }
 
+    /// Vrai si aucun tronçon n'entre (à `margin` près) dans un obstacle plein (racks, établis, machines…).
+    static func clearOfObstacles(_ pts: [CGPoint], in fl: Floor, margin: Double) -> Bool {
+        let obs = fl.zones.filter { blocking.contains($0.type) && $0.type != "wall" }.map { footprint($0).insetBy(dx: -margin, dy: -margin) }
+        guard pts.count > 1, !obs.isEmpty else { return true }
+        for i in 1..<pts.count {
+            let a = pts[i - 1], b = pts[i]
+            let len = hypot(Double(b.x - a.x), Double(b.y - a.y))
+            let n = max(1, Int(len / 0.5))
+            for k in 0...n {
+                let t = CGFloat(k) / CGFloat(n)
+                let p = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+                for r in obs where r.contains(p) { return false }
+            }
+        }
+        return true
+    }
+
     /// Chemin sur un seul étage, de `start` jusqu'à une position bien en face de la zone cible.
-    static func path(on fl: Floor, from start: CGPoint, to target: Zone) -> [CGPoint] {
+    /// Le résultat est vérifié : si un tronçon touchait un rack, on retombe sur un tracé strictement calé sur la grille.
+    static func path(on fl: Floor, from rawStart: CGPoint, to target: Zone) -> [CGPoint] {
         let dim = fl.dimensions
         let cols = Int(ceil(dim.width / cell)), rows = Int(ceil(dim.height / cell))
-        guard cols > 0, rows > 0 else { return [start, target.center] }
+        guard cols > 0, rows > 0 else { return [rawStart, target.center] }
         var blocked = [Bool](repeating: false, count: cols * rows)
         func setBlocked(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ v: Bool) {
             let x0 = max(0, Int(Foundation.floor((x - pad) / cell))), x1 = min(cols - 1, Int(ceil((x + w + pad) / cell)))
@@ -59,7 +93,10 @@ enum Router {
                 let t = wallThickness
                 setBlocked(z.x, z.y, z.w, t, true); setBlocked(z.x, z.y + z.h - t, z.w, t, true)
                 setBlocked(z.x, z.y, t, z.h, true); setBlocked(z.x + z.w - t, z.y, t, z.h, true)
-            } else if blocking.contains(z.type) { setBlocked(z.x, z.y, z.w, z.h, true) }
+            } else if blocking.contains(z.type) {
+                let f = footprint(z)
+                setBlocked(Double(f.minX), Double(f.minY), Double(f.width), Double(f.height), true)
+            }
         }
         for z in fl.zones where Openings.isDoor(z.type) || z.type == "dockdoor" {
             setBlocked(z.x - doorClearance, z.y - doorClearance, z.w + doorClearance * 2, z.h + doorClearance * 2, false)
@@ -68,24 +105,40 @@ enum Router {
             let cx = min(cols - 1, max(0, Int((p.x / cell).rounded()))), cy = min(rows - 1, max(0, Int((p.y / cell).rounded())))
             return cy * cols + cx
         }
+        /// Premier point libre en s'éloignant de chaque face (la marge autour des racks occupe les premières cases).
+        func resolve(_ z: Zone) -> [Approach] {
+            var out: [Approach] = []
+            var seen = Set<Int>()
+            for a in approaches(for: z) {
+                for k in 0...10 {
+                    let p = CGPoint(x: a.point.x - CGFloat(a.walk.dx * k), y: a.point.y - CGFloat(a.walk.dy * k))
+                    let gi = toCell(p)
+                    if blocked[gi] { continue }
+                    var q = CGPoint(x: Double(gi % cols) * cell, y: Double(gi / cols) * cell)
+                    if a.walk.dx == 0 { q.x = a.point.x } else { q.y = a.point.y }
+                    if seen.insert(gi).inserted { out.append(Approach(point: q, walk: a.walk)) }
+                    break
+                }
+            }
+            return out
+        }
+
+        // Départ : jamais à l'intérieur d'un rack (ex. centre du rack précédent) — on part de l'allée, face à ce rack.
+        var start = rawStart
+        let solids: [Zone] = fl.zones.filter { blocking.contains($0.type) && $0.type != "wall" && $0.type != "room" }
+        func holding(_ z: Zone, _ m: CGFloat) -> Bool { footprint(z).insetBy(dx: -m, dy: -m).contains(rawStart) }
+        let holder: Zone? = solids.first(where: { holding($0, 0.5) && $0.id != target.id }) ?? solids.first(where: { holding($0, 0) })
+        if let inside = holder {
+            let tc = target.center
+            func gap(_ a: Approach) -> Double { hypot(Double(a.point.x - tc.x), Double(a.point.y - tc.y)) }
+            if let best = resolve(inside).min(by: { gap($0) < gap($1) }) { start = best.point }
+        }
         let startIdx = toCell(start)
         blocked[startIdx] = false
 
-        // Point d'arrêt : centré sur la face, à la première case libre en s'éloignant de la face
-        // (la marge de sécurité autour des racks occupe les premières cases).
         var appr: [Approach] = []
         var goalAt: [Int: Int] = [:]
-        for a in approaches(for: target) {
-            for k in 0...10 {
-                let p = CGPoint(x: a.point.x - CGFloat(a.walk.dx * k), y: a.point.y - CGFloat(a.walk.dy * k))
-                let gi = toCell(p)
-                if blocked[gi] { continue }
-                var q = CGPoint(x: Double(gi % cols) * cell, y: Double(gi / cols) * cell)
-                if a.walk.dx == 0 { q.x = a.point.x } else { q.y = a.point.y }
-                if goalAt[gi] == nil { appr.append(Approach(point: q, walk: a.walk)); goalAt[gi] = appr.count - 1 }
-                break
-            }
-        }
+        for a in resolve(target) { appr.append(a); goalAt[toCell(a.point)] = appr.count - 1 }
         if goalAt.isEmpty { return legacyPath(on: fl, from: start, to: target) }
 
         var near = [Bool](repeating: false, count: cols * rows)
@@ -135,38 +188,45 @@ enum Router {
         let ap = appr[goalAt[found / 4] ?? 0]
         let goal = ap.point
         let firstHorizontal = pts.count > 1 && abs(pts[1].y - pts[0].y) < 0.01
-        var q = pts
-        // Arrivée exacte : face au centre du rack, dernier tronçon perpendiculaire à la face.
-        q[q.count - 1] = goal
-        if q.count >= 2 {
-            let i = q.count - 2
-            if ap.walk.dx == 0 { q[i].x = goal.x } else { q[i].y = goal.y }
-        }
-        // Départ exact, premier tronçon droit.
-        q[0] = start
-        if q.count >= 3 { if firstHorizontal { q[1].y = start.y } else { q[1].x = start.x } }
-        // Tout tronçon resté oblique reçoit un coude orthogonal.
-        var out: [CGPoint] = [q[0]]
-        for i in 1..<q.count {
-            let a = out[out.count - 1], b = q[i]
-            if abs(b.x - a.x) > 0.5 && abs(b.y - a.y) > 0.5 {
-                out.append(i == q.count - 1 ? (ap.walk.dx == 0 ? CGPoint(x: goal.x, y: a.y) : CGPoint(x: a.x, y: goal.y)) : CGPoint(x: b.x, y: a.y))
+
+        /// Assemble le tracé final. `align` recale les deux sommets voisins du départ et de l'arrivée pour des tronçons parfaitement droits.
+        func build(align: Bool) -> [CGPoint] {
+            var q = pts
+            q[q.count - 1] = goal
+            if align, q.count >= 2 {
+                let i = q.count - 2
+                if ap.walk.dx == 0 { q[i].x = goal.x } else { q[i].y = goal.y }
             }
-            out.append(b)
-        }
-        // Nettoyage : points confondus et points alignés.
-        var clean: [CGPoint] = []
-        for p in out {
-            if let l = clean.last, hypot(Double(p.x - l.x), Double(p.y - l.y)) < 0.5 { continue }
-            while clean.count >= 2 {
-                let a = clean[clean.count - 2], b = clean[clean.count - 1]
-                let sameX = abs(a.x - b.x) < 0.01 && abs(b.x - p.x) < 0.01, sameY = abs(a.y - b.y) < 0.01 && abs(b.y - p.y) < 0.01
-                if sameX || sameY { clean.removeLast() } else { break }
+            q[0] = start
+            if align, q.count >= 3 { if firstHorizontal { q[1].y = start.y } else { q[1].x = start.x } }
+            var out: [CGPoint] = [q[0]]
+            for i in 1..<q.count {
+                let a = out[out.count - 1], b = q[i]
+                if abs(b.x - a.x) > 0.5 && abs(b.y - a.y) > 0.5 {
+                    out.append(i == q.count - 1 ? (ap.walk.dx == 0 ? CGPoint(x: goal.x, y: a.y) : CGPoint(x: a.x, y: goal.y)) : CGPoint(x: b.x, y: a.y))
+                }
+                out.append(b)
             }
-            clean.append(p)
+            var clean: [CGPoint] = []
+            for p in out {
+                if let l = clean.last, hypot(Double(p.x - l.x), Double(p.y - l.y)) < 0.5 { continue }
+                while clean.count >= 2 {
+                    let a = clean[clean.count - 2], b = clean[clean.count - 1]
+                    let sameX = abs(a.x - b.x) < 0.01 && abs(b.x - p.x) < 0.01, sameY = abs(a.y - b.y) < 0.01 && abs(b.y - p.y) < 0.01
+                    if sameX || sameY { clean.removeLast() } else { break }
+                }
+                clean.append(p)
+            }
+            if clean.count < 2 { clean.append(goal) }
+            return clean
         }
-        if clean.count < 2 { clean.append(goal) }
-        return clean
+        let aligned = build(align: true)
+        if clearOfObstacles(aligned, in: fl, margin: 0.8) { return aligned }
+        let gridOnly = build(align: false)
+        if clearOfObstacles(gridOnly, in: fl, margin: 0.3) { return gridOnly }
+        let old = legacyPath(on: fl, from: start, to: target)
+        if clearOfObstacles(old, in: fl, margin: 0.3) { return old }
+        return gridOnly
     }
 
     /// Ancien calcul (8 directions, arrivée au plus près) : secours si aucun point d'approche n'est atteignable.
@@ -190,7 +250,7 @@ enum Router {
                 setBlocked(z.x, z.y, t, z.h, true)
                 setBlocked(z.x + z.w - t, z.y, t, z.h, true)
             } else if blocking.contains(z.type) {
-                setBlocked(z.x, z.y, z.w, z.h, true)
+                let f = footprint(z); setBlocked(Double(f.minX), Double(f.minY), Double(f.width), Double(f.height), true)
             }
         }
         for z in fl.zones where Openings.isDoor(z.type) || z.type == "dockdoor" {
