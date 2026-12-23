@@ -1182,6 +1182,7 @@ struct ZoneSheet: View {
                             Button { route(z, found.floor) } label: { Label("Itinéraire jusqu'ici", systemImage: "arrow.triangle.turn.up.right.diamond") }
                             Button { nav.show(zone: z, on: .plan3D, store: store, floorId: found.floor.id); dismiss() } label: { Label("Voir en 3D", systemImage: "cube") }
                             NavigationLink { RackDetailView(zoneId: z.id) } label: { Label("Gérer le contenu", systemImage: "square.grid.3x3") }
+                        NavigationLink { BinManagerView(zoneId: z.id) } label: { Label("Gérer les bacs", systemImage: "tray.2") }
                         }
                         Section("Contenu (\(store.items(inRack: z.id).count))") {
                             ForEach(store.items(inRack: z.id)) { it in

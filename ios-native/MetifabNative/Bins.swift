@@ -1,0 +1,193 @@
+import SwiftUI
+
+// MARK: - Gestion des bacs d'un rack (vue de face par étagère, glisser-déposer)
+struct BinManagerView: View {
+    @EnvironmentObject var store: Store
+    let zoneId: String
+    @State private var editBin: BinRef?
+    @State private var pickFor: Item?
+
+    struct BinRef: Identifiable { var id: String }
+
+    var body: some View {
+        if let found = store.zone(zoneId) {
+            let z = found.zone
+            List {
+                Section {
+                    Text("Touchez un bac pour le modifier, une case vide pour en ajouter un, ou maintenez et glissez un bac vers une autre case (étagère, colonne ou superposition). Un bac peut contenir plusieurs articles.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                .listRowBackground(Color.clear)
+                ForEach(z.levels) { lv in
+                    Section {
+                        grid(z, lv)
+                            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
+                    } header: { Text(lv.label) }
+                }
+                let loose = store.items.filter { it in
+                    guard let m = store.match(it.loc), m.zone.id == z.id else { return false }
+                    return store.bin(it.binId)?.rackId != z.id
+                }
+                if !loose.isEmpty {
+                    Section("Articles sans bac (\(loose.count))") {
+                        ForEach(loose) { it in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(it.designation); Text(it.code).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Menu {
+                                    ForEach(store.bins(inRack: z.id)) { b in
+                                        Button("\(store.levelLabel(rack: z.id, levelId: b.levelId)) · \(b.name)") { store.assign(it.id, toBin: b.id) }
+                                    }
+                                } label: { Label("Ranger", systemImage: "tray.and.arrow.down") }
+                            }
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden).background(AppBackground())
+            .navigationTitle("Bacs · \(z.label)")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { store.materializeBins(rack: z) }
+            .sheet(item: $editBin) { r in BinEditor(binId: r.id) }
+        } else {
+            ContentUnavailableView("Rack introuvable", systemImage: "questionmark.folder")
+        }
+    }
+
+    private func rows(_ z: Zone, _ lv: Level) -> Int {
+        let top = store.bins(inRack: z.id).filter { $0.levelId == lv.id }.map { $0.stack }.max() ?? -1
+        return min(Store.binMaxStack, max(1, top + 2))
+    }
+
+    private func grid(_ z: Zone, _ lv: Level) -> some View {
+        VStack(spacing: 5) {
+            ForEach((0..<rows(z, lv)).reversed(), id: \.self) { st in
+                HStack(spacing: 5) {
+                    ForEach(0..<Store.binSlots, id: \.self) { sl in cell(z, lv, sl, st) }
+                }
+            }
+            Rectangle().fill(Color.orange.opacity(0.7)).frame(height: 4).clipShape(Capsule())   // la lisse de l'étagère
+        }
+    }
+
+    @ViewBuilder
+    private func cell(_ z: Zone, _ lv: Level, _ sl: Int, _ st: Int) -> some View {
+        let b = store.bins.first { $0.rackId == z.id && $0.levelId == lv.id && $0.slot == sl && $0.stack == st }
+        Group {
+            if let b = b {
+                let its = store.items(inBin: b.id)
+                VStack(spacing: 2) {
+                    Text(b.name).font(.system(size: 9, weight: .bold)).lineLimit(1)
+                    Text(its.first?.code ?? "vide").font(.system(size: 9, design: .monospaced)).lineLimit(1)
+                    if its.count > 1 { Text("+\(its.count - 1)").font(.system(size: 9, weight: .heavy)) }
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(Color(white: 0.38), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+                .draggable(b.id)
+                .onTapGesture { Haptics.tap(); editBin = BinRef(id: b.id) }
+            } else {
+                Image(systemName: "plus").font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(RoundedRectangle(cornerRadius: 7).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary.opacity(0.5)))
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if let nb = store.addBin(rack: z.id, levelId: lv.id, slot: sl, stack: st) { Haptics.tap(); editBin = BinRef(id: nb.id) }
+                    }
+            }
+        }
+        .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first, store.bin(id)?.rackId == z.id else { return false }
+            store.moveBin(id, levelId: lv.id, slot: sl, stack: st); Haptics.tap(); return true
+        }
+    }
+}
+
+// MARK: - Édition d'un bac
+struct BinEditor: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    let binId: String
+    @State private var name = ""
+    @State private var newDesignation = ""
+    @State private var newCode = ""
+    @State private var newQty = "1"
+    @State private var search = ""
+    @State private var confirmDelete = false
+
+    var body: some View {
+        NavigationStack {
+            if let b = store.bin(binId), let z = store.zone(b.rackId)?.zone {
+                Form {
+                    Section("Bac") {
+                        TextField("Nom du bac", text: $name).onSubmit { store.renameBin(b.id, name) }
+                        Picker("Étagère", selection: Binding(get: { b.levelId }, set: { move(b, level: $0) })) {
+                            ForEach(z.levels) { Text($0.label).tag($0.id) }
+                        }
+                        Picker("Colonne", selection: Binding(get: { b.slot }, set: { store.moveBin(b.id, levelId: b.levelId, slot: $0, stack: b.stack) })) {
+                            ForEach(0..<Store.binSlots, id: \.self) { Text("\($0 + 1)").tag($0) }
+                        }
+                        Picker("Hauteur (superposition)", selection: Binding(get: { b.stack }, set: { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: $0) })) {
+                            ForEach(0..<Store.binMaxStack, id: \.self) { Text($0 == 0 ? "Sur l'étagère" : "Niveau \($0 + 1)").tag($0) }
+                        }
+                    }
+                    let its = store.items(inBin: b.id)
+                    Section("Articles dans ce bac (\(its.count))") {
+                        if its.isEmpty { Text("Bac vide").foregroundStyle(.secondary) }
+                        ForEach(its) { it in
+                            HStack {
+                                VStack(alignment: .leading) { Text(it.designation); Text(it.code).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                                Spacer()
+                                Text("×" + String(format: "%g", it.qty)).foregroundStyle(.secondary)
+                            }
+                            .swipeActions { Button("Retirer") { store.assign(it.id, toBin: nil) }.tint(.orange) }
+                        }
+                    }
+                    Section("Nouvel article dans ce bac") {
+                        TextField("Désignation (ex. Vis M6×20)", text: $newDesignation)
+                        TextField("Code article", text: $newCode).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        TextField("Quantité", text: $newQty).keyboardType(.decimalPad)
+                        Button { addNew(b) } label: { Label("Ajouter au bac", systemImage: "plus.circle.fill") }
+                            .disabled(newDesignation.trimmingCharacters(in: .whitespaces).isEmpty && newCode.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    Section("Ranger un article existant") {
+                        TextField("Rechercher (code, désignation)", text: $search)
+                        let q = search.trimmingCharacters(in: .whitespaces)
+                        let pool = store.items.filter { $0.binId != b.id && (q.isEmpty ? false : ($0.code.localizedCaseInsensitiveContains(q) || $0.designation.localizedCaseInsensitiveContains(q))) }
+                        ForEach(pool.prefix(8)) { it in
+                            Button { store.assign(it.id, toBin: b.id); search = "" } label: {
+                                HStack {
+                                    VStack(alignment: .leading) { Text(it.designation); Text("\(it.code) · \(it.hasLocation ? it.loc : "sans emplacement")").font(.caption).foregroundStyle(.secondary) }
+                                    Spacer(); Image(systemName: "arrow.down.circle")
+                                }
+                            }
+                        }
+                    }
+                    Section { Button("Supprimer ce bac", role: .destructive) { confirmDelete = true } }
+                }
+                .navigationTitle(b.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { store.renameBin(b.id, name.isEmpty ? b.name : name); dismiss() } } }
+                .onAppear { name = b.name }
+                .confirmationDialog("Supprimer ce bac ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Supprimer (les articles restent sur l'étagère)", role: .destructive) { store.deleteBin(b.id); dismiss() }
+                }
+            } else {
+                ContentUnavailableView("Bac introuvable", systemImage: "tray")
+            }
+        }
+    }
+
+    private func move(_ b: Bin, level: String) {
+        if let f = store.freeCell(rack: b.rackId, levelId: level) { store.moveBin(b.id, levelId: level, slot: f.slot, stack: f.stack) }
+    }
+
+    private func addNew(_ b: Bin) {
+        let q = Double(newQty.replacingOccurrences(of: ",", with: ".")) ?? 1
+        store.newItem(designation: newDesignation, code: newCode, qty: q, inBin: b.id)
+        newDesignation = ""; newCode = ""; newQty = "1"
+    }
+}

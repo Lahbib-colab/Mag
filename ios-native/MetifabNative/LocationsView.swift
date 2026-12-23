@@ -162,6 +162,7 @@ struct RackDetailView: View {
                     Button { nav.legs = []; nav.show(zone: z, on: .plan2D, store: store, floorId: found.floor.id) } label: { Label("Voir sur le plan 2D", systemImage: "map") }
                     Button { nav.legs = []; nav.show(zone: z, on: .plan3D, store: store, floorId: found.floor.id) } label: { Label("Voir en 3D", systemImage: "cube") }
                     Button { route(to: z, floor: found.floor) } label: { Label("Itinéraire jusqu'à ce rack", systemImage: "arrow.triangle.turn.up.right.diamond") }
+                    NavigationLink { BinManagerView(zoneId: z.id) } label: { Label("Gérer les bacs (ajouter, déplacer, superposer)", systemImage: "tray.2") }
                     Button { qrText = z.id } label: { Label("QR code du rack", systemImage: "qrcode") }
                 }
                 .listRowBackground(Theme.card)

@@ -12,6 +12,10 @@ final class Store: ObservableObject {
     @Published var floors: [Floor] = [] { didSet { scheduleSave() } }
     @Published var activeFloorId: String = "" { didSet { scheduleSave() } }
     @Published var bank: [String: BankEntry] = [:] { didSet { scheduleSave() } }
+    @Published var bins: [Bin] = [] { didSet { scheduleSave() } }
+    /// Racks dont les bacs sont gérés à la main (sinon : 5 bacs automatiques par étagère).
+    @Published var binRacks: Set<String> = [] { didSet { scheduleSave() } }
+    static let binSlots = 5, binMaxStack = 3
     private var idCounter = 1
     private var saveWork: DispatchWorkItem?
     private var undoStack: [[Floor]] = []
@@ -53,6 +57,7 @@ final class Store: ObservableObject {
         items = f.items
         floors = f.floors
         idCounter = max(f.idCounter, (f.items.map { $0.id }.max() ?? 0) + 1)
+        bins = f.bins; binRacks = Set(f.binRacks)
         if !f.bank.isEmpty { bank = Dictionary(f.bank.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b }) }
         activeFloorId = floors.contains(where: { $0.id == f.activeFloorId }) ? (f.activeFloorId ?? floors[0].id) : (floors.first?.id ?? "")
     }
@@ -67,6 +72,7 @@ final class Store: ObservableObject {
     func snapshot() -> StoreFile {
         var f = StoreFile(items: items, floors: floors, activeFloorId: activeFloorId, idCounter: idCounter)
         f.bank = bank.values.sorted { $0.code.lowercased() < $1.code.lowercased() }
+        f.bins = bins; f.binRacks = binRacks.sorted()
         return f
     }
 
@@ -226,6 +232,98 @@ final class Store: ObservableObject {
     }
     func setQty(_ itemId: Int, _ q: Double) {
         if let i = items.firstIndex(where: { $0.id == itemId }) { items[i].qty = q }
+    }
+
+    // MARK: Bacs
+    func bins(inRack id: String) -> [Bin] { bins.filter { $0.rackId == id } }
+    func bin(_ id: String?) -> Bin? { id.flatMap { i in bins.first { $0.id == i } } }
+    func items(inBin id: String) -> [Item] { items.filter { $0.binId == id } }
+
+    func levelLabel(rack: String, levelId: String) -> String {
+        zone(rack)?.zone.levels.first(where: { $0.id == levelId })?.label ?? rack
+    }
+
+    /// Passe le rack en gestion manuelle : un bac par pièce (5 colonnes par étagère, le surplus est partagé).
+    func materializeBins(rack z: Zone) {
+        guard !binRacks.contains(z.id) else { return }
+        var out = bins
+        for lv in z.levels {
+            let list = items.filter { match($0.loc)?.zone.id == z.id && match($0.loc)?.level?.id == lv.id }
+            var created: [Bin] = []
+            for (i, it) in list.enumerated() {
+                if i < Store.binSlots {
+                    let b = Bin(id: UUID().uuidString, rackId: z.id, levelId: lv.id, slot: i, stack: 0, name: it.designation.isEmpty ? "Bac \(i + 1)" : String(it.designation.prefix(24)))
+                    created.append(b)
+                }
+                if let k = items.firstIndex(where: { $0.id == it.id }) { items[k].binId = created[i % Store.binSlots].id }
+            }
+            out += created
+        }
+        bins = out
+        binRacks.insert(z.id)
+    }
+
+    func freeCell(rack: String, levelId: String) -> (slot: Int, stack: Int)? {
+        let used = Set(bins.filter { $0.rackId == rack && $0.levelId == levelId }.map { $0.stack * 10 + $0.slot })
+        for st in 0..<Store.binMaxStack { for sl in 0..<Store.binSlots where !used.contains(st * 10 + sl) { return (sl, st) } }
+        return nil
+    }
+
+    @discardableResult
+    func addBin(rack: String, levelId: String, slot: Int? = nil, stack: Int? = nil, name: String? = nil) -> Bin? {
+        var cell = (slot: slot ?? 0, stack: stack ?? 0)
+        if slot == nil || stack == nil || bins.contains(where: { $0.rackId == rack && $0.levelId == levelId && $0.slot == cell.slot && $0.stack == cell.stack }) {
+            guard let f = freeCell(rack: rack, levelId: levelId) else { return nil }
+            cell = f
+        }
+        let n = bins(inRack: rack).count + 1
+        let b = Bin(id: UUID().uuidString, rackId: rack, levelId: levelId, slot: cell.slot, stack: cell.stack, name: name ?? "Bac \(n)")
+        bins.append(b); binRacks.insert(rack)
+        return b
+    }
+
+    /// Déplace un bac ; si la case est occupée, les deux bacs s'échangent. Les articles suivent le niveau.
+    func moveBin(_ id: String, levelId: String, slot: Int, stack: Int) {
+        guard let i = bins.firstIndex(where: { $0.id == id }), slot >= 0, slot < Store.binSlots, stack >= 0, stack < Store.binMaxStack else { return }
+        let old = bins[i]
+        if let j = bins.firstIndex(where: { $0.id != id && $0.rackId == old.rackId && $0.levelId == levelId && $0.slot == slot && $0.stack == stack }) {
+            bins[j].levelId = old.levelId; bins[j].slot = old.slot; bins[j].stack = old.stack
+            relocateItems(ofBin: bins[j].id)
+        }
+        bins[i].levelId = levelId; bins[i].slot = slot; bins[i].stack = stack
+        relocateItems(ofBin: id)
+    }
+
+    private func relocateItems(ofBin id: String) {
+        guard let b = bin(id) else { return }
+        let l = levelLabel(rack: b.rackId, levelId: b.levelId)
+        for k in items.indices where items[k].binId == id { items[k].loc = l }
+    }
+
+    func renameBin(_ id: String, _ name: String) {
+        if let i = bins.firstIndex(where: { $0.id == id }) { bins[i].name = name }
+    }
+
+    func deleteBin(_ id: String) {
+        for k in items.indices where items[k].binId == id { items[k].binId = nil }
+        bins.removeAll { $0.id == id }
+    }
+
+    /// Range un article dans un bac (nil : le sort du bac, il reste sur l'étagère).
+    func assign(_ itemId: Int, toBin id: String?) {
+        guard let k = items.firstIndex(where: { $0.id == itemId }) else { return }
+        items[k].binId = id
+        if let b = bin(id) { items[k].loc = levelLabel(rack: b.rackId, levelId: b.levelId) }
+    }
+
+    /// Crée un article directement dans un bac.
+    func newItem(designation: String, code: String, qty: Double, inBin id: String) {
+        guard let b = bin(id) else { return }
+        let l = levelLabel(rack: b.rackId, levelId: b.levelId)
+        let cc = code.trimmingCharacters(in: .whitespaces)
+        addItem(designation: designation, code: code, loc: l, qty: qty)
+        let it = cc.isEmpty ? items.last : items.first(where: { $0.code.lowercased() == cc.lowercased() })
+        if let it = it { assign(it.id, toBin: id) }
     }
 
     // MARK: Racks

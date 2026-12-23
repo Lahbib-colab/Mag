@@ -134,18 +134,21 @@ struct Item: Codable, Identifiable, Hashable {
     var odooProductId: Int? = nil
     var odooQty: Double? = nil
     var odooSync: Date? = nil
+    /// Bac dans lequel la pièce est rangée (facultatif, inconnu de la PWA).
+    var binId: String? = nil
 
     init(id: Int, designation: String, code: String, loc: String, qty: Double = 1, done: Bool = false) {
         self.id = id; self.designation = designation; self.code = code; self.loc = loc; self.qty = qty; self.done = done
     }
 
-    enum CodingKeys: String, CodingKey { case id, designation, code, loc, qty, done, odooProductId, odooQty, odooSync }
+    enum CodingKeys: String, CodingKey { case id, designation, code, loc, qty, done, odooProductId, odooQty, odooSync, binId }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         if let p = c.flexDouble(.odooProductId) { odooProductId = Int(p) }
         odooQty = c.flexDouble(.odooQty)
         odooSync = try? c.decode(Date.self, forKey: .odooSync)
+        binId = try? c.decode(String.self, forKey: .binId)
         id = Int(c.flexDouble(.id) ?? Double(Int.random(in: 100000...999999)))
         designation = c.flexString(.designation) ?? ""
         code = c.flexString(.code) ?? ""
@@ -155,6 +158,16 @@ struct Item: Codable, Identifiable, Hashable {
     }
 
     var hasLocation: Bool { !loc.trimmingCharacters(in: .whitespaces).isEmpty && loc != "—" }
+}
+
+/// Bac posé sur une étagère : colonne `slot` (0…4), hauteur `stack` (0 = au sol de l'étagère), plusieurs articles possibles.
+struct Bin: Codable, Identifiable, Hashable {
+    var id: String
+    var rackId: String
+    var levelId: String
+    var slot: Int
+    var stack: Int
+    var name: String
 }
 
 /// Emplacement mémorisé (banque de codes de la web app) : code → désignation + emplacement.
@@ -181,8 +194,10 @@ struct StoreFile: Codable {
     var activeFloorId: String?
     var idCounter: Int
     var bank: [BankEntry] = []
+    var bins: [Bin] = []
+    var binRacks: [String] = []
 
-    enum CodingKeys: String, CodingKey { case items, floors, activeFloorId, idCounter, mapZones, bank, codeBank }
+    enum CodingKeys: String, CodingKey { case items, floors, activeFloorId, idCounter, mapZones, bank, codeBank, bins, binRacks }
 
     init(items: [Item], floors: [Floor], activeFloorId: String?, idCounter: Int) {
         self.items = items; self.floors = floors; self.activeFloorId = activeFloorId; self.idCounter = idCounter
@@ -204,6 +219,8 @@ struct StoreFile: Codable {
             else if let a = try? c.decode([BankEntry].self, forKey: .codeBank) { b = a }
         }
         bank = b.filter { !$0.code.isEmpty }
+        bins = (try? c.decode([Bin].self, forKey: .bins)) ?? []
+        binRacks = (try? c.decode([String].self, forKey: .binRacks)) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -213,5 +230,7 @@ struct StoreFile: Codable {
         try c.encode(activeFloorId, forKey: .activeFloorId)
         try c.encode(idCounter, forKey: .idCounter)
         try c.encode(bank, forKey: .bank)
+        try c.encode(bins, forKey: .bins)
+        try c.encode(binRacks, forKey: .binRacks)
     }
 }

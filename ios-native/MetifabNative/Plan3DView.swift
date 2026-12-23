@@ -38,7 +38,7 @@ struct CameraCommand: Equatable {
     var kind: Kind
 }
 
-struct CartonSpec: Hashable { var level: Int; var status: Int; var seed: Int; var code: String = ""; var loc: String = ""; var hl: Bool = false }
+struct CartonSpec: Hashable { var level: Int; var status: Int; var seed: Int; var code: String = ""; var loc: String = ""; var hl: Bool = false; var slot: Int = -1; var stack: Int = 0; var extra: Int = 0; var empty: Bool = false }
 
 struct SceneOptions: Equatable {
     var shadows = true, props = true, bloom = true, labels = true
@@ -81,8 +81,21 @@ struct Plan3DView: View {
 
     private func cartons(for floor: Floor) -> [String: [CartonSpec]] {
         var out: [String: [CartonSpec]] = [:]
+        for z in floor.zones where z.isRack && store.binRacks.contains(z.id) {   // bacs gérés à la main
+            var list: [CartonSpec] = []
+            for b in store.bins(inRack: z.id) {
+                guard let li = z.levels.firstIndex(where: { $0.id == b.levelId }) else { continue }
+                let its = store.items(inBin: b.id)
+                let status = its.isEmpty ? 3 : (its.allSatisfy { $0.done } ? 1 : (its.contains { !$0.done && $0.qty <= 1 } ? 2 : 0))
+                let target = its.first(where: { isTarget($0, zone: z) })
+                let first = target ?? its.first
+                list.append(CartonSpec(level: li, status: status, seed: b.id.hashValue, code: first?.code ?? b.name, loc: first?.loc ?? "",
+                                       hl: target != nil, slot: b.slot, stack: b.stack, extra: max(0, its.count - 1), empty: its.isEmpty))
+            }
+            out[z.id] = list
+        }
         for it in store.items {
-            guard let m = store.match(it.loc), m.floor.id == floor.id else { continue }
+            guard let m = store.match(it.loc), m.floor.id == floor.id, !store.binRacks.contains(m.zone.id) else { continue }
             let li = m.level.flatMap { lv in m.zone.levels.firstIndex(where: { $0.id == lv.id }) } ?? 0
             let status = it.done ? 1 : (it.qty <= 1 ? 2 : 0)
             out[m.zone.id, default: []].append(CartonSpec(level: li, status: status, seed: it.id, code: it.code, loc: it.loc, hl: isTarget(it, zone: m.zone)))
@@ -540,7 +553,7 @@ struct SceneContainer: UIViewRepresentable {
 
     private func signature() -> String {
         let c = counts.keys.sorted().map { "\($0):\(counts[$0]!.todo)/\(counts[$0]!.done)/\(counts[$0]!.low)" }.joined(separator: ",")
-        let k = cartons.keys.sorted().map { "\($0):\(cartons[$0]!.count)" }.joined(separator: ",")
+        let k = cartons.keys.sorted().map { "\($0):\(cartons[$0]!.hashValue)" }.joined(separator: ",")
         let l = legs.map { "\($0.points.count)-\(Int(Router.length($0.points)))" }.joined(separator: ",")
         let z = floor.zones.map { "\($0.id)@\($0.x),\($0.y),\($0.w),\($0.h),\($0.rot)" }.joined(separator: ";")
         return "\(floor.id)|\(z)|\(highlight ?? "")|\(highlightLevel ?? "")|\(c)|\(k)|\(l)|\(opts.shadows)\(opts.props)\(opts.bloom)\(opts.labels)\(opts.ambiance)\(opts.ceiling)\(opts.quality)"
@@ -1346,17 +1359,23 @@ struct SceneBuilder {
             let wt: CGFloat = 0.45
             for li in 0..<n {
                 var list = perLevel[li] ?? []
-                if let hi = list.firstIndex(where: { $0.hl }), hi >= 5 { list.swapAt(hi, 4) }
-                let baseY = 3 + CGFloat(li) * lh + 1.15
-                let bh = max(3, min(lh - 3.5, 7.5))
-                for idx in 0..<5 {
+                if let hi = list.firstIndex(where: { $0.hl }), hi >= 5, !(list.first?.slot ?? -1 >= 0) { list.swapAt(hi, 4) }
+                let managed = list.contains { $0.slot >= 0 }
+                let stacks = managed ? (list.map { $0.stack }.max() ?? 0) + 1 : 1
+                let baseY0 = 3 + CGFloat(li) * lh + 1.15
+                let bh = max(3, min(7.5, (lh - 3.0) / CGFloat(stacks) - 0.25))
+                var cells: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
+                if managed { cells = list.map { ($0.slot, $0.stack, $0) } }
+                else { for idx in 0..<5 { cells.append((idx, 0, idx < list.count ? list[idx] : nil)) } }
+                for cell in cells {
+                    let idx = max(0, min(4, cell.slot))
+                    let baseY = baseY0 + CGFloat(cell.stack) * (bh + 0.2)
                     let x = -zw / 2 + 2 + slot * (CGFloat(idx) + 0.5)
-                    let sp: CartonSpec? = idx < list.count ? list[idx] : nil
+                    let sp = cell.sp
                     let isHi = sp?.hl ?? false
                     let wallM: SCNMaterial
                     if isHi {
                         wallM = pbr(UIColor(red: 1, green: 0.6, blue: 0.15, alpha: 1), metal: 0.05, rough: 0.5, emissive: hl)
-                        wallM.emission.intensity = 0.8
                         wallM.emission.intensity = 0.8
                     } else { wallM = binM }
                     put(box(bw, wt, bd, wallM, chamfer: 0.1), x, baseY + wt / 2, 0, to: c)
@@ -1367,7 +1386,7 @@ struct SceneBuilder {
                     }
                     guard let sp = sp else { continue }
                     let pw = bw * 0.62, ph = min(bh * 0.62, 3.6)
-                    let img = SceneBuilder.labelImage(sp.code)
+                    let img = SceneBuilder.labelImage(sp.extra > 0 ? "\(sp.code) +\(sp.extra)" : sp.code)
                     for sd in [CGFloat(1), CGFloat(-1)] {
                         let pl = SCNPlane(width: pw, height: ph)
                         let lm = SCNMaterial(); lm.lightingModel = .constant; lm.diffuse.contents = img
