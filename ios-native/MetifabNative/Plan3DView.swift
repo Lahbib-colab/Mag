@@ -38,7 +38,7 @@ struct CameraCommand: Equatable {
     var kind: Kind
 }
 
-struct CartonSpec: Hashable { var level: Int; var status: Int; var seed: Int }
+struct CartonSpec: Hashable { var level: Int; var status: Int; var seed: Int; var code: String = "" }
 
 struct SceneOptions: Equatable {
     var shadows = true, props = true, bloom = true, labels = true
@@ -77,7 +77,7 @@ struct Plan3DView: View {
             guard let m = store.match(it.loc), m.floor.id == floor.id else { continue }
             let li = m.level.flatMap { lv in m.zone.levels.firstIndex(where: { $0.id == lv.id }) } ?? 0
             let status = it.done ? 1 : (it.qty <= 1 ? 2 : 0)
-            out[m.zone.id, default: []].append(CartonSpec(level: li, status: status, seed: it.id))
+            out[m.zone.id, default: []].append(CartonSpec(level: li, status: status, seed: it.id, code: it.code))
         }
         return out
     }
@@ -1270,27 +1270,46 @@ struct SceneBuilder {
         put(box(zw - 1.6, 2.2, 1.0, beamM, chamfer: 0.2), 0, height - 1, -zh / 2 + 0.9, to: c)
         put(box(zw - 1.6, 2.2, 1.0, beamM, chamfer: 0.2), 0, height - 1, zh / 2 - 0.9, to: c)
 
-        // Cartons : un par pièce stockée, posé sur son niveau
-        if opts.props, let specs = cartons[z.id] {
+        // Bacs gris foncé : 5 par étagère, étiquette blanche (code article en noir) sur la face avant
+        if opts.props {
             var perLevel: [Int: [CartonSpec]] = [:]
-            for s in specs { perLevel[min(s.level, n - 1), default: []].append(s) }
-            for (li, list) in perLevel {
-                let shown = Array(list.prefix(3))
-                let slot = (zw - 4) / CGFloat(max(1, shown.count))
+            for s in cartons[z.id] ?? [] { perLevel[min(s.level, n - 1), default: []].append(s) }
+            let binM = pbr(UIColor(white: 0.20, alpha: 1), metal: 0.05, rough: 0.7)
+            let rimM = pbr(UIColor(white: 0.13, alpha: 1), metal: 0.05, rough: 0.6)
+            let plateM = pbr(.white, rough: 0.5)
+            let slot = (zw - 4) / 5
+            let bw = slot * 0.88, bd = max(4, (zh - 4) * 0.86)
+            for li in 0..<n {
+                let list = perLevel[li] ?? []
                 let baseY = 3 + CGFloat(li) * lh + 1.15
-                for (idx, s) in shown.enumerated() {
-                    let r = CGFloat((s.seed &* 2654435761) % 1000) / 1000
-                    let ch = min(lh - 2.5, 6 + r * 6), cw = slot * (0.62 + 0.25 * r), cd = (zh - 4) * (0.6 + 0.3 * (1 - r))
-                    let col: UIColor
-                    switch s.status {
-                    case 1: col = UIColor(red: 0.46, green: 0.66, blue: 0.48, alpha: 1)
-                    case 2: col = UIColor(red: 0.90, green: 0.62, blue: 0.22, alpha: 1)
-                    default: col = UIColor(red: 0.76, green: 0.60, blue: 0.38, alpha: 1)
+                let bh = max(3, min(lh - 3.5, 7.5))
+                for idx in 0..<5 {
+                    let x = -zw / 2 + 2 + slot * (CGFloat(idx) + 0.5)
+                    put(box(bw, bh, bd, binM, chamfer: 0.4), x, baseY + bh / 2, 0, to: c)
+                    put(box(bw * 0.9, 0.35, bd * 0.9, rimM, chamfer: 0.1), x, baseY + bh + 0.05, 0, to: c)
+                    guard idx < list.count else { continue }
+                    let sp = list[idx]
+                    let pw = bw * 0.84, ph = min(bh * 0.62, 3.4)
+                    for side in [CGFloat(1), CGFloat(-1)] {
+                        let plate = box(pw, ph, 0.14, plateM, chamfer: 0.05)
+                        put(plate, x, baseY + bh * 0.55, side * (bd / 2 + 0.08), to: c)
+                        let t = SCNText(string: sp.code, extrusionDepth: 0.05)
+                        t.font = UIFont.boldSystemFont(ofSize: 3); t.flatness = 0.2
+                        t.firstMaterial = pbr(.black, metal: 0, rough: 0.9)
+                        let tn = SCNNode(geometry: t)
+                        let (mn, mx) = tn.boundingBox
+                        tn.pivot = SCNMatrix4MakeTranslation((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, 0)
+                        let k = Float(min(pw * 0.9 / max(0.1, CGFloat(mx.x - mn.x)), ph * 0.7 / max(0.1, CGFloat(mx.y - mn.y)), 1))
+                        tn.scale = SCNVector3(k, k, 1)
+                        if side < 0 { tn.eulerAngles = v3(0, .pi, 0) }
+                        tn.position = v3(0, 0, side * 0.09)
+                        plate.addChildNode(tn)
                     }
-                    let b = box(cw, ch, cd, pbr(col, rough: 0.85), chamfer: 0.3)
-                    put(b, -zw / 2 + 2 + slot * (CGFloat(idx) + 0.5), baseY + ch / 2, 0, to: c)
-                    put(box(cw * 0.7, 0.15, 0.5, pbr(.white, rough: 0.6)), -zw / 2 + 2 + slot * (CGFloat(idx) + 0.5), baseY + ch * 0.6, cd / 2 + 0.1, to: c)
-                    put(box(cw * 0.18, ch + 0.1, cd + 0.1, pbr(UIColor(red: 0.85, green: 0.78, blue: 0.62, alpha: 1), rough: 0.5)), -zw / 2 + 2 + slot * (CGFloat(idx) + 0.5), baseY + ch / 2, 0, to: c)
+                    let col: UIColor = sp.status == 1 ? UIColor(red: 0.30, green: 0.75, blue: 0.40, alpha: 1)
+                        : (sp.status == 2 ? UIColor(red: 0.95, green: 0.62, blue: 0.15, alpha: 1) : UIColor(red: 0.25, green: 0.55, blue: 0.95, alpha: 1))
+                    for side in [CGFloat(1), CGFloat(-1)] {
+                        put(box(pw, 0.5, 0.14, pbr(col, rough: 0.5, emissive: col.withAlphaComponent(0.35)), chamfer: 0.05), x, baseY + bh * 0.55 - ph / 2 - 0.45, side * (bd / 2 + 0.08), to: c)
+                    }
                 }
             }
         }
@@ -1460,6 +1479,16 @@ struct SceneBuilder {
     }
 
     // MARK: Itinéraire
+    /// Point au sol devant la face (longue) du rack ciblé, côté allée le plus proche du tracé : calculé avec la même transformation que le rack 3D.
+    private func rackFacePoint(_ z: Zone, near p: CGPoint) -> CGPoint {
+        let cx = CGFloat(z.x + z.w / 2), cy = CGFloat(z.y + z.h / 2)
+        let th = -CGFloat(z.rot) * .pi / 180
+        let off = CGFloat(z.h) / 2 + 6
+        func world(_ lz: CGFloat) -> CGPoint { CGPoint(x: cx + lz * sin(th), y: cy + lz * cos(th)) }
+        let a = world(off), b = world(-off)
+        return hypot(a.x - p.x, a.y - p.y) <= hypot(b.x - p.x, b.y - p.y) ? a : b
+    }
+
     private func addRoute(to world: SCNNode) {
         let rc = UIColor(Theme.route)
         let glow = pbr(rc, rough: 0.4, emissive: rc.withAlphaComponent(0.9))
@@ -1487,7 +1516,10 @@ struct SceneBuilder {
                     joint.position = v3(b.x, 0.5, b.y); world.addChildNode(joint)
                 }
             }
-            if let e = leg.points.last, leg.targetZoneId != nil {   // pastille d'arrivée au sol, face à la cible
+            if var e = leg.points.last, leg.targetZoneId != nil {   // pastille d'arrivée au sol, face à la cible
+                if let tz = floor.zones.first(where: { $0.id == leg.targetZoneId }), tz.type == "rack" {
+                    e = rackFacePoint(tz, near: leg.points.count > 1 ? leg.points[leg.points.count - 2] : e)
+                }
                 let pad = SCNNode(geometry: SCNCylinder(radius: 5.5, height: 0.25)); pad.geometry?.firstMaterial = pbr(UIColor(Theme.highlight), rough: 0.5, emissive: UIColor(Theme.highlight).withAlphaComponent(0.8))
                 pad.position = v3(e.x, 0.4, e.y); world.addChildNode(pad)
             }
