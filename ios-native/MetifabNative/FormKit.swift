@@ -33,7 +33,7 @@ struct FieldRow: View {
             Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             TextField(placeholder.isEmpty ? label : placeholder, text: $text)
                 .keyboardType(keyboard)
-                .textInputAutocapitalization(caps ? .characters : .sentences)
+                .textInputAutocapitalization(caps ? .characters : ((keyboard == .URL || keyboard == .emailAddress) ? .never : .sentences))
                 .autocorrectionDisabled(caps || mono)
                 .font(mono ? .body.monospaced() : .body)
                 .disabled(disabled)

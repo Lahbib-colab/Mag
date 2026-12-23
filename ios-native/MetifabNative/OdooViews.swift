@@ -11,23 +11,45 @@ struct OdooSettingsView: View {
             VStack(spacing: 14) {
                 FormCard(title: "Connexion", icon: "link", tint: Color(red: 0.55, green: 0.30, blue: 0.75)) {
                     Toggle("Activer l'intégration Odoo", isOn: $odoo.enabled).tint(Theme.route)
-                    FieldRow(label: "Adresse du serveur", text: $odoo.url, placeholder: "https://mon-entreprise.odoo.com", keyboard: .URL)
-                    FieldRow(label: "Base de données", text: $odoo.db, placeholder: "mon-entreprise")
-                    FieldRow(label: "Identifiant (e-mail)", text: $odoo.login, placeholder: "prenom.nom@entreprise.fr", keyboard: .emailAddress)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Clé API").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    FieldRow(label: "Adresse du serveur", text: $odoo.url, placeholder: "192.168.1.20:8080", keyboard: .URL)
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Group { if showKey { TextField("Clé API", text: $odoo.apiKey) } else { SecureField("Clé API", text: $odoo.apiKey) } }
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            Text("Base de données").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Spacer()
+                            Button { Task { await odoo.loadDatabases() } } label: {
+                                HStack(spacing: 5) {
+                                    if odoo.loadingDatabases { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.clockwise") }
+                                    Text("Rechercher les bases")
+                                }.font(.caption.weight(.semibold))
+                            }.disabled(odoo.url.isEmpty || odoo.loadingDatabases)
+                        }
+                        if odoo.databases.isEmpty {
+                            FieldRow(label: "", text: $odoo.db, placeholder: "Nom de la base (ex. Tech)")
+                        } else {
+                            Menu {
+                                ForEach(odoo.databases, id: \.self) { n in Button { odoo.db = n; Haptics.tick() } label: { Label(n, systemImage: odoo.db == n ? "checkmark" : "cylinder") } }
+                            } label: {
+                                HStack { Text(odoo.db.isEmpty ? "Choisir une base" : odoo.db).foregroundStyle(odoo.db.isEmpty ? .secondary : .primary); Spacer(); Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(.secondary) }
+                                    .padding(.horizontal, 14).padding(.vertical, 12)
+                                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
+                        }
+                    }
+                    FieldRow(label: "Adresse e-mail (identifiant)", text: $odoo.login, placeholder: "prenom.nom@entreprise.fr", keyboard: .emailAddress)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Mot de passe").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        HStack {
+                            Group { if showKey { TextField("Mot de passe", text: $odoo.password) } else { SecureField("Mot de passe", text: $odoo.password) } }
+                                .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.password)
                             Button { showKey.toggle() } label: { Image(systemName: showKey ? "eye.slash" : "eye").foregroundStyle(.secondary) }
                         }
                         .padding(.horizontal, 14).padding(.vertical, 12)
                         .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        Text("Stockée dans le trousseau sécurisé de l'iPhone, jamais dans les sauvegardes ni dans l'export JSON.").font(.caption2).foregroundStyle(.secondary)
+                        Text("Stocké dans le trousseau sécurisé de l'iPhone, jamais dans les sauvegardes ni dans l'export JSON.").font(.caption2).foregroundStyle(.secondary)
                     }
                     PrimaryButton(title: "Tester la connexion", icon: "bolt.horizontal.fill", busy: odoo.busy,
-                                  disabled: odoo.url.isEmpty || odoo.db.isEmpty || odoo.login.isEmpty || odoo.apiKey.isEmpty) { Task { await odoo.testConnection() } }
-                    if !odoo.status.isEmpty { Text(odoo.status).font(.footnote).foregroundStyle(odoo.status.hasPrefix("Connecté") ? Theme.route : Theme.warn) }
+                                  disabled: odoo.url.isEmpty || odoo.db.isEmpty || odoo.login.isEmpty || odoo.password.isEmpty) { Task { await odoo.testConnection() } }
+                    if !odoo.status.isEmpty { Text(odoo.status).font(.footnote).foregroundStyle(odoo.status.hasPrefix("Connecté") || odoo.status.contains("trouvée") ? Theme.route : Theme.warn) }
                 }
 
                 FormCard(title: "Synchronisation du stock", icon: "arrow.triangle.2.circlepath", tint: Theme.route) {
@@ -53,10 +75,11 @@ struct OdooSettingsView: View {
 
                 FormCard(title: "Mode d'emploi", icon: "info.circle", tint: Theme.accent) {
                     Text("""
-                    1. Dans Odoo : votre profil → Préférences → Sécurité → Nouvelle clé API.
-                    2. Renseignez l'adresse, le nom de la base et votre e-mail ci-dessus.
-                    3. Odoo Online : l'API externe exige une formule qui l'autorise.
-                    4. Le compte doit avoir les droits Inventaire (et Fabrication pour imputer sur un OF).
+                    1. Saisissez l'adresse du serveur, par exemple 192.168.1.20:8080 (« http:// » est ajouté automatiquement sur le réseau local).
+                    2. Touchez « Rechercher les bases » puis choisissez votre base (ex. Tech). Si la liste est masquée par le serveur, tapez son nom.
+                    3. Renseignez l'e-mail et le mot de passe de votre compte Odoo : aucune clé API n'est nécessaire.
+                    4. Le compte doit avoir les droits Inventaire (et Fabrication pour imputer sur un OF). iOS demandera l'autorisation d'accès au réseau local.
+                    5. Seule exception : si la double authentification est active sur le compte, saisissez une clé API à la place du mot de passe.
                     """).font(.footnote).foregroundStyle(.secondary)
                 }
             }.padding(14)

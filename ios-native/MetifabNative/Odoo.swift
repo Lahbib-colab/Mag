@@ -2,7 +2,7 @@ import Foundation
 import Security
 import SwiftUI
 
-// MARK: - Trousseau (la clé API n'est jamais stockée en clair)
+// MARK: - Trousseau (le mot de passe / la clé n'est jamais stocké en clair)
 enum Keychain {
     static func set(_ value: String, for key: String) {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key, kSecAttrService as String: "com.metifab.odoo"]
@@ -64,7 +64,7 @@ struct OdooLogEntry: Codable, Identifiable {
     var ok: Bool
 }
 
-/// Client Odoo par API externe JSON-RPC (/jsonrpc) — authentification par clé API.
+/// Client Odoo par API externe JSON-RPC (/jsonrpc) — authentification par mot de passe du compte (une clé API reste acceptée à la même place).
 @MainActor
 final class Odoo: ObservableObject {
     private let d = UserDefaults.standard
@@ -72,7 +72,9 @@ final class Odoo: ObservableObject {
     @Published var url: String { didSet { d.set(url, forKey: "odoo.url"); uid = nil } }
     @Published var db: String { didSet { d.set(db, forKey: "odoo.db"); uid = nil } }
     @Published var login: String { didSet { d.set(login, forKey: "odoo.login"); uid = nil } }
-    @Published var apiKey: String { didSet { Keychain.set(apiKey, for: "apikey"); uid = nil } }
+    @Published var password: String { didSet { Keychain.set(password, for: "password"); uid = nil } }
+    @Published var databases: [String] = []
+    @Published var loadingDatabases = false
     @Published var busy = false
     @Published var status = ""
     @Published var serverVersion = ""
@@ -88,12 +90,12 @@ final class Odoo: ObservableObject {
         url = d.string(forKey: "odoo.url") ?? ""
         db = d.string(forKey: "odoo.db") ?? ""
         login = d.string(forKey: "odoo.login") ?? ""
-        apiKey = Keychain.get("apikey") ?? ""
+        password = Keychain.get("password") ?? Keychain.get("apikey") ?? ""
         lastSync = d.object(forKey: "odoo.lastSync") as? Date
         if let data = d.data(forKey: "odoo.log"), let l = try? JSONDecoder().decode([OdooLogEntry].self, from: data) { log = l }
     }
 
-    var isConfigured: Bool { enabled && !url.trimmingCharacters(in: .whitespaces).isEmpty && !db.isEmpty && !login.isEmpty && !apiKey.isEmpty }
+    var isConfigured: Bool { enabled && !url.trimmingCharacters(in: .whitespaces).isEmpty && !db.isEmpty && !login.isEmpty && !password.isEmpty }
 
     private func addLog(_ text: String, ok: Bool) {
         log.insert(OdooLogEntry(text: text, ok: ok), at: 0)
@@ -102,13 +104,50 @@ final class Odoo: ObservableObject {
     }
 
     // MARK: Transport
-    private func endpoint() throws -> URL {
+    /// Adresse normalisée. Sans préfixe : « http:// » pour une adresse du réseau local (IP, nom .local/.lan, port), sinon « https:// ».
+    private func baseURL() throws -> String {
         var s = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.isEmpty { throw OdooError("URL Odoo non renseignée.") }
-        if !s.lowercased().hasPrefix("http") { s = "https://" + s }
+        if s.isEmpty { throw OdooError("Adresse du serveur non renseignée.") }
+        if !s.lowercased().hasPrefix("http") {
+            let host = s.split(separator: "/").first.map(String.init) ?? s
+            let name = host.split(separator: ":").first.map(String.init) ?? host
+            let isIP = name.split(separator: ".").count == 4 && name.split(separator: ".").allSatisfy { Int($0) != nil }
+            let local = isIP || host.contains(":") || name.hasSuffix(".local") || name.hasSuffix(".lan") || !name.contains(".")
+            s = (local ? "http://" : "https://") + s
+        }
         while s.hasSuffix("/") { s.removeLast() }
-        guard let u = URL(string: s + "/jsonrpc") else { throw OdooError("URL Odoo invalide.") }
+        return s
+    }
+
+    private func endpoint() throws -> URL {
+        guard let u = URL(string: try baseURL() + "/jsonrpc") else { throw OdooError("Adresse du serveur invalide.") }
         return u
+    }
+
+    /// Liste les bases de données du serveur (si le serveur n'a pas masqué cette liste).
+    func loadDatabases() async {
+        loadingDatabases = true; defer { loadingDatabases = false }
+        do {
+            var list: [String] = []
+            if let r = try? await rpc(service: "db", method: "list", args: []) as? [String] { list = r }
+            if list.isEmpty {
+                var req = URLRequest(url: URL(string: try baseURL() + "/web/database/list")!)
+                req.httpMethod = "POST"; req.timeoutInterval = 15
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.httpBody = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "method": "call", "params": [String: Any]()])
+                let (data, _) = try await URLSession.shared.data(for: req)
+                if let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let r = o["result"] as? [String] { list = r }
+            }
+            databases = list.sorted()
+            if list.isEmpty { status = "Le serveur ne publie pas la liste des bases : saisissez son nom." }
+            else {
+                status = "\(list.count) base(s) trouvée(s)."
+                if db.isEmpty || !list.contains(db), list.count == 1 { db = list[0] }
+            }
+        } catch {
+            databases = []
+            status = "Serveur injoignable : \(error.localizedDescription)"
+        }
     }
 
     private func rpc(service: String, method: String, args: [Any]) async throws -> Any {
@@ -134,14 +173,14 @@ final class Odoo: ObservableObject {
 
     private func ensureUID() async throws -> Int {
         if let u = uid { return u }
-        let r = try await rpc(service: "common", method: "authenticate", args: [db, login, apiKey, [String: Any]()])
+        let r = try await rpc(service: "common", method: "authenticate", args: [db, login, password, [String: Any]()])
         if let n = r as? Int, n > 0 { uid = n; return n }
-        throw OdooError("Authentification refusée : vérifiez la base, l'identifiant et la clé API.")
+        throw OdooError("Connexion refusée : vérifiez la base, l'e-mail et le mot de passe. (Si la double authentification est active sur ce compte, saisissez une clé API à la place du mot de passe.)")
     }
 
     private func call(_ model: String, _ method: String, _ args: [Any], _ kw: [String: Any] = [:]) async throws -> Any {
         let u = try await ensureUID()
-        return try await rpc(service: "object", method: "execute_kw", args: [db, u, apiKey, model, method, args, kw])
+        return try await rpc(service: "object", method: "execute_kw", args: [db, u, password, model, method, args, kw])
     }
 
     // MARK: Utilitaires de lecture
