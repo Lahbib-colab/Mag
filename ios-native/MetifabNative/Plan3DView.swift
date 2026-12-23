@@ -1355,7 +1355,8 @@ struct SceneBuilder {
             let binM = pbr(UIColor(white: 0.46, alpha: 1), metal: 0.02, rough: 0.75)
             let inM = pbr(UIColor(white: 0.30, alpha: 1), metal: 0.02, rough: 0.85)
             let slot = (zw - 4) / 5
-            let bw = slot * 0.9, bd = max(4, (zh - 4) * 0.88)
+            // Bac standard 600×400×300 : le grand côté (étiquette) fait face à l'allée
+            let bw = slot * 0.94, bd = max(3, min(bw * 0.68, (zh - 4) * 0.9))
             let wt: CGFloat = 0.45
             for li in 0..<n {
                 var list = perLevel[li] ?? []
@@ -1363,7 +1364,7 @@ struct SceneBuilder {
                 let managed = list.contains { $0.slot >= 0 }
                 let stacks = managed ? (list.map { $0.stack }.max() ?? 0) + 1 : 1
                 let baseY0 = 3 + CGFloat(li) * lh + 1.15
-                let bh = max(3, min(7.5, (lh - 3.0) / CGFloat(stacks) - 0.25))
+                let bh = max(2.5, min(bw * 0.5, (lh - 3.0) / CGFloat(stacks) - 0.25))
                 var cells: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
                 if managed { cells = list.map { ($0.slot, $0.stack, $0) } }
                 else { for idx in 0..<5 { cells.append((idx, 0, idx < list.count ? list[idx] : nil)) } }
@@ -1385,7 +1386,7 @@ struct SceneBuilder {
                         put(box(wt, bh, bd, wallM, chamfer: 0.15), x + sd * (bw / 2 - wt / 2), baseY + bh / 2, 0, to: c)
                     }
                     guard let sp = sp else { continue }
-                    let pw = bw * 0.62, ph = min(bh * 0.62, 3.6)
+                    let pw = min(bw * 0.7, bh * 0.62 * 2.13), ph = pw / 2.13
                     let img = SceneBuilder.labelImage(sp.extra > 0 ? "\(sp.code) +\(sp.extra)" : sp.code)
                     for sd in [CGFloat(1), CGFloat(-1)] {
                         let pl = SCNPlane(width: pw, height: ph)
