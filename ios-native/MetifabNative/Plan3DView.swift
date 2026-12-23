@@ -33,12 +33,12 @@ enum ViewPreset: String, CaseIterable, Identifiable {
 }
 
 struct CameraCommand: Equatable {
-    enum Kind: Equatable { case iso, top, front, focus, rotL, rotR, tiltUp, tiltDown, preset(ViewPreset), snapshot, photo }
+    enum Kind: Equatable { case iso, top, front, focus, shelfFront, rotL, rotR, tiltUp, tiltDown, preset(ViewPreset), snapshot, photo }
     var id = UUID()
     var kind: Kind
 }
 
-struct CartonSpec: Hashable { var level: Int; var status: Int; var seed: Int; var code: String = "" }
+struct CartonSpec: Hashable { var level: Int; var status: Int; var seed: Int; var code: String = ""; var loc: String = ""; var hl: Bool = false }
 
 struct SceneOptions: Equatable {
     var shadows = true, props = true, bloom = true, labels = true
@@ -71,13 +71,21 @@ struct Plan3DView: View {
     @State private var scrubbing = false
     @State private var hudStamp = UUID()
 
+    /// La pièce visée par l'itinéraire / « Voir » : son libellé commence par son emplacement.
+    private func isTarget(_ it: Item, zone: Zone) -> Bool {
+        guard nav.highlightZoneId == zone.id, !it.loc.isEmpty, let l = nav.highlightLabel, l.hasPrefix(it.loc) else { return false }
+        let rest = l.dropFirst(it.loc.count)
+        guard let ch = rest.first else { return true }
+        return !(ch.isLetter || ch.isNumber || ch == "-")
+    }
+
     private func cartons(for floor: Floor) -> [String: [CartonSpec]] {
         var out: [String: [CartonSpec]] = [:]
         for it in store.items {
             guard let m = store.match(it.loc), m.floor.id == floor.id else { continue }
             let li = m.level.flatMap { lv in m.zone.levels.firstIndex(where: { $0.id == lv.id }) } ?? 0
             let status = it.done ? 1 : (it.qty <= 1 ? 2 : 0)
-            out[m.zone.id, default: []].append(CartonSpec(level: li, status: status, seed: it.id, code: it.code))
+            out[m.zone.id, default: []].append(CartonSpec(level: li, status: status, seed: it.id, code: it.code, loc: it.loc, hl: isTarget(it, zone: m.zone)))
         }
         return out
     }
@@ -418,7 +426,8 @@ struct Plan3DView: View {
                     Section("Affichage") {
                         Button { settings.ortho3D.toggle(); Haptics.tap() } label: { Label("Projection orthographique", systemImage: settings.ortho3D ? "checkmark" : "perspective") }
                         Button { settings.autoOrbit.toggle(); Haptics.tap() } label: { Label("Rotation automatique", systemImage: settings.autoOrbit ? "checkmark" : "rotate.3d") }
-                        if nav.highlightZoneId != nil { Button { Haptics.tap(); command = CameraCommand(kind: .focus) } label: { Label("Cadrer la cible", systemImage: "scope") } }
+                        if nav.highlightZoneId != nil { Button { Haptics.tap(); command = CameraCommand(kind: .focus) } label: { Label("Cadrer la cible", systemImage: "scope") }
+                            Button { Haptics.tap(); command = CameraCommand(kind: .shelfFront) } label: { Label("Vue de face de l'étagère", systemImage: "rectangle.split.3x1") } }
                     }
                 } label: { ClusterIcon(icon: "cube.transparent", tint: (settings.ortho3D || settings.autoOrbit) ? Theme.accent : nil) }
                 .accessibilityLabel("Vues et affichage")
@@ -559,6 +568,7 @@ struct SceneContainer: UIViewRepresentable {
         var signature = ""
         var lastHighlight: String?
         var lastCommand: UUID?
+        var lastLegs: [RouteLeg] = []
         var autoOrbit = false
         var freeOrbit = false
         var ortho = false
@@ -776,6 +786,7 @@ struct SceneContainer: UIViewRepresentable {
             case .snapshot: renderHD()
             case .photo: if let v = view, let cap = PTExtract.capture(view: v, ambiance: ambiance) { onPhoto(cap) }
             case .focus: if let h = highlight { focus(zoneId: h) } else { run(.iso, highlight: nil) }
+            case .shelfFront: if let h = highlight { frontOnShelf(zoneId: h) } else { run(.iso, highlight: nil) }
             }
         }
 
@@ -894,6 +905,19 @@ struct SceneContainer: UIViewRepresentable {
         /// Remet la vue d'aplomb (alignée sur les axes) quand on quitte la rotation libre.
         func snapView() { animate(target: target, yaw: snappedYaw(), pitch: min(.pi / 2, max(0, pitch)), dist: dist, duration: 0.5) }
 
+        /// Vue de face de l'étagère ciblée, depuis l'allée par laquelle arrive l'itinéraire.
+        func frontOnShelf(zoneId: String) {
+            guard let z = zones[zoneId], let c = centers[zoneId] else { return }
+            let th = Float(-z.rot * Double.pi / 180)
+            var ny = th
+            if let l = lastLegs.last, l.points.count > 1 {
+                let p = l.points[l.points.count - 2]
+                let dot = (Float(p.x) - c.x) * sin(th) + (Float(p.y) - c.z) * cos(th)
+                if dot < 0 { ny = th + .pi }
+            }
+            animate(target: SCNVector3(c.x, 14, c.z), yaw: ny, pitch: 0.22, dist: max(80, Float(z.w) * 1.25))
+        }
+
         func focus(zoneId: String) {
             guard let c = centers[zoneId] else { return }
             animate(target: c, yaw: yaw, pitch: max(0.6, pitch), dist: min(dist, 170))
@@ -921,6 +945,7 @@ struct SceneContainer: UIViewRepresentable {
             let b = SceneBuilder(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: level, label: label, legs: legs, opts: opts)
             let scene = b.build()
             ambiance = opts.ambiance
+            lastLegs = legs
             zones = Dictionary(floor.zones.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             centers = b.centers
             floorCenter = SCNVector3(Float(b.W / 2), 0, Float(b.D / 2))
@@ -1006,6 +1031,46 @@ struct SceneBuilder {
         let g = SCNBox(width: w, height: h, length: l, chamferRadius: min(chamfer, min(w, h, l) / 2.5))
         g.materials = [m]
         return SCNNode(geometry: g)
+    }
+
+    private static var labelCache: [String: UIImage] = [:]
+
+    /// Étiquette blanche : code-barres + code article en noir.
+    static func labelImage(_ code: String) -> UIImage {
+        if let i = labelCache[code] { return i }
+        let size = CGSize(width: 320, height: 150)
+        let img = UIGraphicsImageRenderer(size: size).image { ctx in
+            let g = ctx.cgContext
+            UIColor.white.setFill(); UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 10).fill()
+            UIColor(white: 0.75, alpha: 1).setStroke(); g.setLineWidth(3); UIBezierPath(roundedRect: CGRect(x: 1.5, y: 1.5, width: size.width - 3, height: size.height - 3), cornerRadius: 9).stroke()
+            UIColor.black.setFill()
+            var h = UInt32(truncatingIfNeeded: code.unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) })
+            var x: CGFloat = 26
+            while x < size.width - 26 {
+                h = h &* 1664525 &+ 1013904223
+                let w = CGFloat(2 + (h >> 28) % 4)
+                if x + w > size.width - 26 { break }
+                g.fill(CGRect(x: x, y: 14, width: w, height: 48))
+                x += w + CGFloat(2 + (h >> 24) % 3)
+            }
+            let ps = NSMutableParagraphStyle(); ps.alignment = .center
+            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.monospacedDigitSystemFont(ofSize: 54, weight: .bold), .foregroundColor: UIColor.black, .paragraphStyle: ps]
+            (code as NSString).draw(in: CGRect(x: 6, y: 74, width: size.width - 12, height: 66), withAttributes: attrs)
+        }
+        labelCache[code] = img
+        return img
+    }
+
+    /// Pastille orange de localisation au-dessus du bac ciblé.
+    static func tagImage(_ text: String) -> UIImage {
+        let size = CGSize(width: 480, height: 138)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 44).fill()
+            let ps = NSMutableParagraphStyle(); ps.alignment = .center
+            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 72, weight: .heavy), .foregroundColor: UIColor.white, .paragraphStyle: ps]
+            (text as NSString).draw(in: CGRect(x: 10, y: 24, width: size.width - 20, height: 90), withAttributes: attrs)
+        }
     }
 
     private func put(_ n: SCNNode, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat, to p: SCNNode) { n.position = v3(x, y, z); p.addChildNode(n) }
@@ -1270,45 +1335,64 @@ struct SceneBuilder {
         put(box(zw - 1.6, 2.2, 1.0, beamM, chamfer: 0.2), 0, height - 1, -zh / 2 + 0.9, to: c)
         put(box(zw - 1.6, 2.2, 1.0, beamM, chamfer: 0.2), 0, height - 1, zh / 2 - 0.9, to: c)
 
-        // Bacs gris foncé : 5 par étagère, étiquette blanche (code article en noir) sur la face avant
+        // Bacs gris : 5 par étagère, étiquette blanche (code-barres + code article noir) sur les faces avant/arrière
         if opts.props {
             var perLevel: [Int: [CartonSpec]] = [:]
             for s in cartons[z.id] ?? [] { perLevel[min(s.level, n - 1), default: []].append(s) }
-            let binM = pbr(UIColor(white: 0.20, alpha: 1), metal: 0.05, rough: 0.7)
-            let rimM = pbr(UIColor(white: 0.13, alpha: 1), metal: 0.05, rough: 0.6)
-            let plateM = pbr(.white, rough: 0.5)
+            let binM = pbr(UIColor(white: 0.46, alpha: 1), metal: 0.02, rough: 0.75)
+            let inM = pbr(UIColor(white: 0.30, alpha: 1), metal: 0.02, rough: 0.85)
             let slot = (zw - 4) / 5
-            let bw = slot * 0.88, bd = max(4, (zh - 4) * 0.86)
+            let bw = slot * 0.9, bd = max(4, (zh - 4) * 0.88)
+            let wt: CGFloat = 0.45
             for li in 0..<n {
-                let list = perLevel[li] ?? []
+                var list = perLevel[li] ?? []
+                if let hi = list.firstIndex(where: { $0.hl }), hi >= 5 { list.swapAt(hi, 4) }
                 let baseY = 3 + CGFloat(li) * lh + 1.15
                 let bh = max(3, min(lh - 3.5, 7.5))
                 for idx in 0..<5 {
                     let x = -zw / 2 + 2 + slot * (CGFloat(idx) + 0.5)
-                    put(box(bw, bh, bd, binM, chamfer: 0.4), x, baseY + bh / 2, 0, to: c)
-                    put(box(bw * 0.9, 0.35, bd * 0.9, rimM, chamfer: 0.1), x, baseY + bh + 0.05, 0, to: c)
-                    guard idx < list.count else { continue }
-                    let sp = list[idx]
-                    let pw = bw * 0.84, ph = min(bh * 0.62, 3.4)
-                    for side in [CGFloat(1), CGFloat(-1)] {
-                        let plate = box(pw, ph, 0.14, plateM, chamfer: 0.05)
-                        put(plate, x, baseY + bh * 0.55, side * (bd / 2 + 0.08), to: c)
-                        let t = SCNText(string: sp.code, extrusionDepth: 0.05)
-                        t.font = UIFont.boldSystemFont(ofSize: 3); t.flatness = 0.2
-                        t.firstMaterial = pbr(.black, metal: 0, rough: 0.9)
-                        let tn = SCNNode(geometry: t)
-                        let (mn, mx) = tn.boundingBox
-                        tn.pivot = SCNMatrix4MakeTranslation((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, 0)
-                        let k = Float(min(pw * 0.9 / max(0.1, CGFloat(mx.x - mn.x)), ph * 0.7 / max(0.1, CGFloat(mx.y - mn.y)), 1))
-                        tn.scale = SCNVector3(k, k, 1)
-                        if side < 0 { tn.eulerAngles = v3(0, .pi, 0) }
-                        tn.position = v3(0, 0, side * 0.09)
-                        plate.addChildNode(tn)
+                    let sp: CartonSpec? = idx < list.count ? list[idx] : nil
+                    let isHi = sp?.hl ?? false
+                    let wallM: SCNMaterial
+                    if isHi {
+                        wallM = pbr(UIColor(red: 1, green: 0.6, blue: 0.15, alpha: 1), metal: 0.05, rough: 0.5, emissive: hl)
+                        wallM.emission.intensity = 0.8
+                        wallM.emission.intensity = 0.8
+                    } else { wallM = binM }
+                    put(box(bw, wt, bd, wallM, chamfer: 0.1), x, baseY + wt / 2, 0, to: c)
+                    put(box(bw - 2 * wt, 0.1, bd - 2 * wt, inM, chamfer: 0.02), x, baseY + wt + 0.05, 0, to: c)
+                    for sd in [CGFloat(1), CGFloat(-1)] {
+                        put(box(bw, bh, wt, wallM, chamfer: 0.15), x, baseY + bh / 2, sd * (bd / 2 - wt / 2), to: c)
+                        put(box(wt, bh, bd, wallM, chamfer: 0.15), x + sd * (bw / 2 - wt / 2), baseY + bh / 2, 0, to: c)
                     }
-                    let col: UIColor = sp.status == 1 ? UIColor(red: 0.30, green: 0.75, blue: 0.40, alpha: 1)
-                        : (sp.status == 2 ? UIColor(red: 0.95, green: 0.62, blue: 0.15, alpha: 1) : UIColor(red: 0.25, green: 0.55, blue: 0.95, alpha: 1))
-                    for side in [CGFloat(1), CGFloat(-1)] {
-                        put(box(pw, 0.5, 0.14, pbr(col, rough: 0.5, emissive: col.withAlphaComponent(0.35)), chamfer: 0.05), x, baseY + bh * 0.55 - ph / 2 - 0.45, side * (bd / 2 + 0.08), to: c)
+                    guard let sp = sp else { continue }
+                    let pw = bw * 0.62, ph = min(bh * 0.62, 3.6)
+                    let img = SceneBuilder.labelImage(sp.code)
+                    for sd in [CGFloat(1), CGFloat(-1)] {
+                        let pl = SCNPlane(width: pw, height: ph)
+                        let lm = SCNMaterial(); lm.lightingModel = .constant; lm.diffuse.contents = img
+                        pl.materials = [lm]
+                        let pn = SCNNode(geometry: pl)
+                        pn.position = v3(x, baseY + bh * 0.5, sd * (bd / 2 + 0.03))
+                        if sd < 0 { pn.eulerAngles = v3(0, .pi, 0) }
+                        c.addChildNode(pn)
+                    }
+                    if isHi {
+                        let halo = box(bw + 1.2, bh + 1.2, bd + 1.2, pbr(hl, rough: 0.5, emissive: hl, alpha: 0.28), chamfer: 0.3)
+                        halo.position = v3(x, baseY + bh / 2, 0)
+                        if let hm = halo.geometry?.firstMaterial { hm.writesToDepthBuffer = false
+                            halo.runAction(.repeatForever(.customAction(duration: 1.2) { _, t in hm.transparency = 0.35 + 0.35 * CGFloat(0.5 + 0.5 * sin(Double(t) / 1.2 * 2 * .pi)) })) }
+                        c.addChildNode(halo)
+                        let tagImg = SceneBuilder.tagImage(sp.loc.isEmpty ? sp.code : sp.loc)
+                        let tp = SCNPlane(width: 16, height: 4.6)
+                        let tm = SCNMaterial(); tm.lightingModel = .constant; tm.diffuse.contents = tagImg
+                        tm.readsFromDepthBuffer = false; tm.writesToDepthBuffer = false
+                        tp.materials = [tm]
+                        let tn = SCNNode(geometry: tp)
+                        tn.renderingOrder = 300
+                        tn.position = v3(x, baseY + bh + 4.2, bd / 2 + 2)
+                        tn.constraints = [SCNBillboardConstraint()]
+                        c.addChildNode(tn)
                     }
                 }
             }
