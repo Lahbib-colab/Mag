@@ -1,3 +1,4 @@
+import CoreImage
 import SwiftUI
 import SceneKit
 import Metal
