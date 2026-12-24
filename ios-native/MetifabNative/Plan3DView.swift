@@ -1440,7 +1440,7 @@ struct SceneBuilder {
                 for cell in cells {
                     let idx = max(0, min(4, cell.slot))
                     let baseY = baseY0 + CGFloat(cell.stack) * (bh + 0.2)
-                    let x = -L / 2 + 2 + slot * (CGFloat(idx) + 0.5)
+                    let x = sgn * (-L / 2 + 2 + slot * (CGFloat(idx) + 0.5))   // colonne 1 à gauche, vu depuis l'allée
                     let sp = cell.sp
                     let isHi = sp?.hl ?? false
                     let wallM: SCNMaterial

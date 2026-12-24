@@ -20,7 +20,7 @@ struct BinManagerView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .listRowBackground(Color.clear)
-                ForEach(z.levels) { lv in
+                ForEach(z.levels.reversed()) { lv in
                     Section {
                         grid(z, lv)
                             .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
@@ -148,7 +148,7 @@ struct BinManagerView: View {
                     Button { editBin = BinRef(id: b.id) } label: { Label("Modifier", systemImage: "pencil") }
                     Button { moving = b.id } label: { Label("Déplacer (toucher la destination)", systemImage: "arrow.up.and.down.and.arrow.left.and.right") }
                     Menu {
-                        ForEach(z.levels) { l2 in
+                        ForEach(z.levels.reversed()) { l2 in
                             Button(l2.label) { let ok = store.moveBinToLevel(b.id, levelId: l2.id); say(ok ? "Bac déplacé vers \(l2.label)" : "\(l2.label) est pleine") }
                         }
                     } label: { Label("Vers l'étagère…", systemImage: "square.stack.3d.up") }
@@ -202,7 +202,7 @@ struct BinEditor: View {
                     Section("Bac") {
                         TextField("Nom du bac", text: $name).onSubmit { store.renameBin(b.id, name) }
                         Picker("Étagère", selection: Binding(get: { b.levelId }, set: { move(b, level: $0) })) {
-                            ForEach(z.levels) { Text($0.label).tag($0.id) }
+                            ForEach(z.levels.reversed()) { Text($0.label).tag($0.id) }
                         }
                         Picker("Colonne", selection: Binding(get: { b.slot }, set: { store.moveBin(b.id, levelId: b.levelId, slot: $0, stack: b.stack) })) {
                             ForEach(0..<Store.binSlots, id: \.self) { Text("\($0 + 1)").tag($0) }

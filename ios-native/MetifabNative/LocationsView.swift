@@ -166,7 +166,7 @@ struct RackDetailView: View {
                     Button { qrText = z.id } label: { Label("QR code du rack", systemImage: "qrcode") }
                 }
                 .listRowBackground(Theme.card)
-                ForEach(z.levels) { lv in
+                ForEach(z.levels.reversed()) { lv in   // comme le vrai rack : E en haut, A en bas
                     Section {
                         let list = store.items(inRack: z.id).filter { store.match($0.loc)?.level?.id == lv.id }
                         if list.isEmpty { Text("Vide").foregroundStyle(.secondary) }
