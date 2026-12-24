@@ -146,7 +146,7 @@ struct SettingsView: View {
                 }
 
                 Section("À propos") {
-                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
+                    LabeledContent("Version", value: appVersion)
                     Text("Metifab — gestion de magasin, plans 2D/3D et itinéraires.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -169,4 +169,12 @@ struct SettingsView: View {
             }
         }
     }
+}
+
+/// Version affichée dans les réglages : identique à celle indiquée sur GitHub, ex. « 3.8.0 (48) ».
+private var appVersion: String {
+    let i = Bundle.main.infoDictionary
+    let v = i?["CFBundleShortVersionString"] as? String ?? "?"
+    let b = i?["CFBundleVersion"] as? String ?? "?"
+    return "\(v) (\(b))"
 }
