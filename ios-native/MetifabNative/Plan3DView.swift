@@ -1080,6 +1080,50 @@ struct SceneBuilder {
         return img
     }
 
+    private static var faceCache: [String: UIImage] = [:]
+
+    /// Face avant d'un bac plastique : bourrelet, poignée en creux, nervures, étiquette blanche (QR + code).
+    static func crateFace(code: String?, extra: Int, aspect: CGFloat, hi: Bool) -> UIImage {
+        let asp = (aspect * 20).rounded() / 20
+        let key = "\(code ?? "-")|\(extra)|\(asp)|\(hi)"
+        if let i = faceCache[key] { return i }
+        let w: CGFloat = 640, h = max(200, min(520, w * asp))
+        let img = UIGraphicsImageRenderer(size: CGSize(width: w, height: h)).image { ctx in
+            let g = ctx.cgContext
+            let top = hi ? UIColor(red: 1, green: 0.68, blue: 0.28, alpha: 1) : UIColor(white: 0.60, alpha: 1)
+            let bot = hi ? UIColor(red: 0.95, green: 0.50, blue: 0.10, alpha: 1) : UIColor(white: 0.46, alpha: 1)
+            let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [top.cgColor, bot.cgColor] as CFArray, locations: [0, 1])!
+            g.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 0, y: h), options: [])
+            let dark = UIColor.black.withAlphaComponent(0.28), light = UIColor.white.withAlphaComponent(0.28)
+            // bourrelet supérieur
+            light.setFill(); g.fill(CGRect(x: 0, y: 0, width: w, height: h * 0.05))
+            dark.setFill(); g.fill(CGRect(x: 0, y: h * 0.17, width: w, height: 4))
+            light.setFill(); g.fill(CGRect(x: 0, y: h * 0.17 + 4, width: w, height: 3))
+            // poignée en creux
+            let hr = CGRect(x: w * 0.33, y: h * 0.07, width: w * 0.34, height: h * 0.085)
+            UIColor.black.withAlphaComponent(0.55).setFill(); UIBezierPath(roundedRect: hr, cornerRadius: 8).fill()
+            light.setFill(); g.fill(CGRect(x: hr.minX + 6, y: hr.maxY, width: hr.width - 12, height: 3))
+            // nervures verticales et latérales
+            for fx in [0.035, 0.11, 0.89, 0.965] as [CGFloat] {
+                dark.setFill(); g.fill(CGRect(x: w * fx, y: h * 0.19, width: 4, height: h * 0.72))
+                light.setFill(); g.fill(CGRect(x: w * fx + 4, y: h * 0.19, width: 3, height: h * 0.72))
+            }
+            // nervure basse + pied
+            dark.setFill(); g.fill(CGRect(x: 0, y: h * 0.93, width: w, height: 4))
+            UIColor.black.withAlphaComponent(0.35).setFill(); g.fill(CGRect(x: 0, y: h * 0.96, width: w, height: h * 0.04))
+            // étiquette
+            if let code = code {
+                let lab = labelImage(code, extra: extra)
+                let lh = h * 0.50, lw = min(w * 0.56, lh * 400 / 230)
+                let r = CGRect(x: (w - lw) / 2, y: h * 0.40, width: lw, height: lw * 230 / 400)
+                g.setShadow(offset: CGSize(width: 0, height: 2), blur: 4, color: UIColor.black.withAlphaComponent(0.35).cgColor)
+                lab.draw(in: r)
+            }
+        }
+        faceCache[key] = img
+        return img
+    }
+
     /// Pastille orange de localisation au-dessus du bac ciblé.
     static func tagImage(_ text: String) -> UIImage {
         let size = CGSize(width: 480, height: 138)
@@ -1372,7 +1416,6 @@ struct SceneBuilder {
             var perLevel: [Int: [CartonSpec]] = [:]
             for s in cartons[z.id] ?? [] { perLevel[min(s.level, n - 1), default: []].append(s) }
             let binM = pbr(UIColor(white: 0.50, alpha: 1), metal: 0, rough: 0.8)
-            let slotDark = pbr(UIColor(white: 0.30, alpha: 1), metal: 0, rough: 0.9)
             let inM = pbr(UIColor(white: 0.30, alpha: 1), metal: 0.02, rough: 0.85)
             let slot = (L - 4) / 5
             // Bac standard 600×400×300 : le grand côté (étiquette) fait face à l'allée
@@ -1410,22 +1453,18 @@ struct SceneBuilder {
                         put(box(wt, bh, bd, wallM, chamfer: 0.15), x + sd * (bw / 2 - wt / 2), baseY + bh / 2, zc, to: bc)
                     }
                     put(box(bw + 0.3, 0.45, bd + 0.3, wallM, chamfer: 0.12), x, baseY + bh - 0.2, zc, to: c)          // bourrelet supérieur
+                    let faceTex = SceneBuilder.crateFace(code: sp?.code, extra: sp?.extra ?? 0, aspect: bh / bw, hi: isHi)
                     for sd in (sides.back ? [sgn, -sgn] : [sgn]) {
-                        put(box(bw + 0.14, 0.3, 0.2, wallM, chamfer: 0.05), x, baseY + bh * 0.2, zc + sd * (bd / 2 + 0.05), to: c)   // nervure basse
-                        put(box(bw * 0.3, bh * 0.14, 0.12, slotDark, chamfer: 0.03), x, baseY + bh * 0.78, zc + sd * (bd / 2 + 0.03), to: c)   // poignée
+                        let pl = SCNPlane(width: bw, height: bh)
+                        let fm = SCNMaterial(); fm.lightingModel = .physicallyBased
+                        fm.diffuse.contents = faceTex; fm.roughness.contents = 0.85; fm.metalness.contents = 0.0
+                        pl.materials = [fm]
+                        let pn = SCNNode(geometry: pl)
+                        pn.position = v3(x, baseY + bh / 2, zc + sd * (bd / 2 + 0.04))
+                        if sd < 0 { pn.eulerAngles = v3(0, .pi, 0) }
+                        c.addChildNode(pn)
                     }
                     guard let sp = sp else { continue }
-                    let pw = min(bw * 0.62, bh * 0.66 * 1.74), ph = pw / 1.74
-                    let img = SceneBuilder.labelImage(sp.code, extra: sp.extra)
-                    for sd in (sides.back ? [sgn, -sgn] : [sgn]) {
-                        let pl = SCNPlane(width: pw, height: ph)
-                        let lm = SCNMaterial(); lm.lightingModel = .constant; lm.diffuse.contents = img
-                        pl.materials = [lm]
-                        let pn = SCNNode(geometry: pl)
-                        pn.position = v3(x, baseY + bh * 0.36, zc + sd * (bd / 2 + 0.03))
-                        if sd < 0 { pn.eulerAngles = v3(0, .pi, 0) }
-                        bc.addChildNode(pn)
-                    }
                     if isHi {
                         let halo = box(bw + 1.2, bh + 1.2, bd + 1.2, pbr(hl, rough: 0.5, emissive: hl, alpha: 0.28), chamfer: 0.3)
                         halo.position = v3(x, baseY + bh / 2, zc)

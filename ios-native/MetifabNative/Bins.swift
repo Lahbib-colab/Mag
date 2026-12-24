@@ -7,6 +7,7 @@ struct BinManagerView: View {
     @State private var editBin: BinRef?
     @State private var pickFor: Item?
     @State private var toast: String?
+    @State private var moving: String?
 
     struct BinRef: Identifiable { var id: String }
 
@@ -60,6 +61,18 @@ struct BinManagerView: View {
             .navigationTitle("Bacs · \(z.label)")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { store.materializeBins(rack: z) }
+            .overlay(alignment: .top) {
+                if let m = moving, let mb = store.bin(m) {
+                    HStack {
+                        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+                        Text("Touchez la case ou l'étagère de destination pour « \(mb.name) »").font(.footnote.weight(.semibold))
+                        Spacer(minLength: 6)
+                        Button("Annuler") { moving = nil }.font(.footnote.weight(.bold))
+                    }
+                    .padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12).padding(.top, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let t = toast {
                     Label(t, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold))
@@ -68,10 +81,15 @@ struct BinManagerView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .sheet(item: $editBin) { r in BinEditor(binId: r.id) }
+            .sheet(item: $editBin) { r in BinEditor(binId: r.id, onMove: { moving = r.id }) }
         } else {
             ContentUnavailableView("Rack introuvable", systemImage: "questionmark.folder")
         }
+    }
+
+    private func drop(_ id: String, _ lv: Level, _ sl: Int, _ st: Int) {
+        store.moveBin(id, levelId: lv.id, slot: sl, stack: st); moving = nil; Haptics.tap()
+        say("Bac déplacé vers \(lv.label) · colonne \(sl + 1)")
     }
 
     private func say(_ t: String) {
@@ -93,6 +111,9 @@ struct BinManagerView: View {
             }
             Rectangle().fill(Color.orange.opacity(0.7)).frame(height: 10).clipShape(Capsule())   // la lisse : y déposer = première case libre
                 .overlay { Text("Déposer ici").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.8)) }
+        }
+        .onTapGesture {
+            if let m = moving { let ok = store.moveBinToLevel(m, levelId: lv.id); moving = nil; say(ok ? "Bac déplacé vers \(lv.label)" : "\(lv.label) est pleine") }
         }
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, store.bin(id)?.rackId == z.id else { return false }
@@ -125,6 +146,12 @@ struct BinManagerView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
                 .contextMenu {
                     Button { editBin = BinRef(id: b.id) } label: { Label("Modifier", systemImage: "pencil") }
+                    Button { moving = b.id } label: { Label("Déplacer (toucher la destination)", systemImage: "arrow.up.and.down.and.arrow.left.and.right") }
+                    Menu {
+                        ForEach(z.levels) { l2 in
+                            Button(l2.label) { let ok = store.moveBinToLevel(b.id, levelId: l2.id); say(ok ? "Bac déplacé vers \(l2.label)" : "\(l2.label) est pleine") }
+                        }
+                    } label: { Label("Vers l'étagère…", systemImage: "square.stack.3d.up") }
                     Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot - 1, stack: b.stack) } label: { Label("Décaler à gauche", systemImage: "arrow.left") }
                     Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot + 1, stack: b.stack) } label: { Label("Décaler à droite", systemImage: "arrow.right") }
                     Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: b.stack + 1) } label: { Label("Superposer (monter)", systemImage: "arrow.up") }
@@ -132,13 +159,18 @@ struct BinManagerView: View {
                     Button(role: .destructive) { store.deleteBin(b.id) } label: { Label("Supprimer", systemImage: "trash") }
                 }
                 .draggable(b.id) { Text(b.name).font(.caption.bold()).padding(10).background(Color(white: 0.45), in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(.white) }
-                .onTapGesture { Haptics.tap(); editBin = BinRef(id: b.id) }
+                .overlay { if moving == b.id { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange, lineWidth: 3) } }
+                .onTapGesture {
+                    Haptics.tap()
+                    if let m = moving { if m != b.id { drop(m, lv, sl, st) } else { moving = nil } } else { editBin = BinRef(id: b.id) }
+                }
             } else {
                 Image(systemName: "plus").font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 62)
                     .background(RoundedRectangle(cornerRadius: 7).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary.opacity(0.5)))
                     .contentShape(Rectangle())
                     .onTapGesture {
+                        if let m = moving { drop(m, lv, sl, st); return }
                         if let nb = store.addBin(rack: z.id, levelId: lv.id, slot: sl, stack: st) { Haptics.tap(); editBin = BinRef(id: nb.id) }
                     }
             }
@@ -155,6 +187,7 @@ struct BinEditor: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     let binId: String
+    var onMove: (() -> Void)? = nil
     @State private var name = ""
     @State private var newDesignation = ""
     @State private var newCode = ""
@@ -179,6 +212,7 @@ struct BinEditor: View {
                         }
                     }
                     let its = store.items(inBin: b.id)
+                    Section { Button { dismiss(); onMove?() } label: { Label("Déplacer sur une autre case ou étagère…", systemImage: "arrow.up.and.down.and.arrow.left.and.right") } }
                     Section("Articles dans ce bac (\(its.count))") {
                         if its.isEmpty { Text("Bac vide").foregroundStyle(.secondary) }
                         ForEach(its) { it in
