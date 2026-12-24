@@ -976,6 +976,14 @@ struct Plan2DView: View {
                 let strokeColor: Color = isSel ? (collide ? .red : Theme.accent) : (isHL ? Theme.highlight : Color.primary.opacity(0.22))
                 c.stroke(path, with: .color(isHL ? Theme.highlight.opacity(0.5 + 0.5 * pulse) : strokeColor), style: StrokeStyle(lineWidth: isSel ? 2.2 : (isHL ? 3 : 0.7), dash: isSel ? [5, 3] : []))
 
+                if z.isRack, rect.width <= 12, showLabels, max(rect.width, rect.height) > 12 {   // rack étroit : nom dans le sens de la longueur
+                    let long = max(rect.width, rect.height), short = min(rect.width, rect.height)
+                    var r = c
+                    r.translateBy(x: rect.midX, y: rect.midY)
+                    if rect.height > rect.width { r.rotate(by: .degrees(-90)) }
+                    let fs: CGFloat = max(5, min(12, min(short * 0.95, long * 0.38)))
+                    r.draw(Text(z.label).font(.system(size: fs, weight: .bold)).foregroundStyle(.white), at: .zero)
+                }
                 if z.isRack, rect.width > 12 {
                     let n = max(1, z.levels.count)
                     if n > 1 && rect.height > 30 {
