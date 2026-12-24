@@ -921,14 +921,14 @@ struct SceneContainer: UIViewRepresentable {
         /// Vue de face de l'étagère ciblée, depuis l'allée par laquelle arrive l'itinéraire.
         func frontOnShelf(zoneId: String) {
             guard let z = zones[zoneId], let c = centers[zoneId] else { return }
-            let th = Float(-z.rot * Double.pi / 180)
+            let th = Float(-z.rot * Double.pi / 180) + (z.h > z.w ? Float.pi / 2 : 0)
             var ny = th
             if let l = lastLegs.last, l.points.count > 1 {
                 let p = l.points[l.points.count - 2]
                 let dot = (Float(p.x) - c.x) * sin(th) + (Float(p.y) - c.z) * cos(th)
                 if dot < 0 { ny = th + .pi }
             }
-            animate(target: SCNVector3(c.x, 14, c.z), yaw: ny, pitch: 0.22, dist: max(80, Float(z.w) * 1.25))
+            animate(target: SCNVector3(c.x, 14, c.z), yaw: ny, pitch: 0.22, dist: max(80, Float(max(z.w, z.h)) * 1.25))
         }
 
         func focus(zoneId: String) {
@@ -1186,7 +1186,14 @@ struct SceneBuilder {
 
         switch z.type {
         case "room": room(z, container)
-        case "rack": rack(z, container, height: height, isHL: isHL, hl: hl)
+        case "rack":
+            if z.h > z.w {      // grand axe selon Z : on dessine le rack « couché » pour que les faces allée soient les grands côtés
+                var z2 = z; z2.w = z.h; z2.h = z.w
+                z2.x = z.x + z.w / 2 - z2.w / 2; z2.y = z.y + z.h / 2 - z2.h / 2
+                let inner = SCNNode(); inner.eulerAngles = v3(0, .pi / 2, 0)
+                container.addChildNode(inner)
+                rack(z2, inner, height: height, isHL: isHL, hl: hl, extra: .pi / 2)
+            } else { rack(z, container, height: height, isHL: isHL, hl: hl) }
         case "wall": along(container, zw, zh) { n, L, T in
             let m = pbr(UIColor(white: 0.78, alpha: 1), metal: 0, rough: 0.8, alpha: 0.88)
             let seg = WallSeg(id: z.id, rect: CGRect(x: z.x, y: z.y, width: z.w, height: z.h))
@@ -1299,7 +1306,7 @@ struct SceneBuilder {
         }
     }
 
-    private func rack(_ z: Zone, _ c: SCNNode, height: CGFloat, isHL: Bool, hl: UIColor) {
+    private func rack(_ z: Zone, _ c: SCNNode, height: CGFloat, isHL: Bool, hl: UIColor, extra: CGFloat = 0) {
         let zw = CGFloat(z.w), zh = CGFloat(z.h)
         let n = max(1, z.levels.count)
         let k = counts[z.id]
@@ -1364,7 +1371,7 @@ struct SceneBuilder {
             let bw = slot * 0.94, bd = max(3, min(bw * 0.95, D - 4))
             let wt: CGFloat = 0.45
             // Côté allée : face libre du rack (pas collée à un autre rack) ; les bacs sont posés au ras de cette face.
-            let sides = aisleSides(z)
+            let sides = aisleSides(z, extra: extra)
             let sgn: CGFloat = sides.front
             let zc = sgn * (D / 2 - 1.6 - bd / 2)
             for li in 0..<n {
@@ -1595,17 +1602,18 @@ struct SceneBuilder {
     /// Point au sol devant la face (longue) du rack ciblé, côté allée le plus proche du tracé : calculé avec la même transformation que le rack 3D.
     private func rackFacePoint(_ z: Zone, near p: CGPoint) -> CGPoint {
         let cx = CGFloat(z.x + z.w / 2), cy = CGFloat(z.y + z.h / 2)
-        let th = -CGFloat(z.rot) * .pi / 180
-        let off = CGFloat(z.h) / 2 + 6
+        let swapped = z.h > z.w
+        let th = -CGFloat(z.rot) * .pi / 180 + (swapped ? .pi / 2 : 0)
+        let off = CGFloat(min(z.w, z.h)) / 2 + 6
         func world(_ lz: CGFloat) -> CGPoint { CGPoint(x: cx + lz * sin(th), y: cy + lz * cos(th)) }
         let a = world(off), b = world(-off)
         return hypot(a.x - p.x, a.y - p.y) <= hypot(b.x - p.x, b.y - p.y) ? a : b
     }
 
     /// Faces du rack côté allée : `front` = signe local de la face dégagée (la plus libre), `back` = l'autre face est aussi dégagée.
-    private func aisleSides(_ z: Zone) -> (front: CGFloat, back: Bool) {
+    private func aisleSides(_ z: Zone, extra: CGFloat) -> (front: CGFloat, back: Bool) {
         let cx = CGFloat(z.x + z.w / 2), cy = CGFloat(z.y + z.h / 2)
-        let th = -CGFloat(z.rot) * .pi / 180
+        let th = -CGFloat(z.rot) * .pi / 180 + extra
         func blocked(_ lz: CGFloat) -> Bool {
             let alongX = z.w < z.h        // face allée = ±x local quand le rack est plus profond que large
             let off = CGFloat(alongX ? z.w : z.h) / 2 + 3
