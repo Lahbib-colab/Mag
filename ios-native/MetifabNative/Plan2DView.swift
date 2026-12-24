@@ -56,7 +56,7 @@ struct Plan2DView: View {
     @Environment(\.colorScheme) private var scheme
 
     private static let addable: [(String, String, Double, Double)] = [
-        ("rack", "Rack", 28, 48), ("wall", "Mur", 80, 8), ("door", "Porte", 24, 8), ("stairs", "Escalier", 32, 44),
+        ("rack", "Rack", 6, 18), ("wall", "Mur", 80, 8), ("door", "Porte", 24, 8), ("stairs", "Escalier", 32, 44),
         ("lift", "Monte-charge", 30, 30), ("bench", "Établi", 40, 20), ("window", "Fenêtre", 40, 8), ("dockdoor", "Porte de quai", 60, 8),
         ("cabinet", "Armoire", 20, 14), ("pallet", "Palette", 24, 16), ("cart", "Chariot", 24, 36)]
 
@@ -360,6 +360,7 @@ struct Plan2DView: View {
                     }
                     Menu {
                         Button { tidyRacks() } label: { Label("Uniformiser et aligner les racks", systemImage: "rectangle.split.3x3") }
+                        Button { RackLayout.applyRealSize(store: store, settings: settings) } label: { Label("Racks 1800 × 600 mm (tous les étages)", systemImage: "ruler") }
                         Button { uniformRackSize(nil) } label: { Label("Même dimension pour tous les racks", systemImage: "square.on.square") }
                         Button { snapAllToGrid() } label: { Label("Aligner tout sur la grille", systemImage: "square.grid.3x3") }
                         Button { setLock(types: ["room", "wall"], true) } label: { Label("Verrouiller murs et pièce", systemImage: "lock") }

@@ -422,8 +422,8 @@ enum SampleData {
         for (ci, col) in ["A", "B", "C", "D"].enumerated() {
             for r in 1...4 {
                 let x = 30.0 + Double(ci) * 76 + (ci >= 2 ? 30 : 0)
-                let y = 24.0 + Double(r - 1) * 62
-                zones.append(Zone(id: String(format: "%@%02d", col, r), x: x, y: y, w: 28, h: 52))
+                let y = 24.0 + Double(r - 1) * 18
+                zones.append(Zone(id: String(format: "%@%02d", col, r), x: x, y: y, w: 6, h: 18))
             }
         }
         zones.append(Zone(id: "PORTE", label: "Porte", type: "door", x: 160, y: 288, w: 24, h: 8))
@@ -433,8 +433,8 @@ enum SampleData {
         let upper = Floor(id: "etage", name: "Étage", zones: [
             Zone(id: "_etage-room", label: "Pièce", type: "room", x: 6, y: 6, w: 338, h: 288, isPerimeter: true),
             Zone(id: "ESC2", label: "Escalier", type: "stairs", x: 300, y: 230, w: 32, h: 44, connectsToFloorId: "rdc"),
-            Zone(id: "E01", x: 40, y: 40, w: 28, h: 52), Zone(id: "E02", x: 40, y: 100, w: 28, h: 52),
-            Zone(id: "E03", x: 120, y: 40, w: 28, h: 52),
+            Zone(id: "E01", x: 40, y: 40, w: 6, h: 18), Zone(id: "E02", x: 40, y: 100, w: 6, h: 18),
+            Zone(id: "E03", x: 120, y: 40, w: 6, h: 18),
         ], width: 350, height: 300, entranceZoneId: "ESC2")
         let items = [
             Item(id: 1, designation: "Joint torique 12x2", code: "JT-1202", loc: "A01B", qty: 10),

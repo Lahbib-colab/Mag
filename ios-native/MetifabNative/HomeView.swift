@@ -186,6 +186,9 @@ struct HomeView: View {
 struct PlanTabView: View {
     @EnvironmentObject var nav: Nav
     @EnvironmentObject var store: Store
+    @EnvironmentObject var settings: Settings
+    @AppStorage("rackRealSizeAsked") private var rackSizeAsked = false
+    @State private var askRackSize = false
     var body: some View {
         NavigationStack {
             VStack(spacing: nav.hideChrome ? 0 : 12) {
@@ -215,5 +218,10 @@ struct PlanTabView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .animation(.snappy, value: nav.legs.isEmpty && nav.highlightZoneId == nil)
+        .onAppear { if !rackSizeAsked && RackLayout.needsRealSize(store.floors, unitCm: settings.unitCm) { askRackSize = true } }
+        .alert("Racks à leur vraie taille ?", isPresented: $askRackSize) {
+            Button("Appliquer 1800 × 600 mm") { rackSizeAsked = true; nav.legs = []; RackLayout.applyRealSize(store: store, settings: settings) }
+            Button("Garder la taille actuelle", role: .cancel) { rackSizeAsked = true }
+        } message: { Text("Tous les racks passent à 1800 mm de large et 600 mm de profondeur. Les racks accolés le restent et ceux contre un mur y restent. Vous pouvez annuler depuis l'édition du plan.") }
     }
 }

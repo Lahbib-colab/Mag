@@ -326,8 +326,8 @@ struct RackEditor: View {
     @State private var id = ""
     @State private var x = "10"
     @State private var y = "10"
-    @State private var w = "28"
-    @State private var h = "48"
+    @State private var w = "6"
+    @State private var h = "18"
     @State private var levelsText = "A,B,C,D,E"
     @State private var floor = ""
     @State private var loaded = false
@@ -392,11 +392,11 @@ struct RackEditor: View {
         let lv = levelsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() }.filter { !$0.isEmpty }
         let levels = lv.map { Level(id: $0, label: ident + $0) }
         if var r = rack {
-            r.x = num(x, r.x); r.y = num(y, r.y); r.w = max(8, num(w, r.w)); r.h = max(8, num(h, r.h)); r.levels = levels
+            r.x = num(x, r.x); r.y = num(y, r.y); r.w = max(3, num(w, r.w)); r.h = max(3, num(h, r.h)); r.levels = levels
             store.updateZone(r, floorId: floorId)
         } else {
             if store.rackIdExists(ident) { error = "Cet identifiant existe déjà."; return }
-            store.addRack(Zone(id: ident, x: num(x, 10), y: num(y, 10), w: max(8, num(w, 28)), h: max(8, num(h, 48)), levels: levels), floorId: floor)
+            store.addRack(Zone(id: ident, x: num(x, 10), y: num(y, 10), w: max(3, num(w, 6)), h: max(3, num(h, 18)), levels: levels), floorId: floor)
         }
         Haptics.success(); dismiss()
     }

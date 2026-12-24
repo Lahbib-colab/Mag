@@ -929,12 +929,12 @@ struct SceneContainer: UIViewRepresentable {
                 let dot = (Float(p.x) - c.x) * sin(th) + (Float(p.y) - c.z) * cos(th)
                 if dot < 0 { ny = th + .pi }
             }
-            animate(target: SCNVector3(c.x, 14, c.z), yaw: ny, pitch: 0.22, dist: max(80, Float(max(z.w, z.h)) * 1.25))
+            animate(target: SCNVector3(c.x, 14, c.z), yaw: ny, pitch: 0.22, dist: max(40, Float(max(z.w, z.h)) * 1.5))
         }
 
         func focus(zoneId: String) {
             guard let c = centers[zoneId] else { return }
-            animate(target: c, yaw: yaw, pitch: max(0.6, pitch), dist: min(dist, 170))
+            animate(target: c, yaw: yaw, pitch: max(0.6, pitch), dist: min(dist, zones[zoneId].map { $0.isRack ? max(90, Float(max($0.w, $0.h)) * 3) : 170 } ?? 170))
         }
 
         func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
@@ -1353,8 +1353,11 @@ struct SceneBuilder {
                 c.runAction(a)
             }
         }
+        // Sections proportionnées à la profondeur : rack de 600 mm → montants de 7 cm, lisses de 5 cm
+        let D0 = min(zw, zh)
+        let post = max(0.4, min(1.6, D0 * 0.115)), beamH = max(0.5, min(1.0, D0 * 0.07)), beamT = max(0.4, min(1.0, D0 * 0.07))
         for (sx, sz) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] as [(CGFloat, CGFloat)] {
-            put(box(1.6, height, 1.6, postM, chamfer: 0.2), sx * (zw / 2 - 0.8), height / 2, sz * (zh / 2 - 0.8), to: c)
+            put(box(post, height, post, postM, chamfer: 0.12), sx * (zw / 2 - post / 2), height / 2, sz * (zh / 2 - post / 2), to: c)
         }
         let usable = height - 3
         let lh = usable / CGFloat(n)
@@ -1364,8 +1367,8 @@ struct SceneBuilder {
         for i in 0..<n {
             let y = 3 + CGFloat(i) * lh
             let bm = (hlIdx == i) ? hlBeam : beamM
-            for sz in [-1, 1] as [CGFloat] { put(box(zw - 1.6, 1.0, 1.0, bm, chamfer: 0.15), 0, y + 0.6, sz * (zh / 2 - 0.9), to: c) }
-            put(box(zw - 2.2, 0.5, zh - 2.0, deckM, chamfer: 0.1), 0, y + 0.9, 0, to: c)
+            for sz in [-1, 1] as [CGFloat] { put(box(zw - post, beamH, beamT, bm, chamfer: 0.1), 0, y + 1.1 - beamH / 2, sz * (zh / 2 - beamT / 2 - 0.1), to: c) }
+            put(box(zw - post * 1.4, 0.2, zh - beamT * 2, deckM, chamfer: 0.04), 0, y + 1.05, 0, to: c)
         }
         if let hi = hlIdx {
             // Alvéole ciblée : volume translucide pulsant + flèche d'entrée côté allée.
@@ -1383,8 +1386,8 @@ struct SceneBuilder {
             arrow.runAction(.repeatForever(.sequence([.moveBy(x: 0, y: 0, z: -3, duration: 0.5), .moveBy(x: 0, y: 0, z: 3, duration: 0.5)])))
             c.addChildNode(arrow)
         }
-        put(box(zw - 1.6, 2.2, 1.0, beamM, chamfer: 0.2), 0, height - 1, -zh / 2 + 0.9, to: c)
-        put(box(zw - 1.6, 2.2, 1.0, beamM, chamfer: 0.2), 0, height - 1, zh / 2 - 0.9, to: c)
+        put(box(zw - post, beamH * 2, beamT, beamM, chamfer: 0.1), 0, height - beamH, -zh / 2 + beamT / 2 + 0.1, to: c)
+        put(box(zw - post, beamH * 2, beamT, beamM, chamfer: 0.1), 0, height - beamH, zh / 2 - beamT / 2 - 0.1, to: c)
 
         // Bacs gris : 5 par étagère, étiquette blanche (code-barres + code article noir) sur les faces avant/arrière
         if opts.props {
@@ -1399,13 +1402,13 @@ struct SceneBuilder {
             let hotM = pbr(UIColor(red: 1, green: 0.6, blue: 0.15, alpha: 1), metal: 0, rough: 0.5, emissive: hl)
             hotM.emission.intensity = 0.55
             let hotG = crateGeometry(hotM)
-            let slot = (L - 4) / 5
+            let slot = (L - 2 * post - 0.4) / 5      // 1800 mm : 5 bacs de 300 mm côte à côte
             // Bac 400×300 : le petit côté (poignée + étiquette) fait face à l'allée
-            let bw = slot * 0.94, bd = max(3, min(bw * 4 / 3, D - 4))
+            let bw = slot * 0.94, bd = min(bw * 4 / 3, D - 2 * beamT - 0.4)
             // Côté allée : face libre du rack (pas collée à un autre rack) ; les bacs sont posés au ras de cette face.
             let sides = aisleSides(z, extra: extra)
             let sgn: CGFloat = sides.front
-            let zc = sgn * (D / 2 - 1.6 - bd / 2)
+            let zc = sgn * (D / 2 - beamT - 0.2 - bd / 2)
             for li in 0..<n {
                 var list = perLevel[li] ?? []
                 if let hi = list.firstIndex(where: { $0.hl }), hi >= 5, !(list.first?.slot ?? -1 >= 0) { list.swapAt(hi, 4) }
@@ -1414,14 +1417,14 @@ struct SceneBuilder {
                 let baseY0 = 3 + CGFloat(li) * lh + 1.15
                 // Vide au-dessus du bac (≈ 1/3 de l'étagère) pour voir l'ouverture sous la lisse du dessus
                 let clear = lh - 1.05
-                let bh = max(1.6, min(bw * 0.35, clear * (stacks > 1 ? 0.86 : 0.70) / CGFloat(stacks) - 0.2))
+                let bh = max(0.4, min(bw * 0.35, clear * (stacks > 1 ? 0.88 : 0.70) / CGFloat(stacks)))
                 var cells: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
                 if managed { cells = list.map { ($0.slot, $0.stack, $0) } }
                 else { for idx in 0..<5 { cells.append((idx, 0, idx < list.count ? list[idx] : nil)) } }
                 for cell in cells {
                     let idx = max(0, min(4, cell.slot))
-                    let baseY = baseY0 + CGFloat(cell.stack) * (bh + 0.2)
-                    let x = sgn * (-L / 2 + 2 + slot * (CGFloat(idx) + 0.5))   // colonne 1 à gauche, vu depuis l'allée
+                    let baseY = baseY0 + CGFloat(cell.stack) * bh * 0.98
+                    let x = sgn * (-L / 2 + post + 0.2 + slot * (CGFloat(idx) + 0.5))   // colonne 1 à gauche, vu depuis l'allée
                     let sp = cell.sp
                     let isHi = sp?.hl ?? false
                     let sx = bw / CGFloat(CrateData.width), sy = bh / CGFloat(CrateData.height), sz = bd / CGFloat(CrateData.depth)
@@ -1445,19 +1448,20 @@ struct SceneBuilder {
                     }
                     guard let sp = sp else { continue }
                     if isHi {
-                        let halo = box(bw + 1.2, bh + 1.2, bd + 1.2, pbr(hl, rough: 0.5, emissive: hl, alpha: 0.28), chamfer: 0.3)
+                        let halo = box(bw * 1.1, bh * 1.25, bd * 1.06, pbr(hl, rough: 0.5, emissive: hl, alpha: 0.28), chamfer: 0.3)
                         halo.position = v3(x, baseY + bh / 2, zc)
                         if let hm = halo.geometry?.firstMaterial { hm.writesToDepthBuffer = false
                             halo.runAction(.repeatForever(.customAction(duration: 1.2) { _, t in hm.transparency = 0.35 + 0.35 * CGFloat(0.5 + 0.5 * sin(Double(t) / 1.2 * 2 * .pi)) })) }
                         bc.addChildNode(halo)
                         let tagImg = SceneBuilder.tagImage(sp.loc.isEmpty ? sp.code : sp.loc)
-                        let tp = SCNPlane(width: 16, height: 4.6)
+                        let tagW = min(16, L * 0.45)
+                        let tp = SCNPlane(width: tagW, height: tagW * 0.2875)
                         let tm = SCNMaterial(); tm.lightingModel = .constant; tm.diffuse.contents = tagImg
                         tm.readsFromDepthBuffer = false; tm.writesToDepthBuffer = false
                         tp.materials = [tm]
                         let tn = SCNNode(geometry: tp)
                         tn.renderingOrder = 300
-                        tn.position = v3(x, baseY + bh + 4.2, zc + sgn * (bd / 2 + 2))
+                        tn.position = v3(x, baseY + bh + tagW * 0.24, zc + sgn * (bd / 2 + 2))
                         tn.constraints = [SCNBillboardConstraint()]
                         bc.addChildNode(tn)
                     }
@@ -1472,7 +1476,7 @@ struct SceneBuilder {
             let tn = SCNNode(geometry: text)
             let (mn, mx) = tn.boundingBox
             tn.pivot = SCNMatrix4MakeTranslation((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, 0)
-            let s = min(1, Float(zw * 0.8) / max(1, mx.x - mn.x))
+            let s = min(1, Float(zw * 0.8) / max(1, mx.x - mn.x), Float(zh * 0.7) / max(1, mx.y - mn.y))
             tn.scale = SCNVector3(s, s, s)
             tn.eulerAngles = v3(-.pi / 2, 0, 0)
             tn.position = v3(0, height + 1.6, 0)

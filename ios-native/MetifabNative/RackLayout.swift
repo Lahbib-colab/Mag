@@ -249,3 +249,89 @@ extension Snap {
         return z
     }
 }
+
+// MARK: - Dimension réelle (1800 × 600 mm) en gardant l'implantation
+extension RackLayout {
+    static func real(unitCm: Double) -> Size { Size(L: 180 / max(1, unitCm), S: 60 / max(1, unitCm)) }
+
+    private final class Cell {
+        let z: Zone, turned: Bool
+        var pos: [Double], len: [Double], new: [Double], out: [Double] = [0, 0]
+        init(_ z: Zone, _ s: Size) {
+            self.z = z
+            turned = abs(abs(z.rot.truncatingRemainder(dividingBy: 180)) - 90) < 1
+            let w = turned ? z.h : z.w, h = turned ? z.w : z.h
+            len = [w, h]
+            pos = [z.x + z.w / 2 - w / 2, z.y + z.h / 2 - h / 2]
+            new = w >= h ? [s.L, s.S] : [s.S, s.L]
+        }
+        func mid(_ a: Int) -> Double { pos[a] + len[a] / 2 }
+        func end(_ a: Int) -> Double { pos[a] + len[a] }
+        func gap(_ o: Cell, _ a: Int) -> Double { max(pos[a] - o.end(a), o.pos[a] - end(a)) }
+    }
+
+    /// Racks accolés : toujours accolés. Écarts, orientation et appui contre les murs conservés ; chaque bloc garde sa place.
+    static func rescaled(floor f: Floor, to s: Size) -> [Zone] {
+        let racks = f.zones.filter { $0.isRack }
+        guard !racks.isEmpty else { return [] }
+        let cells = racks.map { Cell($0, s) }
+        let reg = region(for: racks, in: f)
+        let lo: [Double] = [Double(reg.minX), Double(reg.minY)], hi: [Double] = [Double(reg.maxX), Double(reg.maxY)]
+        var used = [Bool](repeating: false, count: cells.count)
+        for i0 in cells.indices where !used[i0] {
+            used[i0] = true
+            var group: [Cell] = [cells[i0]]
+            var k = 0
+            while k < group.count {
+                for j in cells.indices where !used[j] && group[k].gap(cells[j], 0) <= 5 && group[k].gap(cells[j], 1) <= 5 {
+                    used[j] = true; group.append(cells[j])
+                }
+                k += 1
+            }
+            for a in 0...1 { pack(group, axis: a, lo: lo[a], hi: hi[a]) }
+        }
+        return cells.map { c in
+            var z = c.z
+            z.w = c.turned ? c.new[1] : c.new[0]; z.h = c.turned ? c.new[0] : c.new[1]
+            z.x = c.out[0] + c.new[0] / 2 - z.w / 2; z.y = c.out[1] + c.new[1] / 2 - z.h / 2
+            return z
+        }
+    }
+
+    private static func pack(_ group: [Cell], axis a: Int, lo: Double, hi: Double) {
+        var cols: [[Cell]] = []
+        for c in group.sorted(by: { $0.mid(a) < $1.mid(a) }) {
+            if let first = cols.last?.first, c.mid(a) - first.mid(a) <= 0.4 * min(c.len[a], first.len[a]) { cols[cols.count - 1].append(c) }
+            else { cols.append([c]) }
+        }
+        func start(_ c: [Cell]) -> Double { c.map { $0.pos[a] }.min() ?? 0 }
+        func end(_ c: [Cell]) -> Double { c.map { $0.end(a) }.max() ?? 0 }
+        func width(_ c: [Cell]) -> Double { c.map { $0.new[a] }.max() ?? 0 }
+        var gaps: [Double] = []
+        for i in 1..<max(1, cols.count) { let d = start(cols[i]) - end(cols[i - 1]); gaps.append(d < 1 ? 0 : d) }
+        let s0 = start(group), e0 = end(group)
+        let total: Double = cols.reduce(0.0) { $0 + width($1) } + gaps.reduce(0.0, +)
+        var o = (s0 + e0) / 2 - total / 2
+        if abs(s0 - lo) <= 3 { o = lo } else if abs(e0 - hi) <= 3 { o = hi - total }
+        o = (o * 10).rounded() / 10
+        for (i, col) in cols.enumerated() {
+            let w = width(col)
+            for c in col { c.out[a] = o + (w - c.new[a]) / 2 }
+            o += w + (i < gaps.count ? gaps[i] : 0)
+        }
+    }
+
+    static func needsRealSize(_ floors: [Floor], unitCm: Double) -> Bool {
+        let s = real(unitCm: unitCm)
+        return floors.contains { f in f.zones.contains { $0.isRack && (abs(max($0.w, $0.h) - s.L) > 0.05 || abs(min($0.w, $0.h) - s.S) > 0.05) } }
+    }
+
+    /// Tous les racks de tous les étages à 1800 × 600 mm (annulable depuis l'édition du plan).
+    static func applyRealSize(store: Store, settings: Settings) {
+        let s = real(unitCm: settings.unitCm)
+        store.checkpoint()
+        settings.rackL = s.L; settings.rackS = s.S
+        for f in store.floors { for z in rescaled(floor: f, to: s) { store.updateZone(z, floorId: f.id) } }
+        Haptics.success()
+    }
+}

@@ -19,7 +19,7 @@ enum Furniture {
 
     static let all: [FurnitureKind] = [
         // Stockage
-        .init(type: "rack", name: "Rack", category: "Stockage", icon: "books.vertical.fill", w: 28, h: 48, height: 32, r: 0.22, g: 0.30, b: 0.46),
+        .init(type: "rack", name: "Rack", category: "Stockage", icon: "books.vertical.fill", w: 6, h: 18, height: 32, r: 0.22, g: 0.30, b: 0.46),
         .init(type: "shelving", name: "Étagère légère", category: "Stockage", icon: "tray.2.fill", w: 12, h: 5, height: 20, r: 0.90, g: 0.52, b: 0.15),
         .init(type: "cabinet", name: "Armoire", category: "Stockage", icon: "cabinet.fill", w: 12, h: 5, height: 20, r: 0.55, g: 0.58, b: 0.62),
         .init(type: "locker", name: "Casiers / vestiaire", category: "Stockage", icon: "lock.rectangle.stack.fill", w: 24, h: 4, height: 18, r: 0.25, g: 0.42, b: 0.65),

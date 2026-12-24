@@ -88,6 +88,7 @@ dialog .opts{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height
       <div class="sep"></div>
       <button class="btn" id="bRoom">＋ Pièce</button>
       <button class="btn" id="bUniform" title="Même dimension pour tous les racks">Racks identiques</button>
+      <button class="btn" id="bReal" title="Tous les racks de tous les étages à 1800 × 600 mm, en gardant les racks accolés">Racks 1800 × 600</button>
       <button class="btn" id="bTidy" title="Racks accolés, plaqués aux murs, allées égales">Aligner les racks</button>
     </div>
     <div id="wrap"><canvas id="cv"></canvas><div id="status"></div><div id="toast"></div><div id="drop">Déposez ici une sauvegarde JSON, un CSV ou une image</div></div>
@@ -103,7 +104,7 @@ dialog .opts{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height
    ============================================================ */
 const CAT = ["Stockage","Atelier","Manutention","Bâtiment","Sécurité"];
 const KINDS = [
- ["rack","Rack","Stockage",28,48,32,"#384c76"],["shelving","Étagère légère","Stockage",12,5,20,"#e68526"],["cabinet","Armoire","Stockage",12,5,20,"#8c949e"],
+ ["rack","Rack 1800×600","Stockage",6,18,32,"#384c76"],["shelving","Étagère légère","Stockage",12,5,20,"#e68526"],["cabinet","Armoire","Stockage",12,5,20,"#8c949e"],
  ["locker","Casiers / vestiaire","Stockage",24,4,18,"#406ba6"],["bin","Benne / bac","Stockage",12,8,8,"#2673bf"],["pallet","Palette","Stockage",12,8,1.44,"#b38c57"],
  ["floorzone","Zone de stockage au sol","Stockage",40,30,1,"#f2cc26"],
  ["bench","Établi","Atelier",20,8,9,"#8c6b4d"],["table","Table","Atelier",16,8,7.4,"#99734d"],["desk","Bureau","Atelier",14,7,7.4,"#8c7359"],
@@ -159,12 +160,12 @@ function load(){try{const o=JSON.parse(localStorage.getItem("metifab-web-plan")|
 
 function sampleData(){
   const zones=[{id:"_rdc-room",label:"Pièce",type:"room",x:6,y:6,w:338,h:288,isPerimeter:true}];
-  ["A","B","C","D"].forEach((col,ci)=>{for(let r=1;r<=4;r++){const id=col+String(r).padStart(2,"0");zones.push({id,x:30+ci*76+(ci>=2?30:0),y:24+(r-1)*62,w:28,h:52,type:"rack",levels:defaultLevels(id)})}});
+  ["A","B","C","D"].forEach((col,ci)=>{for(let r=1;r<=4;r++){const id=col+String(r).padStart(2,"0");zones.push({id,x:30+ci*76+(ci>=2?30:0),y:24+(r-1)*18,w:6,h:18,type:"rack",levels:defaultLevels(id)})}});
   zones.push({id:"PORTE",label:"Porte",type:"door",x:160,y:288,w:24,h:8},{id:"ETABLI",label:"Établi",type:"bench",x:280,y:24,w:50,h:20},
     {id:"ESC1",label:"Escalier",type:"stairs",x:300,y:230,w:32,h:44,connectsToFloorId:"etage"});
   return {floors:[{id:"rdc",name:"Rez-de-chaussée",zones,width:350,height:300,entranceZoneId:"PORTE"},
     {id:"etage",name:"Étage",width:350,height:300,entranceZoneId:"ESC2",zones:[{id:"_etage-room",label:"Pièce",type:"room",x:6,y:6,w:338,h:288,isPerimeter:true},
-      {id:"ESC2",label:"Escalier",type:"stairs",x:300,y:230,w:32,h:44,connectsToFloorId:"rdc"},{id:"E01",x:40,y:40,w:28,h:52,type:"rack",levels:defaultLevels("E01")}]}],
+      {id:"ESC2",label:"Escalier",type:"stairs",x:300,y:230,w:32,h:44,connectsToFloorId:"rdc"},{id:"E01",x:40,y:40,w:6,h:18,type:"rack",levels:defaultLevels("E01")}]}],
     activeFloorId:"rdc",items:[],idCounter:1};
 }
 function applyData(o){
@@ -739,6 +740,33 @@ function uniform(){
   for(const r of f.zones)if(r.type==="rack"&&!r.locked){const n=resizedRack(r,s);Object.assign(r,{x:n.x,y:n.y,w:n.w,h:n.h})}
   toast("Tous les racks : "+metres(s.L).toFixed(2).replace(".",",")+" × "+metres(s.S).toFixed(2).replace(".",",")+" m");save();draw();refreshInspValues();
 }
+/* Nouvelle dimension en gardant l'implantation : racks accolés restent accolés, écarts et murs conservés. */
+function rescaleRacks(f,s){
+  const racks=f.zones.filter(z=>z.type==="rack");if(!racks.length)return [];
+  const q=racks.map(r=>{const t=Math.abs(((r.rot||0)%180)-90)<1,c=center(r),w=t?r.h:r.w,h=t?r.w:r.h;
+    return {r,t,x:c.x-w/2,y:c.y-h/2,w,h,nw:w>=h?s.L:s.S,nh:w>=h?s.S:s.L}});
+  const reg=rackRegion(racks,f),near=5,seen=new Set(),out=[];
+  const gap=(a,b,p,l)=>Math.max(a[p]-(b[p]+b[l]),b[p]-(a[p]+a[l]));
+  for(const a0 of q){if(seen.has(a0))continue;const g=[a0];seen.add(a0);
+    for(let i=0;i<g.length;i++)for(const b of q)if(!seen.has(b)&&gap(g[i],b,"x","w")<=near&&gap(g[i],b,"y","h")<=near){seen.add(b);g.push(b)}
+    for(const [p,l,nl,lo,hi] of [["x","w","nw",reg.x0,reg.x1],["y","h","nh",reg.y0,reg.y1]]){
+      const mid=k=>k[p]+k[l]/2,cols=[];
+      for(const k of g.slice().sort((a,b)=>mid(a)-mid(b))){const c=cols[cols.length-1];if(c&&mid(k)-mid(c[0])<=.4*Math.min(k[l],c[0][l]))c.push(k);else cols.push([k])}
+      const st=c=>Math.min(...c.map(k=>k[p])),en=c=>Math.max(...c.map(k=>k[p]+k[l])),nwd=c=>Math.max(...c.map(k=>k[nl]));
+      const gaps=cols.slice(1).map((c,i)=>{const d=st(c)-en(cols[i]);return d<1?0:d});
+      const a=Math.min(...g.map(k=>k[p])),b=Math.max(...g.map(k=>k[p]+k[l])),tot=cols.reduce((t,c)=>t+nwd(c),0)+gaps.reduce((t,d)=>t+d,0);
+      let o=Math.abs(a-lo)<=3?lo:Math.abs(b-hi)<=3?hi-tot:(a+b)/2-tot/2;o=Math.round(o*10)/10;
+      cols.forEach((c,i)=>{for(const k of c)k["n"+p]=o+(nwd(c)-k[nl])/2;o+=nwd(c)+(gaps[i]||0)});
+    }
+  }
+  for(const k of q){const w=k.t?k.nh:k.nw,h=k.t?k.nw:k.nh;out.push({id:k.r.id,x:k.nx+k.nw/2-w/2,y:k.ny+k.nh/2-h/2,w,h})}
+  return out;
+}
+function realSize(){
+  const s={L:180/S.unitCm,S:60/S.unitCm};let n=0;checkpoint();opt.rackL=s.L;opt.rackS=s.S;
+  for(const f of S.floors){const m=new Map(rescaleRacks(f,s).map(z=>[z.id,z]));for(const z of f.zones)if(z.type==="rack"&&m.has(z.id)){Object.assign(z,m.get(z.id));n++}}
+  toast(n+" rack(s) à 1800 × 600 mm");save();draw();refreshInspValues();
+}
 function alignSel(mode){
   const zs=[...sel].map(id=>zoneById(id).z).filter(z=>!z.locked);if(zs.length<2)return;checkpoint();
   const minX=Math.min(...zs.map(z=>z.x)),maxX=Math.max(...zs.map(z=>z.x+z.w)),minY=Math.min(...zs.map(z=>z.y)),maxY=Math.max(...zs.map(z=>z.y+z.h));
@@ -930,7 +958,7 @@ $("tDims").onclick=e=>{opt.dims=!opt.dims;e.target.classList.toggle("on",opt.dim
 $("gridSel").innerHTML=[1,2,5,10,20].map(g=>"<option value='"+g+"'>Grille "+g+" u</option>").join("");$("gridSel").value=opt.gridSize;
 $("gridSel").onchange=e=>{opt.gridSize=+e.target.value;save();draw()};
 $("zIn").onclick=()=>zoomBy(1.25);$("zOut").onclick=()=>zoomBy(0.8);$("zFit").onclick=()=>{fit();draw()};
-$("bRoom").onclick=addRoom;$("bTidy").onclick=tidy;$("bUniform").onclick=uniform;
+$("bRoom").onclick=addRoom;$("bTidy").onclick=tidy;$("bUniform").onclick=uniform;$("bReal").onclick=realSize;
 
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function backupJSON(){
