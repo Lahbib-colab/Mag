@@ -1,5 +1,7 @@
 # Mag — Metifab
 
+![Version iOS](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FLahbib-colab%2FMag%2Fmain%2Fios-native%2Fproject.yml&query=%24..MARKETING_VERSION&label=Version%20iOS&color=blue) ![Build](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FLahbib-colab%2FMag%2Fmain%2Fios-native%2Fproject.yml&query=%24..CURRENT_PROJECT_VERSION&label=Build&color=blue) ![Compilation](https://github.com/Lahbib-colab/Mag/actions/workflows/build-ios-native.yml/badge.svg)
+
 Application ERP atelier/magasin (PWA mono-fichier) + enveloppe iOS.
 
 - `ios/Metifab/Resources/index.html` : l'application (copie de `liste-pieces-magasin-V4.html`).
@@ -20,7 +22,7 @@ Remplacer `ios/Metifab/Resources/index.html` par la dernière version, puis pous
 ## App iOS native (SwiftUI) — `ios-native/`
 Scan QR/codes-barres, gestion des emplacements (racks, niveaux, pièces, QR à imprimer), plan 2D, plan 3D (SceneKit)
 et itinéraires (pièce unique ou tournée de picking, multi-étages). Importe la sauvegarde JSON de la PWA Metifab.
-Workflow : `Build iOS native IPA` → artefact `MetifabNative-ipa`.
+Workflow : `Build iOS native IPA` → artefact `MetifabNative-<version>-build<numéro>`.
 
 ## Éditeur de plan web (PC)
 
