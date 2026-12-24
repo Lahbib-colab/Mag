@@ -276,8 +276,7 @@ final class Store: ObservableObject {
             guard let f = freeCell(rack: rack, levelId: levelId) else { return nil }
             cell = f
         }
-        let n = bins(inRack: rack).count + 1
-        let b = Bin(id: UUID().uuidString, rackId: rack, levelId: levelId, slot: cell.slot, stack: cell.stack, name: name ?? "Bac \(n)")
+        let b = Bin(id: UUID().uuidString, rackId: rack, levelId: levelId, slot: cell.slot, stack: cell.stack, name: name ?? "Bac \(cell.slot + 1)" + (cell.stack > 0 ? "·\(cell.stack + 1)" : ""))
         bins.append(b); binRacks.insert(rack)
         return b
     }

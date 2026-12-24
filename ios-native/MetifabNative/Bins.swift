@@ -22,7 +22,16 @@ struct BinManagerView: View {
                     Section {
                         grid(z, lv)
                             .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
-                    } header: { Text(lv.label) }
+                    } header: {
+                        HStack {
+                            Text(lv.label)
+                            Spacer()
+                            Button {
+                                if let nb = store.addBin(rack: z.id, levelId: lv.id) { Haptics.tap(); editBin = BinRef(id: nb.id) }
+                            } label: { Label("Ajouter un bac", systemImage: "plus.circle.fill").font(.footnote.weight(.semibold)) }
+                            .disabled(store.freeCell(rack: z.id, levelId: lv.id) == nil)
+                        }
+                    }
                 }
                 let loose = store.items.filter { it in
                     guard let m = store.match(it.loc), m.zone.id == z.id else { return false }
@@ -78,20 +87,34 @@ struct BinManagerView: View {
         Group {
             if let b = b {
                 let its = store.items(inBin: b.id)
-                VStack(spacing: 2) {
-                    Text(b.name).font(.system(size: 9, weight: .bold)).lineLimit(1)
-                    Text(its.first?.code ?? "vide").font(.system(size: 9, design: .monospaced)).lineLimit(1)
-                    if its.count > 1 { Text("+\(its.count - 1)").font(.system(size: 9, weight: .heavy)) }
+                VStack(spacing: 3) {
+                    Text(b.name).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                    VStack(spacing: 0) {
+                        Text(its.first?.code ?? "vide").font(.system(size: 11, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.6)
+                        if its.count > 1 { Text("+\(its.count - 1) art.").font(.system(size: 8, weight: .heavy)).foregroundStyle(.orange) }
+                    }
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity).padding(.vertical, 4)
+                    .background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 3))
+                    .padding(.horizontal, 5)
                 }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Color(white: 0.38), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+                .frame(maxWidth: .infinity, minHeight: 62)
+                .background(Color(white: 0.45), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(alignment: .top) { RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.16)).frame(height: 7) }
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
+                .contextMenu {
+                    Button { editBin = BinRef(id: b.id) } label: { Label("Modifier", systemImage: "pencil") }
+                    Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot - 1, stack: b.stack) } label: { Label("Décaler à gauche", systemImage: "arrow.left") }
+                    Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot + 1, stack: b.stack) } label: { Label("Décaler à droite", systemImage: "arrow.right") }
+                    Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: b.stack + 1) } label: { Label("Superposer (monter)", systemImage: "arrow.up") }
+                    Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: b.stack - 1) } label: { Label("Descendre", systemImage: "arrow.down") }
+                    Button(role: .destructive) { store.deleteBin(b.id) } label: { Label("Supprimer", systemImage: "trash") }
+                }
                 .draggable(b.id)
                 .onTapGesture { Haptics.tap(); editBin = BinRef(id: b.id) }
             } else {
                 Image(systemName: "plus").font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .frame(maxWidth: .infinity, minHeight: 62)
                     .background(RoundedRectangle(cornerRadius: 7).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary.opacity(0.5)))
                     .contentShape(Rectangle())
                     .onTapGesture {
