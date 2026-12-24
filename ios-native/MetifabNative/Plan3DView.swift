@@ -1356,15 +1356,19 @@ struct SceneBuilder {
             let inM = pbr(UIColor(white: 0.30, alpha: 1), metal: 0.02, rough: 0.85)
             let slot = (zw - 4) / 5
             // Bac standard 600×400×300 : le grand côté (étiquette) fait face à l'allée
-            let bw = slot * 0.94, bd = max(3, min(bw * 0.68, (zh - 4) * 0.9))
+            let bw = slot * 0.94, bd = max(3, min(bw * 0.72, (zh - 4) * 0.9))
             let wt: CGFloat = 0.45
+            // Côté allée : face libre du rack (pas collée à un autre rack) ; les bacs sont posés au ras de cette face.
+            let sides = aisleSides(z)
+            let sgn: CGFloat = sides.front
+            let zc = sgn * (zh / 2 - 1.6 - bd / 2)
             for li in 0..<n {
                 var list = perLevel[li] ?? []
                 if let hi = list.firstIndex(where: { $0.hl }), hi >= 5, !(list.first?.slot ?? -1 >= 0) { list.swapAt(hi, 4) }
                 let managed = list.contains { $0.slot >= 0 }
                 let stacks = managed ? (list.map { $0.stack }.max() ?? 0) + 1 : 1
                 let baseY0 = 3 + CGFloat(li) * lh + 1.15
-                let bh = max(2.5, min(bw * 0.5, (lh - 3.0) / CGFloat(stacks) - 0.25))
+                let bh = max(2.5, min(bw * 0.55, (lh - 3.0) / CGFloat(stacks) - 0.25))
                 var cells: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
                 if managed { cells = list.map { ($0.slot, $0.stack, $0) } }
                 else { for idx in 0..<5 { cells.append((idx, 0, idx < list.count ? list[idx] : nil)) } }
@@ -1379,27 +1383,27 @@ struct SceneBuilder {
                         wallM = pbr(UIColor(red: 1, green: 0.6, blue: 0.15, alpha: 1), metal: 0.05, rough: 0.5, emissive: hl)
                         wallM.emission.intensity = 0.8
                     } else { wallM = binM }
-                    put(box(bw, wt, bd, wallM, chamfer: 0.1), x, baseY + wt / 2, 0, to: c)
-                    put(box(bw - 2 * wt, 0.1, bd - 2 * wt, inM, chamfer: 0.02), x, baseY + wt + 0.05, 0, to: c)
+                    put(box(bw, wt, bd, wallM, chamfer: 0.1), x, baseY + wt / 2, zc, to: c)
+                    put(box(bw - 2 * wt, 0.1, bd - 2 * wt, inM, chamfer: 0.02), x, baseY + wt + 0.05, zc, to: c)
                     for sd in [CGFloat(1), CGFloat(-1)] {
-                        put(box(bw, bh, wt, wallM, chamfer: 0.15), x, baseY + bh / 2, sd * (bd / 2 - wt / 2), to: c)
-                        put(box(wt, bh, bd, wallM, chamfer: 0.15), x + sd * (bw / 2 - wt / 2), baseY + bh / 2, 0, to: c)
+                        put(box(bw, bh, wt, wallM, chamfer: 0.15), x, baseY + bh / 2, zc + sd * (bd / 2 - wt / 2), to: c)
+                        put(box(wt, bh, bd, wallM, chamfer: 0.15), x + sd * (bw / 2 - wt / 2), baseY + bh / 2, zc, to: c)
                     }
                     guard let sp = sp else { continue }
-                    let pw = min(bw * 0.7, bh * 0.62 * 2.13), ph = pw / 2.13
+                    let pw = min(bw * 0.78, bh * 0.7 * 2.13), ph = pw / 2.13
                     let img = SceneBuilder.labelImage(sp.extra > 0 ? "\(sp.code) +\(sp.extra)" : sp.code)
-                    for sd in [CGFloat(1), CGFloat(-1)] {
+                    for sd in (sides.back ? [sgn, -sgn] : [sgn]) {
                         let pl = SCNPlane(width: pw, height: ph)
                         let lm = SCNMaterial(); lm.lightingModel = .constant; lm.diffuse.contents = img
                         pl.materials = [lm]
                         let pn = SCNNode(geometry: pl)
-                        pn.position = v3(x, baseY + bh * 0.5, sd * (bd / 2 + 0.03))
+                        pn.position = v3(x, baseY + bh * 0.5, zc + sd * (bd / 2 + 0.03))
                         if sd < 0 { pn.eulerAngles = v3(0, .pi, 0) }
                         c.addChildNode(pn)
                     }
                     if isHi {
                         let halo = box(bw + 1.2, bh + 1.2, bd + 1.2, pbr(hl, rough: 0.5, emissive: hl, alpha: 0.28), chamfer: 0.3)
-                        halo.position = v3(x, baseY + bh / 2, 0)
+                        halo.position = v3(x, baseY + bh / 2, zc)
                         if let hm = halo.geometry?.firstMaterial { hm.writesToDepthBuffer = false
                             halo.runAction(.repeatForever(.customAction(duration: 1.2) { _, t in hm.transparency = 0.35 + 0.35 * CGFloat(0.5 + 0.5 * sin(Double(t) / 1.2 * 2 * .pi)) })) }
                         c.addChildNode(halo)
@@ -1410,7 +1414,7 @@ struct SceneBuilder {
                         tp.materials = [tm]
                         let tn = SCNNode(geometry: tp)
                         tn.renderingOrder = 300
-                        tn.position = v3(x, baseY + bh + 4.2, bd / 2 + 2)
+                        tn.position = v3(x, baseY + bh + 4.2, zc + sgn * (bd / 2 + 2))
                         tn.constraints = [SCNBillboardConstraint()]
                         c.addChildNode(tn)
                     }
@@ -1591,6 +1595,21 @@ struct SceneBuilder {
         func world(_ lz: CGFloat) -> CGPoint { CGPoint(x: cx + lz * sin(th), y: cy + lz * cos(th)) }
         let a = world(off), b = world(-off)
         return hypot(a.x - p.x, a.y - p.y) <= hypot(b.x - p.x, b.y - p.y) ? a : b
+    }
+
+    /// Faces du rack côté allée : `front` = signe local de la face dégagée (la plus libre), `back` = l'autre face est aussi dégagée.
+    private func aisleSides(_ z: Zone) -> (front: CGFloat, back: Bool) {
+        let cx = CGFloat(z.x + z.w / 2), cy = CGFloat(z.y + z.h / 2)
+        let th = -CGFloat(z.rot) * .pi / 180
+        func blocked(_ lz: CGFloat) -> Bool {
+            let off = CGFloat(z.h) / 2 + 3
+            let pt = CGPoint(x: cx + (lz * off) * sin(th), y: cy + (lz * off) * cos(th))
+            return floor.zones.contains { $0.id != z.id && ($0.isRack || $0.type == "wall") && Router.footprint($0).contains(pt) }
+        }
+        let bp = blocked(1), bm = blocked(-1)
+        if bp && !bm { return (-1, false) }
+        if bm && !bp { return (1, false) }
+        return (1, true)
     }
 
     private func addRoute(to world: SCNNode) {
