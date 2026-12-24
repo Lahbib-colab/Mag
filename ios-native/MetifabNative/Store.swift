@@ -281,16 +281,33 @@ final class Store: ObservableObject {
         return b
     }
 
-    /// Déplace un bac ; si la case est occupée, les deux bacs s'échangent. Les articles suivent le niveau.
+    /// Déplace un bac. Case libre : il s'y pose. Case occupée : il s'insère à cet endroit et les bacs de la rangée
+    /// se décalent vers la droite (échange si la rangée est pleine). Les articles suivent l'étagère du bac.
     func moveBin(_ id: String, levelId: String, slot: Int, stack: Int) {
         guard let i = bins.firstIndex(where: { $0.id == id }), slot >= 0, slot < Store.binSlots, stack >= 0, stack < Store.binMaxStack else { return }
         let old = bins[i]
-        if let j = bins.firstIndex(where: { $0.id != id && $0.rackId == old.rackId && $0.levelId == levelId && $0.slot == slot && $0.stack == stack }) {
-            bins[j].levelId = old.levelId; bins[j].slot = old.slot; bins[j].stack = old.stack
-            relocateItems(ofBin: bins[j].id)
+        func same(_ b: Bin) -> Bool { b.id != id && b.rackId == old.rackId && b.levelId == levelId && b.stack == stack }
+        if bins.contains(where: { same($0) && $0.slot == slot }) {
+            let row = bins.filter { same($0) }.map { $0.slot }
+            // on cherche la première case libre à droite de la cible pour décaler en chaîne
+            var free: Int? = nil
+            for sl in (slot + 1)..<Store.binSlots where !row.contains(sl) { free = sl; break }
+            if let f = free {
+                for k in bins.indices where same(bins[k]) && bins[k].slot >= slot && bins[k].slot < f { bins[k].slot += 1 }
+            } else if let j = bins.firstIndex(where: { same($0) && $0.slot == slot }) {
+                bins[j].levelId = old.levelId; bins[j].slot = old.slot; bins[j].stack = old.stack
+                relocateItems(ofBin: bins[j].id)
+            }
         }
         bins[i].levelId = levelId; bins[i].slot = slot; bins[i].stack = stack
         relocateItems(ofBin: id)
+    }
+
+    /// Dépose un bac sur une étagère (première case libre).
+    @discardableResult
+    func moveBinToLevel(_ id: String, levelId: String) -> Bool {
+        guard let b = bin(id), let f = freeCell(rack: b.rackId, levelId: levelId) else { return false }
+        moveBin(id, levelId: levelId, slot: f.slot, stack: f.stack); return true
     }
 
     private func relocateItems(ofBin id: String) {

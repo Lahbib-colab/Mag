@@ -6,6 +6,7 @@ struct BinManagerView: View {
     let zoneId: String
     @State private var editBin: BinRef?
     @State private var pickFor: Item?
+    @State private var toast: String?
 
     struct BinRef: Identifiable { var id: String }
 
@@ -14,7 +15,7 @@ struct BinManagerView: View {
             let z = found.zone
             List {
                 Section {
-                    Text("Touchez un bac pour le modifier, une case vide pour en ajouter un, ou maintenez et glissez un bac vers une autre case (étagère, colonne ou superposition). Un bac peut contenir plusieurs articles.")
+                    Text("Maintenez un bac puis glissez-le : sur une case (il s'insère à cet endroit et décale les autres), sur une case vide, ou sur la barre orange d'une étagère. L'emplacement des articles est mis à jour automatiquement. Touchez un bac pour le modifier ; un bac peut contenir plusieurs articles.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .listRowBackground(Color.clear)
@@ -59,10 +60,23 @@ struct BinManagerView: View {
             .navigationTitle("Bacs · \(z.label)")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { store.materializeBins(rack: z) }
+            .overlay(alignment: .bottom) {
+                if let t = toast {
+                    Label(t, systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: Capsule()).padding(.bottom, 18)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
             .sheet(item: $editBin) { r in BinEditor(binId: r.id) }
         } else {
             ContentUnavailableView("Rack introuvable", systemImage: "questionmark.folder")
         }
+    }
+
+    private func say(_ t: String) {
+        withAnimation { toast = t }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { withAnimation { toast = nil } }
     }
 
     private func rows(_ z: Zone, _ lv: Level) -> Int {
@@ -77,7 +91,14 @@ struct BinManagerView: View {
                     ForEach(0..<Store.binSlots, id: \.self) { sl in cell(z, lv, sl, st) }
                 }
             }
-            Rectangle().fill(Color.orange.opacity(0.7)).frame(height: 4).clipShape(Capsule())   // la lisse de l'étagère
+            Rectangle().fill(Color.orange.opacity(0.7)).frame(height: 10).clipShape(Capsule())   // la lisse : y déposer = première case libre
+                .overlay { Text("Déposer ici").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.8)) }
+        }
+        .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first, store.bin(id)?.rackId == z.id else { return false }
+            let ok = store.moveBinToLevel(id, levelId: lv.id)
+            if ok { say("Bac déplacé vers \(lv.label)") } else { Haptics.tap(); say("\(lv.label) est pleine") }
+            return ok
         }
     }
 
@@ -110,7 +131,7 @@ struct BinManagerView: View {
                     Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: b.stack - 1) } label: { Label("Descendre", systemImage: "arrow.down") }
                     Button(role: .destructive) { store.deleteBin(b.id) } label: { Label("Supprimer", systemImage: "trash") }
                 }
-                .draggable(b.id)
+                .draggable(b.id) { Text(b.name).font(.caption.bold()).padding(10).background(Color(white: 0.45), in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(.white) }
                 .onTapGesture { Haptics.tap(); editBin = BinRef(id: b.id) }
             } else {
                 Image(systemName: "plus").font(.caption).foregroundStyle(.secondary)
@@ -124,7 +145,7 @@ struct BinManagerView: View {
         }
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, store.bin(id)?.rackId == z.id else { return false }
-            store.moveBin(id, levelId: lv.id, slot: sl, stack: st); Haptics.tap(); return true
+            store.moveBin(id, levelId: lv.id, slot: sl, stack: st); Haptics.tap(); say("Bac déplacé vers \(lv.label) · colonne \(sl + 1)"); return true
         }
     }
 }
