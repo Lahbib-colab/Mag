@@ -1049,30 +1049,29 @@ struct SceneBuilder {
 
     private static var labelCache: [String: UIImage] = [:]
 
-    /// Étiquette blanche : QR code en haut à droite, code article en gros en bas (comme les vrais bacs).
+    /// Étiquette du bac : « CODE ARTICLE », code-barres Code 128 lisible, code en gros.
     static func labelImage(_ code: String, extra: Int = 0) -> UIImage {
         let key = "\(code)|\(extra)"
         if let i = labelCache[key] { return i }
-        let size = CGSize(width: 400, height: 230)
-        var qr: UIImage?
-        if let f = CIFilter(name: "CIQRCodeGenerator") {
-            f.setValue(Data(code.utf8), forKey: "inputMessage"); f.setValue("M", forKey: "inputCorrectionLevel")
-            if let o = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)), let cg = CIContext().createCGImage(o, from: o.extent) { qr = UIImage(cgImage: cg) }
+        let w: CGFloat = 640, h = (w * CGFloat(CrateData.labelH / CrateData.labelW)).rounded()
+        var bars: UIImage?
+        if let data = code.data(using: .ascii), let f = CIFilter(name: "CICode128BarcodeGenerator") {
+            f.setValue(data, forKey: "inputMessage"); f.setValue(0, forKey: "inputQuietSpace")
+            if let o = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 4, y: 4)), let cg = CIContext().createCGImage(o, from: o.extent) { bars = UIImage(cgImage: cg) }
         }
-        let img = UIGraphicsImageRenderer(size: size).image { ctx in
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
+        let img = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: fmt).image { ctx in
             let g = ctx.cgContext
-            UIColor(white: 0.97, alpha: 1).setFill(); UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 8).fill()
-            qr?.draw(in: CGRect(x: 258, y: 14, width: 120, height: 120))
-            let small: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 22), .foregroundColor: UIColor.black]
-            (code as NSString).draw(in: CGRect(x: 258, y: 134, width: 140, height: 28), withAttributes: small)
-            if extra > 0 {
-                let ex: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 34, weight: .heavy), .foregroundColor: UIColor(red: 0.9, green: 0.4, blue: 0.05, alpha: 1)]
-                ("+\(extra) art." as NSString).draw(at: CGPoint(x: 18, y: 18), withAttributes: ex)
-            }
-            let big: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 78, weight: .regular), .foregroundColor: UIColor.black]
-            let tw = (code as NSString).size(withAttributes: big).width
-            let k = min(1, 370 / max(1, tw))
-            g.saveGState(); g.translateBy(x: 16, y: 150); g.scaleBy(x: k, y: 1)
+            UIColor(white: 0.97, alpha: 1).setFill(); g.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            let orange = UIColor(red: 0.85, green: 0.35, blue: 0.0, alpha: 1)
+            let small: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: h * 0.15, weight: extra > 0 ? .heavy : .medium), .foregroundColor: extra > 0 ? orange : UIColor.black]
+            ((extra > 0 ? "+\(extra) ARTICLE\(extra > 1 ? "S" : "")" : "CODE ARTICLE") as NSString).draw(at: CGPoint(x: 24, y: h * 0.10), withAttributes: small)
+            g.interpolationQuality = .none
+            bars?.draw(in: CGRect(x: w * 0.50, y: h * 0.08, width: w * 0.46, height: h * 0.30))
+            let big: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: h * 0.50, weight: .bold), .foregroundColor: UIColor.black]
+            let ts = (code as NSString).size(withAttributes: big)
+            let k = min(1.25, (w - 48) / max(1, ts.width))
+            g.saveGState(); g.translateBy(x: 24, y: h * 0.68 - ts.height / 2); g.scaleBy(x: k, y: 1)
             (code as NSString).draw(at: .zero, withAttributes: big)
             g.restoreGState()
         }
@@ -1080,48 +1079,29 @@ struct SceneBuilder {
         return img
     }
 
-    private static var faceCache: [String: UIImage] = [:]
-
-    /// Face avant d'un bac plastique : bourrelet, poignée en creux, nervures, étiquette blanche (QR + code).
-    static func crateFace(code: String?, extra: Int, aspect: CGFloat, hi: Bool) -> UIImage {
-        let asp = (aspect * 20).rounded() / 20
-        let key = "\(code ?? "-")|\(extra)|\(asp)|\(hi)"
-        if let i = faceCache[key] { return i }
-        let w: CGFloat = 640, h = max(200, min(520, w * asp))
-        let img = UIGraphicsImageRenderer(size: CGSize(width: w, height: h)).image { ctx in
-            let g = ctx.cgContext
-            let top = hi ? UIColor(red: 1, green: 0.68, blue: 0.28, alpha: 1) : UIColor(white: 0.60, alpha: 1)
-            let bot = hi ? UIColor(red: 0.95, green: 0.50, blue: 0.10, alpha: 1) : UIColor(white: 0.46, alpha: 1)
-            let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [top.cgColor, bot.cgColor] as CFArray, locations: [0, 1])!
-            g.drawLinearGradient(grad, start: .zero, end: CGPoint(x: 0, y: h), options: [])
-            let dark = UIColor.black.withAlphaComponent(0.28), light = UIColor.white.withAlphaComponent(0.28)
-            // bourrelet supérieur
-            light.setFill(); g.fill(CGRect(x: 0, y: 0, width: w, height: h * 0.05))
-            dark.setFill(); g.fill(CGRect(x: 0, y: h * 0.17, width: w, height: 4))
-            light.setFill(); g.fill(CGRect(x: 0, y: h * 0.17 + 4, width: w, height: 3))
-            // poignée en creux
-            let hr = CGRect(x: w * 0.33, y: h * 0.07, width: w * 0.34, height: h * 0.085)
-            UIColor.black.withAlphaComponent(0.55).setFill(); UIBezierPath(roundedRect: hr, cornerRadius: 8).fill()
-            light.setFill(); g.fill(CGRect(x: hr.minX + 6, y: hr.maxY, width: hr.width - 12, height: 3))
-            // nervures verticales et latérales
-            for fx in [0.035, 0.11, 0.89, 0.965] as [CGFloat] {
-                dark.setFill(); g.fill(CGRect(x: w * fx, y: h * 0.19, width: 4, height: h * 0.72))
-                light.setFill(); g.fill(CGRect(x: w * fx + 4, y: h * 0.19, width: 3, height: h * 0.72))
-            }
-            // nervure basse + pied
-            dark.setFill(); g.fill(CGRect(x: 0, y: h * 0.93, width: w, height: 4))
-            UIColor.black.withAlphaComponent(0.35).setFill(); g.fill(CGRect(x: 0, y: h * 0.96, width: w, height: h * 0.04))
-            // étiquette
-            if let code = code {
-                let lab = labelImage(code, extra: extra)
-                let lh = h * 0.50, lw = min(w * 0.56, lh * 400 / 230)
-                let r = CGRect(x: (w - lw) / 2, y: h * 0.40, width: lw, height: lw * 230 / 400)
-                g.setShadow(offset: CGSize(width: 0, height: 2), blur: 4, color: UIColor.black.withAlphaComponent(0.35).cgColor)
-                lab.draw(in: r)
-            }
+    private static func decodeMesh(_ v: String, _ i: String) -> SCNGeometry {
+        let vd = Data(base64Encoded: v) ?? Data(), idx = Data(base64Encoded: i) ?? Data()
+        func u16(_ d: Data, _ k: Int) -> UInt16 { UInt16(d[k * 2]) | (UInt16(d[k * 2 + 1]) << 8) }
+        var pos: [SCNVector3] = [], nor: [SCNVector3] = []
+        for n in 0..<(vd.count / 12) {
+            var c = [Float](repeating: 0, count: 6)
+            for k in 0..<6 { c[k] = Float(Int16(bitPattern: u16(vd, n * 6 + k))) }
+            pos.append(SCNVector3(c[0] / 100, c[1] / 100, c[2] / 100))
+            nor.append(SCNVector3(c[3] / 32000, c[4] / 32000, c[5] / 32000))
         }
-        faceCache[key] = img
-        return img
+        let ind: [UInt16] = (0..<(idx.count / 2)).map { u16(idx, $0) }
+        return SCNGeometry(sources: [SCNGeometrySource(vertices: pos), SCNGeometrySource(normals: nor)],
+                           elements: [SCNGeometryElement(indices: ind, primitiveType: .triangles)])
+    }
+    private static let crateNear = decodeMesh(CrateData.vertices, CrateData.indices)
+    private static let crateFar = decodeMesh(CrateData.farVertices, CrateData.farIndices)
+
+    /// Modèle du bac (mm), partagé par tous les bacs ; version légère quand il est petit à l'écran.
+    private func crateGeometry(_ m: SCNMaterial) -> SCNGeometry {
+        let far = SceneBuilder.crateFar.copy() as! SCNGeometry; far.materials = [m]
+        let g = SceneBuilder.crateNear.copy() as! SCNGeometry; g.materials = [m]
+        g.levelsOfDetail = [SCNLevelOfDetail(geometry: far, screenSpaceRadius: 14)]
+        return g
     }
 
     /// Pastille orange de localisation au-dessus du bac ciblé.
@@ -1415,12 +1395,13 @@ struct SceneBuilder {
             c.addChildNode(bc)
             var perLevel: [Int: [CartonSpec]] = [:]
             for s in cartons[z.id] ?? [] { perLevel[min(s.level, n - 1), default: []].append(s) }
-            let binM = pbr(UIColor(white: 0.50, alpha: 1), metal: 0, rough: 0.8)
-            let inM = pbr(UIColor(white: 0.30, alpha: 1), metal: 0.02, rough: 0.85)
+            let binG = crateGeometry(pbr(UIColor(red: 0.42, green: 0.435, blue: 0.455, alpha: 1), metal: 0, rough: 0.62))
+            let hotM = pbr(UIColor(red: 1, green: 0.6, blue: 0.15, alpha: 1), metal: 0, rough: 0.5, emissive: hl)
+            hotM.emission.intensity = 0.55
+            let hotG = crateGeometry(hotM)
             let slot = (L - 4) / 5
-            // Bac standard 600×400×300 : le grand côté (étiquette) fait face à l'allée
-            let bw = slot * 0.94, bd = max(3, min(bw * 0.95, D - 4))
-            let wt: CGFloat = 0.45
+            // Bac 400×300 : le petit côté (poignée + étiquette) fait face à l'allée
+            let bw = slot * 0.94, bd = max(3, min(bw * 4 / 3, D - 4))
             // Côté allée : face libre du rack (pas collée à un autre rack) ; les bacs sont posés au ras de cette face.
             let sides = aisleSides(z, extra: extra)
             let sgn: CGFloat = sides.front
@@ -1433,7 +1414,7 @@ struct SceneBuilder {
                 let baseY0 = 3 + CGFloat(li) * lh + 1.15
                 // Vide au-dessus du bac (≈ 1/3 de l'étagère) pour voir l'ouverture sous la lisse du dessus
                 let clear = lh - 1.05
-                let bh = max(1.6, min(bw * 0.55, clear * (stacks > 1 ? 0.86 : 0.70) / CGFloat(stacks) - 0.2))
+                let bh = max(1.6, min(bw * 0.35, clear * (stacks > 1 ? 0.86 : 0.70) / CGFloat(stacks) - 0.2))
                 var cells: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
                 if managed { cells = list.map { ($0.slot, $0.stack, $0) } }
                 else { for idx in 0..<5 { cells.append((idx, 0, idx < list.count ? list[idx] : nil)) } }
@@ -1443,32 +1424,24 @@ struct SceneBuilder {
                     let x = sgn * (-L / 2 + 2 + slot * (CGFloat(idx) + 0.5))   // colonne 1 à gauche, vu depuis l'allée
                     let sp = cell.sp
                     let isHi = sp?.hl ?? false
-                    let wallM: SCNMaterial
-                    if isHi {
-                        wallM = pbr(UIColor(red: 1, green: 0.6, blue: 0.15, alpha: 1), metal: 0.05, rough: 0.5, emissive: hl)
-                        wallM.emission.intensity = 0.8
-                    } else { wallM = binM }
-                    put(box(bw, wt, bd, wallM, chamfer: 0.1), x, baseY + wt / 2, zc, to: bc)
-                    put(box(bw - 2 * wt, 0.1, bd - 2 * wt, inM, chamfer: 0.02), x, baseY + wt + 0.05, zc, to: bc)
-                    for sd in [CGFloat(1), CGFloat(-1)] {
-                        put(box(bw, bh, wt, wallM, chamfer: 0.15), x, baseY + bh / 2, zc + sd * (bd / 2 - wt / 2), to: bc)
-                        put(box(wt, bh, bd, wallM, chamfer: 0.15), x + sd * (bw / 2 - wt / 2), baseY + bh / 2, zc, to: bc)
-                    }
-                    // rebord supérieur : 4 baguettes autour de l'ouverture (le bac reste ouvert)
-                    for sd in [CGFloat(1), CGFloat(-1)] {
-                        put(box(bw + 0.3, 0.45, wt + 0.3, wallM, chamfer: 0.12), x, baseY + bh - 0.2, zc + sd * (bd / 2 - wt / 2), to: bc)
-                        put(box(wt + 0.3, 0.45, bd + 0.3, wallM, chamfer: 0.12), x + sd * (bw / 2 - wt / 2), baseY + bh - 0.2, zc, to: bc)
-                    }
-                    let faceTex = SceneBuilder.crateFace(code: sp?.code, extra: sp?.extra ?? 0, aspect: bh / bw, hi: isHi)
-                    for sd in (sides.back ? [sgn, -sgn] : [sgn]) {
-                        let pl = SCNPlane(width: bw, height: bh)
-                        let fm = SCNMaterial(); fm.lightingModel = .physicallyBased
-                        fm.diffuse.contents = faceTex; fm.roughness.contents = 0.85; fm.metalness.contents = 0.0
-                        pl.materials = [fm]
-                        let pn = SCNNode(geometry: pl)
-                        pn.position = v3(x, baseY + bh / 2, zc + sd * (bd / 2 + 0.04))
-                        if sd < 0 { pn.eulerAngles = v3(0, .pi, 0) }
-                        bc.addChildNode(pn)
+                    let sx = bw / CGFloat(CrateData.width), sy = bh / CGFloat(CrateData.height), sz = bd / CGFloat(CrateData.depth)
+                    let crate = SCNNode(geometry: isHi ? hotG : binG)
+                    crate.scale = v3(sx, sy, sz)
+                    crate.position = v3(x, baseY, zc)
+                    bc.addChildNode(crate)
+                    if let sp = sp {
+                        let lm = SCNMaterial(); lm.lightingModel = .physicallyBased
+                        lm.diffuse.contents = SceneBuilder.labelImage(sp.code, extra: sp.extra)
+                        lm.roughness.contents = 0.8; lm.metalness.contents = 0.0
+                        lm.diffuse.mipFilter = .linear; lm.diffuse.maxAnisotropy = 8
+                        for sd in (sides.back ? [sgn, -sgn] : [sgn]) {
+                            let pl = SCNPlane(width: (CGFloat(CrateData.labelW) - 4) * sx, height: (CGFloat(CrateData.labelH) - 3) * sy)
+                            pl.materials = [lm]
+                            let pn = SCNNode(geometry: pl)
+                            pn.position = v3(x, baseY + CGFloat(CrateData.labelY) * sy, zc + sd * (CGFloat(CrateData.labelZ) * sz + 0.03))
+                            if sd < 0 { pn.eulerAngles = v3(0, .pi, 0) }
+                            bc.addChildNode(pn)
+                        }
                     }
                     guard let sp = sp else { continue }
                     if isHi {
