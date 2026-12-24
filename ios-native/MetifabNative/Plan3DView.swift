@@ -1384,7 +1384,7 @@ struct SceneBuilder {
         for i in 0..<n {
             let y = 3 + CGFloat(i) * lh
             let bm = (hlIdx == i) ? hlBeam : beamM
-            for sz in [-1, 1] as [CGFloat] { put(box(zw - 1.6, 2.2, 1.0, bm, chamfer: 0.2), 0, y, sz * (zh / 2 - 0.9), to: c) }
+            for sz in [-1, 1] as [CGFloat] { put(box(zw - 1.6, 1.0, 1.0, bm, chamfer: 0.15), 0, y + 0.6, sz * (zh / 2 - 0.9), to: c) }
             put(box(zw - 2.2, 0.5, zh - 2.0, deckM, chamfer: 0.1), 0, y + 0.9, 0, to: c)
         }
         if let hi = hlIdx {
@@ -1432,8 +1432,8 @@ struct SceneBuilder {
                 let stacks = managed ? (list.map { $0.stack }.max() ?? 0) + 1 : 1
                 let baseY0 = 3 + CGFloat(li) * lh + 1.15
                 // Vide au-dessus du bac (≈ 1/3 de l'étagère) pour voir l'ouverture sous la lisse du dessus
-                let clear = lh - 2.3
-                let bh = max(1.6, min(bw * 0.55, clear * (stacks > 1 ? 0.84 : 0.66) / CGFloat(stacks) - 0.2))
+                let clear = lh - 1.05
+                let bh = max(1.6, min(bw * 0.55, clear * (stacks > 1 ? 0.86 : 0.70) / CGFloat(stacks) - 0.2))
                 var cells: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
                 if managed { cells = list.map { ($0.slot, $0.stack, $0) } }
                 else { for idx in 0..<5 { cells.append((idx, 0, idx < list.count ? list[idx] : nil)) } }
