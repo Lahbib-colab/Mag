@@ -1431,7 +1431,9 @@ struct SceneBuilder {
                 let managed = list.contains { $0.slot >= 0 }
                 let stacks = managed ? (list.map { $0.stack }.max() ?? 0) + 1 : 1
                 let baseY0 = 3 + CGFloat(li) * lh + 1.15
-                let bh = max(2.5, min(bw * 0.55, (lh - 3.0) / CGFloat(stacks) - 0.25))
+                // Vide au-dessus du bac (≈ 1/3 de l'étagère) pour voir l'ouverture sous la lisse du dessus
+                let clear = lh - 2.3
+                let bh = max(1.6, min(bw * 0.55, clear * (stacks > 1 ? 0.84 : 0.66) / CGFloat(stacks) - 0.2))
                 var cells: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
                 if managed { cells = list.map { ($0.slot, $0.stack, $0) } }
                 else { for idx in 0..<5 { cells.append((idx, 0, idx < list.count ? list[idx] : nil)) } }
@@ -1452,7 +1454,11 @@ struct SceneBuilder {
                         put(box(bw, bh, wt, wallM, chamfer: 0.15), x, baseY + bh / 2, zc + sd * (bd / 2 - wt / 2), to: bc)
                         put(box(wt, bh, bd, wallM, chamfer: 0.15), x + sd * (bw / 2 - wt / 2), baseY + bh / 2, zc, to: bc)
                     }
-                    put(box(bw + 0.3, 0.45, bd + 0.3, wallM, chamfer: 0.12), x, baseY + bh - 0.2, zc, to: c)          // bourrelet supérieur
+                    // rebord supérieur : 4 baguettes autour de l'ouverture (le bac reste ouvert)
+                    for sd in [CGFloat(1), CGFloat(-1)] {
+                        put(box(bw + 0.3, 0.45, wt + 0.3, wallM, chamfer: 0.12), x, baseY + bh - 0.2, zc + sd * (bd / 2 - wt / 2), to: bc)
+                        put(box(wt + 0.3, 0.45, bd + 0.3, wallM, chamfer: 0.12), x + sd * (bw / 2 - wt / 2), baseY + bh - 0.2, zc, to: bc)
+                    }
                     let faceTex = SceneBuilder.crateFace(code: sp?.code, extra: sp?.extra ?? 0, aspect: bh / bw, hi: isHi)
                     for sd in (sides.back ? [sgn, -sgn] : [sgn]) {
                         let pl = SCNPlane(width: bw, height: bh)
@@ -1462,7 +1468,7 @@ struct SceneBuilder {
                         let pn = SCNNode(geometry: pl)
                         pn.position = v3(x, baseY + bh / 2, zc + sd * (bd / 2 + 0.04))
                         if sd < 0 { pn.eulerAngles = v3(0, .pi, 0) }
-                        c.addChildNode(pn)
+                        bc.addChildNode(pn)
                     }
                     guard let sp = sp else { continue }
                     if isHi {
