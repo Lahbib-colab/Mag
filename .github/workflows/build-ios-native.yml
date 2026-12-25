@@ -3,7 +3,7 @@ run-name: ${{ github.event.head_commit.message || 'Compilation manuelle' }}
 
 on:
   push:
-    paths: ["ios-native/**", "docs/plan-editor.html", "tools/link-test/**", ".github/workflows/build-ios-native.yml"]
+    paths: ["ios-native/**", "docs/plan-editor.html", "tools/link-test/**", "tools/bin-test/**", ".github/workflows/build-ios-native.yml"]
   workflow_dispatch:
 
 jobs:
@@ -11,6 +11,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Tester le déplacement des bacs
+        run: swiftc -o /tmp/bins ios-native/MetifabNative/BinMove.swift tools/bin-test/main.swift && /tmp/bins
       - name: Tester la connexion PC
         run: tools/link-test/run.sh
       - name: Installer XcodeGen

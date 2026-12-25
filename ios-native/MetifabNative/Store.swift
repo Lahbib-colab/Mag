@@ -17,7 +17,7 @@ final class Store: ObservableObject {
     @Published var bins: [Bin] = [] { didSet { contentRev += 1; scheduleSave() } }
     /// Racks dont les bacs sont gérés à la main (sinon : 5 bacs automatiques par étagère).
     @Published var binRacks: Set<String> = [] { didSet { contentRev += 1; scheduleSave() } }
-    static let binSlots = 5, binMaxStack = 3
+    static let binSlots = BinMove.slots, binMaxStack = BinMove.maxStack
     private var idCounter = 1
     private var saveWork: DispatchWorkItem?
     private var undoStack: [[Floor]] = []
@@ -288,30 +288,17 @@ final class Store: ObservableObject {
             cell = f
         }
         let b = Bin(id: UUID().uuidString, rackId: rack, levelId: levelId, slot: cell.slot, stack: cell.stack, name: name ?? "Bac \(cell.slot + 1)" + (cell.stack > 0 ? "·\(cell.stack + 1)" : ""))
-        bins.append(b); binRacks.insert(rack)
+        bins = BinMove.settle(bins + [b], rack: rack, levelId: levelId); binRacks.insert(rack)
         return b
     }
 
-    /// Déplace un bac. Case libre : il s'y pose. Case occupée : il s'insère à cet endroit et les bacs de la rangée
-    /// se décalent vers la droite (échange si la rangée est pleine). Les articles suivent l'étagère du bac.
+    /// Déplace un bac (voir BinMove). Les articles des bacs qui changent d'étagère suivent.
     func moveBin(_ id: String, levelId: String, slot: Int, stack: Int) {
-        guard let i = bins.firstIndex(where: { $0.id == id }), slot >= 0, slot < Store.binSlots, stack >= 0, stack < Store.binMaxStack else { return }
-        let old = bins[i]
-        func same(_ b: Bin) -> Bool { b.id != id && b.rackId == old.rackId && b.levelId == levelId && b.stack == stack }
-        if bins.contains(where: { same($0) && $0.slot == slot }) {
-            let row = bins.filter { same($0) }.map { $0.slot }
-            // on cherche la première case libre à droite de la cible pour décaler en chaîne
-            var free: Int? = nil
-            for sl in (slot + 1)..<Store.binSlots where !row.contains(sl) { free = sl; break }
-            if let f = free {
-                for k in bins.indices where same(bins[k]) && bins[k].slot >= slot && bins[k].slot < f { bins[k].slot += 1 }
-            } else if let j = bins.firstIndex(where: { same($0) && $0.slot == slot }) {
-                bins[j].levelId = old.levelId; bins[j].slot = old.slot; bins[j].stack = old.stack
-                relocateItems(ofBin: bins[j].id)
-            }
-        }
-        bins[i].levelId = levelId; bins[i].slot = slot; bins[i].stack = stack
-        relocateItems(ofBin: id)
+        let before = Dictionary(bins.map { ($0.id, $0.levelId) }, uniquingKeysWith: { a, _ in a })
+        let new = BinMove.move(bins, id: id, levelId: levelId, slot: slot, stack: stack)
+        guard new != bins else { return }
+        bins = new
+        for b in new where before[b.id] != b.levelId { relocateItems(ofBin: b.id) }
     }
 
     /// Dépose un bac sur une étagère (première case libre).
@@ -332,8 +319,10 @@ final class Store: ObservableObject {
     }
 
     func deleteBin(_ id: String) {
+        let old = bin(id)
         for k in items.indices where items[k].binId == id { items[k].binId = nil }
         bins.removeAll { $0.id == id }
+        if let b = old { bins = BinMove.settle(bins, rack: b.rackId, levelId: b.levelId) }
     }
 
     /// Range un article dans un bac (nil : le sort du bac, il reste sur l'étagère).

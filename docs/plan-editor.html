@@ -1128,18 +1128,24 @@ function ensureBins(z){
   for(const b of virtualBins(z)){const id=uid();map[b.id]=id;for(const i of items())if(b._it.includes(i.id))i.binId=id;const {_it,...r}=b;allBins().push({...r,id})}
   (S.raw.binRacks=S.raw.binRacks||[]).push(z.id);if(map[binUI.bin])binUI.bin=map[binUI.bin];return map;
 }
-function dropBins(test){const d=new Set((S.raw.bins||[]).filter(test).map(b=>b.id));if(!d.size)return;S.raw.bins=S.raw.bins.filter(b=>!d.has(b.id));for(const i of items())if(d.has(i.binId))delete i.binId}
+function dropBins(test){const d=new Set((S.raw.bins||[]).filter(test).map(b=>b.id));if(!d.size)return;S.raw.bins=S.raw.bins.filter(b=>!d.has(b.id));for(const i of items())if(d.has(i.binId))delete i.binId;const k=new Set(S.raw.bins.map(b=>JSON.stringify([b.rackId,b.levelId])));for(const q of k)settleBins(...JSON.parse(q))}
 const levelLabel=(z,l)=>(z.levels.find(x=>x.id===l)||{label:z.id}).label;
 function syncLoc(b){const q=zoneById(b.rackId);if(q)for(const i of items())if(i.binId===b.id)i.loc=levelLabel(q.z,b.levelId)}
 function freeCell(rack,lv){for(let st=0;st<STACKS;st++)for(let sl=0;sl<SLOTS;sl++)if(!allBins().some(b=>b.rackId===rack&&b.levelId===lv&&b.slot===sl&&b.stack===st))return {slot:sl,stack:st};return null}
+/* Mêmes règles que l'app (BinMove.swift) : insertion avec décalage, échange si la rangée est pleine, aucun bac ne flotte. */
 function moveBin(id,rack,lv,slot,stack){
-  const b=allBins().find(b=>b.id===id);if(!b)return;const old={...b},same=x=>x.id!==id&&x.rackId===rack&&x.levelId===lv&&x.stack===stack,row=allBins().filter(same),at=row.find(x=>x.slot===slot);
-  if(at){let fr=null;for(let s=slot+1;s<SLOTS;s++)if(!row.some(x=>x.slot===s)){fr=s;break}
-    if(fr!=null){for(const x of row)if(x.slot>=slot&&x.slot<fr)x.slot++}else{Object.assign(at,{rackId:old.rackId,levelId:old.levelId,slot:old.slot,stack:old.stack});syncLoc(at)}}
-  Object.assign(b,{rackId:rack,levelId:lv,slot,stack});syncLoc(b);
+  const b=allBins().find(b=>b.id===id);if(!b)return;const old={...b},row=allBins().filter(x=>x.id!==id&&x.rackId===rack&&x.levelId===lv&&x.stack===stack),used=new Set(row.map(x=>x.slot));
+  if(used.has(slot)){
+    let R=null,L=null;for(let s=slot+1;s<SLOTS;s++)if(!used.has(s)){R=s;break}for(let s=slot-1;s>=0;s--)if(!used.has(s)){L=s;break}
+    const here=old.rackId===rack&&old.levelId===lv,f=here&&old.stack===stack?(old.slot<slot?L:R):(R??L);
+    if(f!=null&&!(here&&old.slot===slot)){for(const x of row){if(f>slot&&x.slot>=slot&&x.slot<f)x.slot++;else if(f<slot&&x.slot<=slot&&x.slot>f)x.slot--}}
+    else{const at=row.find(x=>x.slot===slot);Object.assign(at,{rackId:old.rackId,levelId:old.levelId,slot:old.slot,stack:old.stack});syncLoc(at)}
+  }
+  Object.assign(b,{rackId:rack,levelId:lv,slot,stack});syncLoc(b);settleBins(rack,lv);settleBins(old.rackId,old.levelId);
 }
+function settleBins(rack,lv){for(let s=0;s<SLOTS;s++)allBins().filter(b=>b.rackId===rack&&b.levelId===lv&&b.slot===s).sort((a,b)=>a.stack-b.stack).forEach((b,i)=>{b.stack=i})}
 function editBins(fn){const z=zoneById(binUI.rack).z;checkpoint();const map=ensureBins(z)||{};fn(z,id=>map[id]||id);save();renderBins();refreshUI();draw()}
-function newBin(z,lv,slot,stack){const b={id:uid(),rackId:z.id,levelId:lv,slot,stack,name:"Bac "+(slot+1)+(stack?"·"+(stack+1):"")};allBins().push(b);return b}
+function newBin(z,lv,slot,stack){const b={id:uid(),rackId:z.id,levelId:lv,slot,stack,name:"Bac "+(slot+1)+(stack?"·"+(stack+1):"")};allBins().push(b);settleBins(z.id,lv);return b}
 function openBins(id,bin=null){binUI={rack:id,bin,moving:false};renderBins();if(!$("big").open)$("big").showModal()}
 $("big").addEventListener("close",()=>{binUI.rack=null});
 function renderBins(){
@@ -1159,7 +1165,7 @@ function renderBins(){
   const ix=rackIndex(),known=new Set(bs.flatMap(b=>inBin(b).map(i=>i.id))),loose=itemsOf(z.id).filter(i=>!known.has(i.id));
   if(loose.length)h+="<h3>Articles sans bac ("+loose.length+")</h3>"+loose.map(i=>"<div class='it' style='grid-template-columns:1fr auto'><div><b>"+esc(i.code)+"</b> "+esc(i.designation)+" <span class='hint'>"+esc(i.loc)+"</span></div>"+(cur?"<button class='btn' data-put='"+esc(i.id)+"'>Mettre dans « "+esc(cur.name)+" »</button>":"")+"</div>").join("");
   h+="</div><div>";
-  if(!cur)h+="<h3>Aucun bac choisi</h3><p class='hint'>Cliquez un bac pour voir ses articles, ou une case ＋ pour en ajouter un. Glissez un bac vers une autre case, ou sur la barre orange d'une étagère : l'emplacement de ses articles suit.</p>";
+  if(!cur)h+="<h3>Aucun bac choisi</h3><p class='hint'>Cliquez un bac pour voir ses articles, ou une case ＋ pour en ajouter un. Glissez un bac vers une autre case, il se pose à l'endroit visé et décale les voisins : l'emplacement de ses articles suit.</p>";
   else{const its=inBin(cur);
     h+="<h3>Bac · "+esc(levelLabel(z,cur.levelId))+" · colonne "+(cur.slot+1)+(cur.stack?" · hauteur "+(cur.stack+1):"")+"</h3>"+field("Nom","bNm",cur.name)+
      "<div class='row'><label>Vers le rack</label><select id='bTo'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select></div>"+
@@ -1179,7 +1185,8 @@ function renderBins(){
     if(b)c.ondragend=()=>{binUI.drag=false};if(b)c.ondragstart=e=>{binUI.drag=true;e.dataTransfer.setData("text/bac",b);e.dataTransfer.effectAllowed="move"};
     c.ondragover=e=>{if(e.dataTransfer.types.includes("text/bac")){e.preventDefault();e.stopPropagation();c.classList.add("over")}};c.ondragleave=()=>c.classList.remove("over");
     c.ondrop=e=>{e.preventDefault();e.stopPropagation();const d=e.dataTransfer.getData("text/bac");if(d&&d!==b)place(d,l,s,t);else c.classList.remove("over")}});
-  B.querySelectorAll(".shelf").forEach(c=>{c.ondragover=e=>{if(e.dataTransfer.types.includes("text/bac")){e.preventDefault();c.classList.add("over")}};c.ondragleave=()=>c.classList.remove("over");c.ondrop=e=>{e.preventDefault();const d=e.dataTransfer.getData("text/bac");if(d)place(d,c.dataset.l)}});
+  B.querySelectorAll(".shelf").forEach(c=>{c.ondragover=e=>{if(e.dataTransfer.types.includes("text/bac")){e.preventDefault();c.classList.add("over")}};c.ondragleave=()=>c.classList.remove("over");c.ondrop=e=>{e.preventDefault();const d=e.dataTransfer.getData("text/bac");if(!d)return;
+    const far=x=>{const r=x.getBoundingClientRect();return Math.hypot(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)},n=[...c.querySelectorAll(".cell")].sort((a,b)=>far(a)-far(b))[0];place(d,c.dataset.l,+n.dataset.s,+n.dataset.t)}});
   if(!cur)return;
   const edit=fn=>editBins((z,m)=>fn(allBins().find(b=>b.id===m(cur.id)),z)),byId=v=>items().find(i=>String(i.id)===v);
   const put=(i,b,z)=>{i.binId=b.id;i.loc=levelLabel(z,b.levelId)};

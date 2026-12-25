@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - Gestion des bacs d'un rack (vue de face par étagère, glisser-déposer)
 struct BinManagerView: View {
@@ -8,56 +9,27 @@ struct BinManagerView: View {
     @State private var pickFor: Item?
     @State private var toast: String?
     @State private var moving: String?
+    @State private var dragging: String?
+    @State private var hover: Hover?
+    @State private var gridW: CGFloat = 330
 
     struct BinRef: Identifiable { var id: String }
+    private struct Hover: Equatable { var level: String; var slot: Int; var stack: Int }
 
     var body: some View {
         if let found = store.zone(zoneId) {
             let z = found.zone
-            List {
-                Section {
-                    Text("Maintenez un bac puis glissez-le : sur une case (il s'insère à cet endroit et décale les autres), sur une case vide, ou sur la barre orange d'une étagère. L'emplacement des articles est mis à jour automatiquement. Touchez un bac pour le modifier ; un bac peut contenir plusieurs articles.")
-                        .font(.footnote).foregroundStyle(.secondary)
+            // Pas de List ici : elle capte le glisser pour toute la rangée et fausse la case visée.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Maintenez un bac puis glissez-le : la case où il sera posé s'allume. Sur un bac, il prend sa place et décale les voisins ; au-dessus d'un bac, il se superpose. L'emplacement des articles suit. Touchez un bac pour le modifier.")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+                    ForEach(z.levels.reversed()) { lv in shelf(z, lv) }
+                    looseItems(z)
                 }
-                .listRowBackground(Color.clear)
-                ForEach(z.levels.reversed()) { lv in
-                    Section {
-                        grid(z, lv)
-                            .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
-                    } header: {
-                        HStack {
-                            Text(lv.label)
-                            Spacer()
-                            Button {
-                                if let nb = store.addBin(rack: z.id, levelId: lv.id) { Haptics.tap(); editBin = BinRef(id: nb.id) }
-                            } label: { Label("Ajouter un bac", systemImage: "plus.circle.fill").font(.footnote.weight(.semibold)) }
-                            .disabled(store.freeCell(rack: z.id, levelId: lv.id) == nil)
-                        }
-                    }
-                }
-                let loose = store.items.filter { it in
-                    guard let m = store.match(it.loc), m.zone.id == z.id else { return false }
-                    return store.bin(it.binId)?.rackId != z.id
-                }
-                if !loose.isEmpty {
-                    Section("Articles sans bac (\(loose.count))") {
-                        ForEach(loose) { it in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(it.designation); Text(it.code).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Menu {
-                                    ForEach(store.bins(inRack: z.id)) { b in
-                                        Button("\(store.levelLabel(rack: z.id, levelId: b.levelId)) · \(b.name)") { store.assign(it.id, toBin: b.id) }
-                                    }
-                                } label: { Label("Ranger", systemImage: "tray.and.arrow.down") }
-                            }
-                        }
-                    }
-                }
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
             }
-            .scrollContentBackground(.hidden).background(AppBackground())
+            .background(AppBackground())
             .navigationTitle("Bacs · \(z.label)")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { store.materializeBins(rack: z) }
@@ -65,7 +37,7 @@ struct BinManagerView: View {
                 if let m = moving, let mb = store.bin(m) {
                     HStack {
                         Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
-                        Text("Touchez la case ou l'étagère de destination pour « \(mb.name) »").font(.footnote.weight(.semibold))
+                        Text("Touchez la case de destination pour « \(mb.name) »").font(.footnote.weight(.semibold))
                         Spacer(minLength: 6)
                         Button("Annuler") { moving = nil }.font(.footnote.weight(.bold))
                     }
@@ -89,7 +61,7 @@ struct BinManagerView: View {
 
     private func drop(_ id: String, _ lv: Level, _ sl: Int, _ st: Int) {
         store.moveBin(id, levelId: lv.id, slot: sl, stack: st); moving = nil; Haptics.tap()
-        say("Bac déplacé vers \(lv.label) · colonne \(sl + 1)")
+        if let b = store.bin(id) { say("Bac déplacé vers \(lv.label) · colonne \(b.slot + 1)" + (b.stack > 0 ? " · superposé" : "")) }
     }
 
     private func say(_ t: String) {
@@ -102,25 +74,103 @@ struct BinManagerView: View {
         return min(Store.binMaxStack, max(1, top + 2))
     }
 
-    private func grid(_ z: Zone, _ lv: Level) -> some View {
-        VStack(spacing: 5) {
-            ForEach((0..<rows(z, lv)).reversed(), id: \.self) { st in
-                HStack(spacing: 5) {
-                    ForEach(0..<Store.binSlots, id: \.self) { sl in cell(z, lv, sl, st) }
+    @ViewBuilder
+    private func looseItems(_ z: Zone) -> some View {
+        let loose = store.items.filter { it in
+            guard let m = store.match(it.loc), m.zone.id == z.id else { return false }
+            return store.bin(it.binId)?.rackId != z.id
+        }
+        if !loose.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Articles sans bac (\(loose.count))").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(loose) { it in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(it.designation); Text(it.code).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Menu {
+                            ForEach(store.bins(inRack: z.id)) { b in
+                                Button("\(store.levelLabel(rack: z.id, levelId: b.levelId)) · \(b.name)") { store.assign(it.id, toBin: b.id) }
+                            }
+                        } label: { Label("Ranger", systemImage: "tray.and.arrow.down") }
+                    }
                 }
             }
-            Rectangle().fill(Color.orange.opacity(0.7)).frame(height: 10).clipShape(Capsule())   // la lisse : y déposer = première case libre
-                .overlay { Text("Déposer ici").font(.system(size: 8, weight: .bold)).foregroundStyle(.white.opacity(0.8)) }
+            .padding(14).background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
-        .onTapGesture {
-            if let m = moving { let ok = store.moveBinToLevel(m, levelId: lv.id); moving = nil; say(ok ? "Bac déplacé vers \(lv.label)" : "\(lv.label) est pleine") }
+    }
+
+    // Mesures fixes : la case visée est calculée à partir de la position du doigt.
+    private static let pad: CGFloat = 10, headH: CGFloat = 34, cellH: CGFloat = 62, gap: CGFloat = 5
+
+    /// Une étagère entière = une seule zone de dépôt (titre, cases et barre orange compris).
+    private func shelf(_ z: Zone, _ lv: Level) -> some View {
+        let n = rows(z, lv), on = hover?.level == lv.id
+        return VStack(spacing: Self.gap) {
+            HStack {
+                Text(lv.label).font(.headline).foregroundStyle(on ? Color.orange : Color.primary)
+                Spacer()
+                Button {
+                    if let nb = store.addBin(rack: z.id, levelId: lv.id) { Haptics.tap(); editBin = BinRef(id: nb.id) }
+                } label: { Label("Ajouter un bac", systemImage: "plus.circle.fill").font(.footnote.weight(.semibold)) }
+                .disabled(store.freeCell(rack: z.id, levelId: lv.id) == nil)
+            }
+            .frame(height: Self.headH - Self.gap)
+            ForEach((0..<n).reversed(), id: \.self) { st in
+                HStack(spacing: Self.gap) {
+                    ForEach(0..<Store.binSlots, id: \.self) { sl in
+                        cell(z, lv, sl, st).frame(height: Self.cellH)
+                            .overlay {
+                                if on, hover?.slot == sl, hover?.stack == st {
+                                    RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.35))
+                                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange, lineWidth: 3)).allowsHitTesting(false)
+                                }
+                            }
+                    }
+                }
+            }
+            Capsule().fill(Color.orange.opacity(on ? 1 : 0.7)).frame(height: 8)      // la lisse de l'étagère
         }
-        .dropDestination(for: String.self) { ids, _ in
-            guard let id = ids.first, store.bin(id)?.rackId == z.id else { return false }
-            let ok = store.moveBinToLevel(id, levelId: lv.id)
-            if ok { say("Bac déplacé vers \(lv.label)") } else { Haptics.tap(); say("\(lv.label) est pleine") }
-            return ok
+        .background(GeometryReader { g in Color.clear.onAppear { gridW = g.size.width }.onChange(of: g.size.width) { _, w in gridW = w } })
+        .padding(Self.pad)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(on ? Color.orange.opacity(0.8) : Theme.hairline, lineWidth: on ? 2 : 0.6).allowsHitTesting(false))
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .onDrop(of: [.text], delegate: ShelfDrop(
+            canDrop: { store.bin(dragging)?.rackId == z.id },
+            over: { p in
+                let c = BinMove.cell(at: CGPoint(x: p.x - Self.pad, y: p.y - Self.pad - Self.headH), width: gridW, rows: n, cellH: Self.cellH, gap: Self.gap)
+                let h = Hover(level: lv.id, slot: c.slot, stack: c.stack)
+                if hover != h { hover = h; Haptics.tick() }
+            },
+            exit: { if hover?.level == lv.id { hover = nil } },
+            drop: {
+                guard let id = dragging, let h = hover, h.level == lv.id else { hover = nil; dragging = nil; return false }
+                hover = nil; dragging = nil
+                withAnimation(.snappy) { drop(id, lv, h.slot, h.stack) }
+                return true
+            }))
+    }
+
+    /// Aspect d'un bac, identique dans la grille et sous le doigt.
+    private func crate(_ b: Bin) -> some View {
+        let its = store.items(inBin: b.id)
+        return VStack(spacing: 3) {
+            Text(b.name).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+            VStack(spacing: 0) {
+                Text(its.first?.code ?? "vide").font(.system(size: 11, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.6)
+                if its.count > 1 { Text("+\(its.count - 1) art.").font(.system(size: 8, weight: .heavy)).foregroundStyle(.orange) }
+            }
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity).padding(.vertical, 4)
+            .background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 3))
+            .padding(.horizontal, 5)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(white: 0.45), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
+        .contentShape([.interaction, .dragPreview, .contextMenuPreview], RoundedRectangle(cornerRadius: 8))
     }
 
     @ViewBuilder
@@ -128,22 +178,7 @@ struct BinManagerView: View {
         let b = store.bins.first { $0.rackId == z.id && $0.levelId == lv.id && $0.slot == sl && $0.stack == st }
         Group {
             if let b = b {
-                let its = store.items(inBin: b.id)
-                VStack(spacing: 3) {
-                    Text(b.name).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-                    VStack(spacing: 0) {
-                        Text(its.first?.code ?? "vide").font(.system(size: 11, weight: .bold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.6)
-                        if its.count > 1 { Text("+\(its.count - 1) art.").font(.system(size: 8, weight: .heavy)).foregroundStyle(.orange) }
-                    }
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity).padding(.vertical, 4)
-                    .background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 3))
-                    .padding(.horizontal, 5)
-                }
-                .frame(maxWidth: .infinity, minHeight: 62)
-                .background(Color(white: 0.45), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(alignment: .top) { RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.16)).frame(height: 7) }
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
+                crate(b)
                 .contextMenu {
                     Button { editBin = BinRef(id: b.id) } label: { Label("Modifier", systemImage: "pencil") }
                     Button { moving = b.id } label: { Label("Déplacer (toucher la destination)", systemImage: "arrow.up.and.down.and.arrow.left.and.right") }
@@ -154,11 +189,18 @@ struct BinManagerView: View {
                     } label: { Label("Vers l'étagère…", systemImage: "square.stack.3d.up") }
                     Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot - 1, stack: b.stack) } label: { Label("Décaler à gauche", systemImage: "arrow.left") }
                     Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot + 1, stack: b.stack) } label: { Label("Décaler à droite", systemImage: "arrow.right") }
-                    Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: b.stack + 1) } label: { Label("Superposer (monter)", systemImage: "arrow.up") }
-                    Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: b.stack - 1) } label: { Label("Descendre", systemImage: "arrow.down") }
+                    if store.bins.contains(where: { $0.rackId == b.rackId && $0.levelId == b.levelId && $0.slot == b.slot && $0.stack == b.stack + 1 }) {
+                        Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: b.stack + 1) } label: { Label("Monter d'un niveau", systemImage: "arrow.up") }
+                    }
+                    if b.stack > 0 {
+                        Button { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: b.stack - 1) } label: { Label("Descendre d'un niveau", systemImage: "arrow.down") }
+                    }
                     Button(role: .destructive) { store.deleteBin(b.id) } label: { Label("Supprimer", systemImage: "trash") }
                 }
-                .draggable(b.id) { Text(b.name).font(.caption.bold()).padding(10).background(Color(white: 0.45), in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(.white) }
+                .onDrag {
+                    dragging = b.id
+                    return NSItemProvider(object: b.id as NSString)
+                } preview: { crate(b).frame(width: max(40, (gridW - Self.gap * 4) / 5), height: Self.cellH) }
                 .overlay { if moving == b.id { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange, lineWidth: 3) } }
                 .onTapGesture {
                     Haptics.tap()
@@ -166,7 +208,7 @@ struct BinManagerView: View {
                 }
             } else {
                 Image(systemName: "plus").font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 62)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(RoundedRectangle(cornerRadius: 7).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary.opacity(0.5)))
                     .contentShape(Rectangle())
                     .onTapGesture {
@@ -175,11 +217,20 @@ struct BinManagerView: View {
                     }
             }
         }
-        .dropDestination(for: String.self) { ids, _ in
-            guard let id = ids.first, store.bin(id)?.rackId == z.id else { return false }
-            store.moveBin(id, levelId: lv.id, slot: sl, stack: st); Haptics.tap(); say("Bac déplacé vers \(lv.label) · colonne \(sl + 1)"); return true
-        }
     }
+}
+
+/// Suit le doigt au-dessus d'une étagère ; le bac déplacé est connu d'avance, sans attendre le presse-papiers.
+private struct ShelfDrop: DropDelegate {
+    let canDrop: () -> Bool
+    let over: (CGPoint) -> Void
+    let exit: () -> Void
+    let drop: () -> Bool
+    func validateDrop(info: DropInfo) -> Bool { canDrop() }
+    func dropEntered(info: DropInfo) { over(info.location) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { over(info.location); return DropProposal(operation: .move) }
+    func dropExited(info: DropInfo) { exit() }
+    func performDrop(info: DropInfo) -> Bool { over(info.location); return drop() }
 }
 
 // MARK: - Édition d'un bac

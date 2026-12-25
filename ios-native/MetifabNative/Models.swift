@@ -160,16 +160,6 @@ struct Item: Codable, Identifiable, Hashable {
     var hasLocation: Bool { !loc.trimmingCharacters(in: .whitespaces).isEmpty && loc != "—" }
 }
 
-/// Bac posé sur une étagère : colonne `slot` (0…4), hauteur `stack` (0 = au sol de l'étagère), plusieurs articles possibles.
-struct Bin: Codable, Identifiable, Hashable {
-    var id: String
-    var rackId: String
-    var levelId: String
-    var slot: Int
-    var stack: Int
-    var name: String
-}
-
 /// Emplacement mémorisé (banque de codes de la web app) : code → désignation + emplacement.
 struct BankEntry: Codable, Hashable, Identifiable {
     var code: String
