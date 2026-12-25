@@ -30,6 +30,7 @@ struct BankView: View {
                     Text([todo.unknown > 0 ? "\(todo.unknown) emplacement(s) absent(s) du plan (en orange)" : "", todo.noShelf > 0 ? "\(todo.noShelf) sans étagère précisée" : ""].filter { !$0.isEmpty }.joined(separator: ", ") + " : à compléter pour pouvoir les ranger.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
+            MissingRacksSection()
             Section {
                 Button { showImporter = true } label: { Label("Importer depuis la web app (.json)", systemImage: "square.and.arrow.down") }
                 Text("Retrouve l'emplacement de n'importe quel code déjà scanné ou ajouté un jour — même supprimé ou récupéré de ta liste. Import : web app > Réglages > Données > « Exporter les emplacements mémorisés ».")

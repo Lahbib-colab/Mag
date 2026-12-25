@@ -52,7 +52,8 @@ struct HomeView: View {
             out.append(Insight(icon: "externaldrive.badge.exclamationmark", color: Theme.warn, title: "\(gaps.count) écart(s) avec Odoo",
                                detail: "Quantité locale différente du stock réel : " + gaps.prefix(3).map { $0.code.isEmpty ? $0.designation : $0.code }.joined(separator: " · "), action: .locations(2)))
         }
-        let emptyRacks = store.allRacks.filter { store.items(inRack: $0.zone.id).isEmpty }.count
+        let filled = store.rackContents
+        let emptyRacks = store.allRacks.filter { filled[$0.zone.id] == nil }.count
         if emptyRacks > 0 {
             out.append(Insight(icon: "tray", color: .purple, title: "\(emptyRacks) rack(s) vide(s)",
                                detail: "Emplacements disponibles pour le prochain stockage.", action: .locations(0)))

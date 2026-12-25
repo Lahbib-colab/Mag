@@ -79,6 +79,8 @@ struct LocationsView: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12).background(Theme.card, in: Capsule()).overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.6))
             }.listRowBackground(Color.clear).listRowSeparator(.hidden)
+            MissingRacksSection()
+            let filled = store.rackContents.mapValues { $0.values.reduce(0) { $0 + $1.count } }
             ForEach(store.floors) { f in
                 let racks = f.zones.filter { $0.isRack && (search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) || $0.label.localizedCaseInsensitiveContains(search)) }
                 if !racks.isEmpty {
@@ -90,7 +92,7 @@ struct LocationsView: View {
                                     Badge(icon: "square.stack.3d.up", color: Theme.rackColor(todo: c.todo, done: c.done, low: c.low), size: 36)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(z.label).font(.headline)
-                                        Text("\(z.levels.count) niveaux").font(.caption).foregroundStyle(.secondary)
+                                        Text("\(z.levels.count) niveaux · \(filled[z.id] ?? 0) article(s)").font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
                                     if c.todo > 0 { Text("\(c.todo)").font(.caption.bold()).foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 4).background(Theme.accent.gradient, in: Capsule()) }
@@ -143,6 +145,48 @@ struct LocationsView: View {
     }
 }
 
+/// Gestes de balayage pour les articles de la liste ; un code mémorisé peut y être ajouté.
+struct EntrySwipes: ViewModifier {
+    @EnvironmentObject var store: Store
+    let entry: BinEntry
+    func body(content: Content) -> some View {
+        if let it = entry.item { content.itemSwipes(it) }
+        else {
+            content.swipeActions(edge: .leading) {
+                Button { store.addItem(designation: entry.designation, code: entry.code, loc: entry.loc, qty: 1); Haptics.success() } label: { Label("À récupérer", systemImage: "plus.circle") }.tint(Theme.route)
+            }
+        }
+    }
+}
+
+/// Racks désignés par des articles mais absents du plan.
+struct MissingRacksSection: View {
+    @EnvironmentObject var store: Store
+    @State private var list: [Memo.Missing] = []
+    @State private var ask = false
+    private var names: String {
+        let n = list.map { $0.isNew ? $0.id : "\($0.id) (étagère \($0.shelves.joined(separator: ", ")))" }
+        return n.prefix(12).joined(separator: ", ") + (n.count > 12 ? " et \(n.count - 12) autres" : "")
+    }
+    var body: some View {
+        Section {
+            if !list.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Des articles sont rangés dans des racks absents du plan", systemImage: "exclamationmark.triangle.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.warn)
+                    Text(names).font(.footnote.monospaced()).foregroundStyle(.secondary)
+                    Button { ask = true } label: { Text("Les créer sur le plan").frame(maxWidth: .infinity) }.buttonStyle(.borderedProminent)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .task(id: store.contentRev) { list = store.missingRacks }
+        .alert("Créer sur le plan ?", isPresented: $ask) {
+            Button("Créer") { store.createMissingRacks(); Haptics.success() }
+            Button("Annuler", role: .cancel) {}
+        } message: { Text("\(names)\n\nChaque rack est posé au bout de la rangée de même lettre, ou à une place libre. Vérifiez ensuite sa position dans l'édition du plan.") }
+    }
+}
+
 // MARK: - Détail d'un rack
 struct RackDetailView: View {
     @EnvironmentObject var store: Store
@@ -166,19 +210,22 @@ struct RackDetailView: View {
                     Button { qrText = z.id } label: { Label("QR code du rack", systemImage: "qrcode") }
                 }
                 .listRowBackground(Theme.card)
+                let inside = store.rackContents[z.id] ?? [:]
                 ForEach(z.levels.reversed()) { lv in   // comme le vrai rack : E en haut, A en bas
                     Section {
-                        let list = store.items(inRack: z.id).filter { store.match($0.loc)?.level?.id == lv.id }
+                        let list = inside[lv.id] ?? []
                         if list.isEmpty { Text("Vide").foregroundStyle(.secondary) }
-                        ForEach(list) { it in
+                        ForEach(list) { e in
                             HStack {
                                 VStack(alignment: .leading) {
-                                    Text(it.designation).strikethrough(it.done)
-                                    Text(it.code).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                    Text(e.title).strikethrough(e.item?.done ?? false)
+                                    Text(e.code + (store.bin(e.binId).map { " · " + $0.name } ?? "")).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
                                 }
-                                Spacer(); Text("×" + String(format: "%g", it.qty)).foregroundStyle(.secondary)
+                                Spacer()
+                                if let it = e.item { Text("×" + String(format: "%g", it.qty)).foregroundStyle(.secondary) }
+                                else { Label("Mémorisé", systemImage: "bookmark.fill").font(.caption).foregroundStyle(.purple) }
                             }
-                            .itemSwipes(it)
+                            .modifier(EntrySwipes(entry: e))
                         }
                     } header: {
                         HStack {
@@ -189,10 +236,10 @@ struct RackDetailView: View {
                         }
                     }
                 }
-                let loose = store.items(inRack: z.id).filter { store.match($0.loc)?.level == nil }
+                let loose = inside[""] ?? []
                 if !loose.isEmpty {
                     Section("Sans niveau précis") {
-                        ForEach(loose) { it in Text("\(it.designation) — \(it.loc)") }
+                        ForEach(loose) { it in Text("\(it.title) — \(it.loc)") }
                     }
                 }
             }

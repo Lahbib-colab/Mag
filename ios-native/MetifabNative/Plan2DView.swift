@@ -1193,14 +1193,15 @@ struct ZoneSheet: View {
                             NavigationLink { RackDetailView(zoneId: z.id) } label: { Label("Gérer le contenu", systemImage: "square.grid.3x3") }
                         NavigationLink { BinManagerView(zoneId: z.id) } label: { Label("Gérer les bacs", systemImage: "tray.2") }
                         }
-                        Section("Contenu (\(store.items(inRack: z.id).count))") {
-                            ForEach(store.items(inRack: z.id)) { it in
+                        let inside = (store.rackContents[z.id] ?? [:]).sorted { $0.key < $1.key }.flatMap { $0.value }
+                        Section("Contenu (\(inside.count))") {
+                            ForEach(inside) { it in
                                 Button {
                                     if let m = store.match(it.loc) {
-                                        nav.route(to: m, label: "\(it.loc) · \(it.designation)", store: store); dismiss()
+                                        nav.route(to: m, label: "\(it.loc) · \(it.title)", store: store); dismiss()
                                     }
                                 } label: {
-                                    HStack { Text(it.designation).strikethrough(it.done).foregroundStyle(.primary); Spacer(); Text(it.loc).font(.caption.monospaced()).foregroundStyle(Theme.highlight) }
+                                    HStack { Text(it.title).strikethrough(it.item?.done ?? false).foregroundStyle(.primary); Spacer(); Text(it.loc).font(.caption.monospaced()).foregroundStyle(Theme.highlight) }
                                 }
                             }
                         }

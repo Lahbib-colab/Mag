@@ -11,7 +11,10 @@ final class Store: ObservableObject {
     /// Change à chaque modification du contenu (synchronisation avec l'éditeur PC).
     private(set) var contentRev = 0
     @Published var items: [Item] = [] { didSet { contentRev += 1; scheduleSave() } }
-    @Published var floors: [Floor] = [] { didSet { contentRev += 1; scheduleSave() } }
+    @Published var floors: [Floor] = [] { didSet { contentRev += 1; locator = nil; hits = [:]; scheduleSave() } }
+    /// Recherche des emplacements gardée en mémoire tant que le plan ne change pas.
+    private var locator: RackLocator?
+    private var hits: [String: ZoneMatch?] = [:]
     @Published var activeFloorId: String = "" { didSet { scheduleSave() } }
     @Published var bank: [String: BankEntry] = [:] { didSet { contentRev += 1; scheduleSave() } }
     @Published var bins: [Bin] = [] { didSet { contentRev += 1; scheduleSave() } }
@@ -57,6 +60,31 @@ final class Store: ObservableObject {
         } else {
             apply(SampleData.make())
         }
+        updateRacks()
+    }
+
+    private var updateQueued = false
+    /// Met les racks à jour : tout article avec un emplacement rejoint un bac de son étagère (sauf ceux sortis d'un bac à la main).
+    func updateRacks() {
+        guard !updateQueued else { return }
+        updateQueued = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.updateQueued = false
+            let (f, r) = Memo.arrange(self.snapshot(), auto: true)
+            if r.placed > 0 { self.applyContent(f) }
+        }
+    }
+    private func applyContent(_ f: StoreFile) {
+        items = f.items; bins = f.bins; binRacks = Set(f.binRacks)
+        bank = Dictionary(f.bank.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+    }
+    var missingRacks: [Memo.Missing] { Memo.missing(snapshot()) }
+    /// Crée les racks et étagères désignés par des articles mais absents du plan, puis les remplit. Annulable depuis l'édition du plan.
+    func createMissingRacks() {
+        checkpoint()
+        floors = Memo.createMissing(snapshot(), unitCm: UserDefaults.standard.object(forKey: "unitCm") as? Double ?? 10).floors
+        updateRacks()
     }
 
     private func apply(_ f: StoreFile) {
@@ -103,6 +131,7 @@ final class Store: ObservableObject {
         let f = try JSONDecoder().decode(StoreFile.self, from: data)
         guard !f.floors.isEmpty else { throw NSError(domain: "Metifab", code: 1, userInfo: [NSLocalizedDescriptionKey: "Aucun plan trouvé dans ce fichier."]) }
         apply(f)
+        updateRacks()
     }
 
     // MARK: Emplacements mémorisés (banque de codes de la web app)
@@ -150,6 +179,7 @@ final class Store: ObservableObject {
             } else { merged[k] = e; res.added += 1 }
         }
         bank = merged
+        updateRacks()
         return res
     }
 
@@ -172,13 +202,23 @@ final class Store: ObservableObject {
 
     /// Équivalent de matchZone() / matchLevel() de la PWA : « A01B » → rack A01, niveau B.
     func match(_ loc: String) -> ZoneMatch? {
-        let s = loc.trimmingCharacters(in: .whitespaces).uppercased()
-        if s.isEmpty || s == "—" { return nil }
-        let racks = allRacks.sorted { $0.zone.id.count > $1.zone.id.count }
-        guard let found = racks.first(where: { s.hasPrefix($0.zone.id.uppercased()) }) else { return nil }
-        let rest = String(s.dropFirst(found.zone.id.count))
-        let level = found.zone.levels.sorted { $0.id.count > $1.id.count }.first { !rest.isEmpty && rest.hasPrefix($0.id.uppercased()) }
-        return ZoneMatch(zone: found.zone, floor: found.floor, level: level)
+        if let known = hits[loc] { return known }
+        let l = locator ?? RackLocator(allRacks.map { $0.zone })
+        locator = l
+        var m: ZoneMatch?
+        if let h = l.find(loc), let r = zone(h.rack.id) { m = ZoneMatch(zone: r.zone, floor: r.floor, level: h.level) }
+        hits[loc] = .some(m)
+        return m
+    }
+
+    /// Tous les articles ayant un emplacement, mémorisés compris : rack → étagère (« » si non précisée) → contenu. Une seule passe.
+    var rackContents: [String: [String: [BinEntry]]] {
+        var out: [String: [String: [BinEntry]]] = [:]
+        for e in Memo.entries(items: items, bank: Array(bank.values)) {
+            if let h = match(e.loc) { out[h.zone.id, default: [:]][h.level?.id ?? "", default: []].append(e) }
+        }
+        for r in out.keys { for l in out[r]!.keys { out[r]![l]!.sort { $0.code.localizedStandardCompare($1.code) == .orderedAscending } } }
+        return out
     }
 
     func items(inRack id: String) -> [Item] {
@@ -206,17 +246,23 @@ final class Store: ObservableObject {
         let l = loc.trimmingCharacters(in: .whitespaces).isEmpty ? "—" : loc.trimmingCharacters(in: .whitespaces)
         if c != "—", let i = items.firstIndex(where: { $0.code.lowercased() == c.lowercased() }) {
             items[i].designation = d; items[i].loc = l; items[i].done = false
-            remember(code: c, designation: d, loc: l); reconcile(i)
+            remember(code: c, designation: d, loc: l); reconcile(i); updateRacks()
             return
         } else {
             items.append(Item(id: idCounter, designation: d, code: c, loc: l, qty: qty))
             idCounter += 1
         }
-        remember(code: c, designation: d, loc: l); reconcile(items.count - 1)
+        remember(code: c, designation: d, loc: l); reconcile(items.count - 1); updateRacks()
     }
     func update(_ item: Item) {
         remember(code: item.code, designation: item.designation, loc: item.loc)
-        if let i = items.firstIndex(where: { $0.id == item.id }) { items[i] = item; reconcile(i) }
+        if let i = items.firstIndex(where: { $0.id == item.id }) {
+            let same = items[i].loc == item.loc && items[i].binId == ""      // sorti d'un bac à la main : on respecte ce choix
+            items[i] = item
+            if same { return }
+            reconcile(i)
+        }
+        updateRacks()
     }
     /// Mémorisation silencieuse (banque de codes), comme rememberCode() de la web app.
     func remember(code: String, designation: String, loc: String, binId: String? = nil) {
@@ -251,23 +297,21 @@ final class Store: ObservableObject {
         let (f, r) = Memo.arrange(before, rackId: rackId)
         guard r.placed > 0 else { return r }
         beforeArrange = before
-        items = f.items; bins = f.bins; binRacks = Set(f.binRacks)
-        bank = Dictionary(f.bank.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        applyContent(f)
         arrangeRev = contentRev
         saveNow()
         return r
     }
     func undoArrange() {
         guard canUndoArrange, let f = beforeArrange else { return }
-        items = f.items; bins = f.bins; binRacks = Set(f.binRacks)
-        bank = Dictionary(f.bank.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        applyContent(f)
         beforeArrange = nil; saveNow()
     }
     func assign(_ e: BinEntry, toBin id: String?) {
         if let it = e.item { assign(it.id, toBin: id); return }
         let k = Memo.key(e.code)
         guard bank[k] != nil else { return }
-        bank[k]!.binId = id
+        bank[k]!.binId = id ?? ""
         if let b = bin(id) { bank[k]!.loc = levelLabel(rack: b.rackId, levelId: b.levelId) }
     }
     func markAll(_ ids: [Int], done: Bool) {
@@ -375,8 +419,8 @@ final class Store: ObservableObject {
 
     func deleteBin(_ id: String) {
         let old = bin(id)
-        for k in items.indices where items[k].binId == id { items[k].binId = nil }
-        for (k, e) in bank where e.binId == id { bank[k]!.binId = nil }
+        for k in items.indices where items[k].binId == id { items[k].binId = "" }
+        for (k, e) in bank where e.binId == id { bank[k]!.binId = "" }
         bins.removeAll { $0.id == id }
         if let b = old { bins = BinMove.settle(bins, rack: b.rackId, levelId: b.levelId) }
     }
@@ -384,11 +428,11 @@ final class Store: ObservableObject {
     /// Range un article dans un bac (nil : le sort du bac, il reste sur l'étagère).
     func assign(_ itemId: Int, toBin id: String?) {
         guard let k = items.firstIndex(where: { $0.id == itemId }) else { return }
-        items[k].binId = id
+        items[k].binId = id ?? ""      // vide : sorti du bac à la main, le rangement automatique n'y touche plus
         if let b = bin(id) {
             items[k].loc = levelLabel(rack: b.rackId, levelId: b.levelId)
             remember(code: items[k].code, designation: items[k].designation, loc: items[k].loc, binId: id)
-        } else if bank[Memo.key(items[k].code)] != nil { bank[Memo.key(items[k].code)]!.binId = nil }
+        } else if bank[Memo.key(items[k].code)] != nil { bank[Memo.key(items[k].code)]!.binId = "" }
     }
 
     /// Crée un article directement dans un bac.
@@ -426,6 +470,7 @@ final class Store: ObservableObject {
         checkpoint()
         guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }
         floors[fi].zones.append(z)
+        updateRacks()
     }
     func deleteZone(_ id: String, floorId: String) {
         checkpoint()

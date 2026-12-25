@@ -273,7 +273,7 @@ async function linkPoll(){
 /* Plan venant de `o`, articles venant de `base` (iPhone) : seuls l'emplacement et le bac suivent le nouveau plan. */
 function keepArticles(o,base){
   const key=i=>String(i.code||"").trim().toLowerCase(),real=i=>key(i)&&key(i)!=="—",src=Array.isArray(o.items)?o.items:[],out=JSON.parse(JSON.stringify(base.items||[])),used=new Set();
-  for(const it of out){const m=src.find(x=>!used.has(x)&&(real(it)?key(x)===key(it):x.id===it.id&&!real(x)));if(m){used.add(m);it.loc=m.loc;if(m.binId)it.binId=m.binId;else delete it.binId}}
+  for(const it of out){const m=src.find(x=>!used.has(x)&&(real(it)?key(x)===key(it):x.id===it.id&&!real(x)));if(m){used.add(m);it.loc=m.loc;if(m.binId!=null)it.binId=m.binId;else delete it.binId}}
   let n=Math.max(num(o.idCounter,1),num(base.idCounter,1),1,...out.map(i=>num(i.id)+1));
   for(const x of src)if(!used.has(x)){const c=Object.assign({},x);if(out.some(i=>i.id===c.id))c.id=n;n=Math.max(n,num(c.id)+1);out.push(c)}
   const bins=Array.isArray(o.bins)?o.bins:[],ids=new Set(bins.map(b=>b.id));for(const i of out)if(i.binId&&!ids.has(i.binId))delete i.binId;
@@ -301,7 +301,7 @@ function applyData(o){
   for(const f of S.floors)for(const z of f.zones)if(z.type==="rack"&&!z.levels.length)z.levels=defaultLevels(z.id);
   S.activeFloorId=String(o.activeFloorId||S.floors[0].id);
   if(!S.floors.some(f=>f.id===S.activeFloorId))S.activeFloorId=S.floors[0].id;
-  sel.clear();undoSt=[];redoSt=[];updUndo();fit();refreshAll();save();
+  sel.clear();undoSt=[];redoSt=[];updUndo();arrangeMemo(null,true);fit();refreshAll();save();
 }
 
 /* ============================================================
@@ -953,15 +953,19 @@ const items=()=>S.raw.items||(S.raw.items=[]);
 function bankArr(){if((!Array.isArray(S.raw.bank)||!S.raw.bank.length)&&S.raw.codeBank&&typeof S.raw.codeBank==="object")S.raw.bank=Object.values(S.raw.codeBank).filter(e=>e&&e.code);return Array.isArray(S.raw.bank)?S.raw.bank:(S.raw.bank=[])}
 const ckey=i=>String(i.code??"").trim().toLowerCase(),coded=i=>{const k=ckey(i);return k&&k!=="—"},kid=i=>i.id!=null?String(i.id):"m:"+ckey(i);
 function allEntries(){const c=new Set(items().map(ckey));return items().concat(bankArr().filter(e=>coded(e)&&!c.has(ckey(e))))}
-const stock=()=>{const it=new Set(items());return allEntries().filter(e=>e.binId||it.has(e))};
-function keepBank(i){if(i.id==null||!coded(i))return;const e=bankArr().find(e=>ckey(e)===ckey(i)),v={code:String(i.code).trim(),designation:i.designation||"",loc:i.loc==="—"?"":i.loc};if(i.binId)v.binId=i.binId;if(e){delete e.binId;Object.assign(e,v)}else bankArr().push(v)}
+const stock=allEntries;
+function keepBank(i){if(i.id==null||!coded(i))return;const e=bankArr().find(e=>ckey(e)===ckey(i)),v={code:String(i.code).trim(),designation:i.designation||"",loc:i.loc==="—"?"":i.loc};if(i.binId!=null)v.binId=i.binId;if(e){delete e.binId;Object.assign(e,v)}else bankArr().push(v)}
 /* Même règle que l'app : l'emplacement « F02D » désigne le rack F02 (identifiant le plus long d'abord), étagère D. */
 function rackIndex(){return S.floors.flatMap(f=>f.zones.filter(z=>z.type==="rack")).sort((a,b)=>b.id.length-a.id.length)}
+const parseLoc=l=>{const m=/^(\p{L}{1,4})(\d{1,3})([A-Z]?)$/u.exec(String(l??"").trim().toUpperCase());return m?{p:m[1],n:+m[2],d:m[2],s:m[3]}:null};
+const levelOf=(z,rest)=>rest?z.levels.slice().sort((a,b)=>b.id.length-a.id.length).find(l=>rest.startsWith(l.id.toUpperCase()))||null:null;
 function matchLoc(loc,idx=rackIndex()){
   const s=String(loc??"").trim().toUpperCase();if(!s||s==="—")return null;
-  const z=idx.find(r=>s.startsWith(r.id.toUpperCase()));if(!z)return null;
-  const rest=s.slice(z.id.length),lv=rest?z.levels.slice().sort((a,b)=>b.id.length-a.id.length).find(l=>rest.startsWith(l.id.toUpperCase())):null;
-  return {z,level:lv||null,rest};
+  for(const z of idx)if(s.startsWith(z.id.toUpperCase())){const rest=s.slice(z.id.length),level=levelOf(z,rest);
+    if(!level&&/\d$/.test(z.id)&&/^\d/.test(rest))continue; // « F10 » n'est pas le rack F1
+    return {z,level,rest}}
+  const p=parseLoc(s);if(p)for(const z of idx){const q=parseLoc(z.id);if(q&&!q.s&&q.p===p.p&&q.n===p.n)return {z,level:levelOf(z,p.s),rest:p.s}} // F2C = F02C
+  return null;
 }
 function itemsOf(rackId){const ix=rackIndex();return items().filter(i=>{const m=matchLoc(i.loc,ix);return m&&m.z.id===rackId})}
 
@@ -977,7 +981,7 @@ function renameError(map){
 }
 /* Renomme plusieurs racks d'un coup : étagères, articles, codes mémorisés et bacs suivent. */
 function renameRacks(map){
-  const ix=rackIndex(),mv=o=>{const m=matchLoc(o.loc,ix);return m&&map.has(m.z.id)?map.get(m.z.id)+String(o.loc).trim().slice(m.z.id.length):null};
+  const ix=rackIndex(),mv=o=>{const m=matchLoc(o.loc,ix);return m&&map.has(m.z.id)?map.get(m.z.id)+m.rest:null};
   const bank=bankArr(),cb=S.raw.codeBank&&typeof S.raw.codeBank==="object"?Object.values(S.raw.codeBank):[];
   const todo=[...new Set([...items(),...bank,...cb])].filter(o=>o&&o.loc!=null).map(o=>[o,mv(o)]).filter(t=>t[1]!=null);
   const zs=S.floors.flatMap(f=>f.zones.filter(z=>z.type==="rack"&&map.has(z.id)));
@@ -986,21 +990,24 @@ function renameRacks(map){
   if(S.raw.binRacks)S.raw.binRacks=S.raw.binRacks.map(i=>map.get(i)||i);
   for(const f of S.floors)if(map.has(f.entranceZoneId))f.entranceZoneId=map.get(f.entranceZoneId);
   for(const z of zs){const o=z.id,n=map.get(o);for(const l of z.levels)l.label=l.label.toUpperCase().startsWith(o.toUpperCase())?n+l.label.slice(o.length):n+l.id;z.id=n;z.label=n;opt.prefix=splitName(n).p}
+  arrangeMemo(null,true);
 }
 
 /* --- rack suivant, accolé au bout de la rangée --- */
 function foot(z){const t=Math.abs(Math.abs((z.rot||0)%180)-90)<1,c=center(z),w=t?z.h:z.w,h=t?z.w:z.h;return {x:c.x-w/2,y:c.y-h/2,w,h}}
 const hitR=(a,b)=>a.x<b.x+b.w-.3&&a.x+a.w>b.x+.3&&a.y<b.y+b.h-.3&&a.y+a.h>b.y+.3;
-function addNextRack(z0){
-  const f=zoneById(z0.id).f,b=foot(z0),vert=b.h>=b.w,len=vert?b.h:b.w,ax=vert?"y":"x";
+function rowEnd(z0,f){
+  const b=foot(z0),vert=b.h>=b.w,len=vert?b.h:b.w,ax=vert?"y":"x";
   const others=f.zones.filter(o=>o.type!=="room"&&o.type!=="floorzone").map(o=>({r:foot(o),rack:o.type==="rack"})),reg=rackRegion([z0],f);
-  let pos=null;
-  for(const dir of [1,-1]){let q={...b};for(let i=0;i<200;i++){q={...q,[ax]:q[ax]+dir*len};const h=others.find(o=>hitR(q,o.r));if(h&&h.rack)continue;
-      if(!h&&q.x>=reg.x0-.5&&q.y>=reg.y0-.5&&q.x+q.w<=reg.x1+.5&&q.y+q.h<=reg.y1+.5)pos=q;break}if(pos)break}
+  for(const dir of [1,-1]){let q={...b};for(let i=0;i<200;i++){q={...q,[ax]:q[ax]+dir*len};if(q.x<reg.x0-.5||q.y<reg.y0-.5||q.x+q.w>reg.x1+.5||q.y+q.h>reg.y1+.5)break;const h=others.find(o=>hitR(q,o.r));if(!h)return q;if(!h.rack)break}}
+  return null;
+}
+function addNextRack(z0){
+  const f=zoneById(z0.id).f,b=foot(z0),pos=rowEnd(z0,f);
   checkpoint();const id=nextName(splitName(z0.id).p),n=clone(z0);
   Object.assign(n,{id,label:id,levels:z0.levels.map(l=>({id:l.id,label:id+l.id})),locked:false});
   if(pos){n.x+=pos.x-b.x;n.y+=pos.y-b.y}else{n.x+=20;n.y+=20;toast("Plus de place au bout de la rangée : "+id+" est posé à côté, déplacez-le.")}
-  f.zones.push(n);sel=new Set([id]);save();refreshUI();draw();
+  f.zones.push(n);arrangeMemo(null,true);sel=new Set([id]);save();refreshUI();draw();
 }
 /* Une rangée A01…A08 dupliquée devient B01…B08 (lettre libre suivante). */
 function duplicateRacks(rs){
@@ -1079,7 +1086,7 @@ function serieCreate(){
   if(bad){$("sInfo").innerHTML="<span class='err'>« "+esc(bad.p)+" » : utilisez une ou plusieurs lettres, sans chiffre.</span>";return}
   const lv=serie.levels.split(",").map(x=>x.trim().toUpperCase()).filter(Boolean),L=lv.length?[...new Set(lv)]:["A","B","C","D","E"];
   checkpoint();for(const z of l.out)l.f.zones.push(normZone({id:z.id,label:z.id,type:"rack",x:sp.x+z.x,y:sp.y+z.y,w:z.w,h:z.h,levels:L.map(i=>({id:i,label:z.id+i}))}));
-  opt.prefix=l.rows[l.rows.length-1].p;sel=new Set(l.out.map(z=>z.id));$("big").close();save();fit();refreshUI();draw();
+  arrangeMemo(null,true);opt.prefix=l.rows[l.rows.length-1].p;sel=new Set(l.out.map(z=>z.id));$("big").close();save();fit();refreshUI();draw();
   toast(l.out.length+" racks créés"+(sp.ok?".":", mais la pièce est trop petite ou encombrée : déplacez-les."));
 }
 
@@ -1134,7 +1141,7 @@ function ensureBins(z){
   for(const b of virtualBins(z)){const id=uid();map[b.id]=id;for(const i of items())if(b._it.includes(i.id)){i.binId=id;keepBank(i)}const {_it,...r}=b;allBins().push({...r,id})}
   (S.raw.binRacks=S.raw.binRacks||[]).push(z.id);if(map[binUI.bin])binUI.bin=map[binUI.bin];return map;
 }
-function dropBins(test){const d=new Set((S.raw.bins||[]).filter(test).map(b=>b.id));if(!d.size)return;S.raw.bins=S.raw.bins.filter(b=>!d.has(b.id));for(const i of [...items(),...bankArr()])if(d.has(i.binId))delete i.binId;const k=new Set(S.raw.bins.map(b=>JSON.stringify([b.rackId,b.levelId])));for(const q of k)settleBins(...JSON.parse(q))}
+function dropBins(test){const d=new Set((S.raw.bins||[]).filter(test).map(b=>b.id));if(!d.size)return;S.raw.bins=S.raw.bins.filter(b=>!d.has(b.id));for(const i of [...items(),...bankArr()])if(d.has(i.binId))i.binId="";const k=new Set(S.raw.bins.map(b=>JSON.stringify([b.rackId,b.levelId])));for(const q of k)settleBins(...JSON.parse(q))}
 const levelLabel=(z,l)=>(z.levels.find(x=>x.id===l)||{label:z.id}).label;
 function syncLoc(b){const q=zoneById(b.rackId);if(q)for(const i of [...items(),...bankArr()])if(i.binId===b.id)i.loc=levelLabel(q.z,b.levelId)}
 function freeCell(rack,lv){for(let st=0;st<STACKS;st++)for(let sl=0;sl<SLOTS;sl++)if(!allBins().some(b=>b.rackId===rack&&b.levelId===lv&&b.slot===sl&&b.stack===st))return {slot:sl,stack:st};return null}
@@ -1204,7 +1211,7 @@ function renderBins(){
     const lv=to.levels.find(l=>l.id===cur.levelId&&freeCell(to.id,l.id))||to.levels.find(l=>freeCell(to.id,l.id));if(!lv){undo();toast("Le rack "+to.id+" est plein.");return}
     const c=freeCell(to.id,lv.id);moveBin(id,to.id,lv.id,c.slot,c.stack);save();binUI={rack:to.id,bin:id,moving:false};renderBins();refreshUI();draw()};
   B.querySelectorAll("[data-q]").forEach(i=>i.onchange=()=>edit(()=>{byId(i.dataset.q).qty=Math.max(0,num(i.value))}));
-  B.querySelectorAll("[data-out]").forEach(i=>i.onclick=()=>edit(()=>{const x=byId(i.dataset.out);delete x.binId;keepBank(x)}));
+  B.querySelectorAll("[data-out]").forEach(i=>i.onclick=()=>edit(()=>{const x=byId(i.dataset.out);x.binId="";keepBank(x)}));
   B.querySelectorAll("[data-put]").forEach(i=>i.onclick=()=>edit((b,z)=>put(byId(i.dataset.put),b,z)));
   const addI=()=>{const c=$("aC").value.trim(),d=$("aD").value.trim(),q=Math.max(0,num($("aQ").value,1));if(!c&&!d){$("aC").focus();return}
     const ex=c&&items().find(i=>String(i.code).toLowerCase()===c.toLowerCase());if(ex&&!confirm("« "+c+" » existe déjà ("+(ex.designation||"sans désignation")+", "+ex.loc+"). Le déplacer dans ce bac ?"))return;
@@ -1246,16 +1253,16 @@ function showTip(s,z){
 cv.addEventListener("pointermove",e=>{if(e.pointerType!=="mouse")return;const s=evPos(e),f=floor();showTip(s,f&&hit(f,toPlan(s.x,s.y)))});
 cv.addEventListener("pointerleave",()=>showTip({x:0,y:0},null));cv.addEventListener("pointerdown",()=>showTip({x:0,y:0},null));
 /* --- rangement des emplacements mémorisés : mêmes règles que l'app (Memo.swift) --- */
-function pendingMemo(rackId){
+function pendingMemo(rackId,auto){
   const ix=rackIndex(),bins=new Set(allBins().map(b=>b.id)),bk=new Map(bankArr().map(e=>[ckey(e),e])),r={list:[],noShelf:0,unknown:0};
-  for(const e of allEntries()){if(e.binId&&bins.has(e.binId))continue;let l=String(e.loc??"").trim();if((!l||l==="—")&&bk.has(ckey(e)))l=String(bk.get(ckey(e)).loc??"").trim();if(!l||l==="—")continue;
+  for(const e of allEntries()){if((e.binId&&bins.has(e.binId))||(auto&&e.binId===""))continue;let l=String(e.loc??"").trim();if((!l||l==="—")&&bk.has(ckey(e)))l=String(bk.get(ckey(e)).loc??"").trim();if(!l||l==="—")continue;
     const m=matchLoc(l,ix);if(!m){if(!rackId)r.unknown++;continue}if(rackId&&m.z.id!==rackId)continue;if(!m.level){r.noShelf++;continue}r.list.push({e,z:m.z,l:m.level})}
   return r;
 }
-function arrangeMemo(rackId){
-  const p=pendingMemo(rackId);if(!p.list.length)return;const racks=new Set(p.list.map(x=>x.z.id)).size;
-  if(!rackId&&!confirm("Ranger "+p.list.length+" article(s) dans les bacs de "+racks+" rack(s) ?\n\nLes bacs déjà remplis ne changent pas. Les codes mémorisés ne sont pas ajoutés à la liste à récupérer."))return;
-  checkpoint();const load=new Map(),g=new Map();for(const e of allEntries())if(e.binId)load.set(e.binId,(load.get(e.binId)||0)+1);
+function arrangeMemo(rackId,auto){
+  const p=pendingMemo(rackId,auto);if(!p.list.length)return;const racks=new Set(p.list.map(x=>x.z.id)).size;
+  if(!auto&&!rackId&&!confirm("Ranger "+p.list.length+" article(s) dans les bacs de "+racks+" rack(s) ?\n\nLes bacs déjà remplis ne changent pas. Les codes mémorisés ne sont pas ajoutés à la liste à récupérer."))return;
+  if(!auto)checkpoint();const load=new Map(),g=new Map();for(const e of allEntries())if(e.binId)load.set(e.binId,(load.get(e.binId)||0)+1);
   for(const x of p.list){const k=x.z.id+"\u0001"+x.l.id;if(!g.has(k))g.set(k,[]);g.get(k).push(x)}
   for(const k of [...g.keys()].sort()){const L=g.get(k).sort((a,b)=>String(a.e.code).localeCompare(String(b.e.code),"fr",{numeric:true})),z=L[0].z,lv=L[0].l;
     for(const x of L){const here=allBins().filter(b=>b.rackId===z.id&&b.levelId===lv.id).sort((a,b)=>a.stack-b.stack||a.slot-b.slot);
@@ -1264,16 +1271,40 @@ function arrangeMemo(rackId){
         else b=here.reduce((m,b)=>(load.get(b.id)||0)<(load.get(m.id)||0)?b:m)}
       load.set(b.id,(load.get(b.id)||0)+1);x.e.binId=b.id;x.e.loc=lv.label;keepBank(x.e)}
     S.raw.binRacks=S.raw.binRacks||[];if(!S.raw.binRacks.includes(z.id))S.raw.binRacks.push(z.id)}
+  if(auto)return;
   save();refreshUI();draw();if($("big").open){if(binUI.rack)renderBins();else if($("lsB"))listRows()}
   toast(p.list.length+" article(s) rangé(s) dans "+racks+" rack(s) et enregistré(s)."+(p.unknown?"\n"+p.unknown+" emplacement(s) absent(s) du plan.":"")+(p.noShelf?"\n"+p.noShelf+" sans étagère précisée.":"")+"\nCtrl+Z pour annuler.",8000);
 }
+/* Racks et étagères désignés par des articles mais absents du plan */
+function missingRacks(){
+  const ix=rackIndex(),nw=new Map(),old=new Map();
+  for(const e of allEntries()){const p=parseLoc(e.loc);if(!p)continue;const m=matchLoc(e.loc,ix);
+    if(m){if(!m.level&&p.s&&m.rest===p.s){if(!old.has(m.z.id))old.set(m.z.id,new Set());old.get(m.z.id).add(p.s)}}
+    else{const k=p.p+"#"+p.n;if(!nw.has(k))nw.set(k,{id:p.p+(p.d.length<2?"0"+p.d:p.d),s:new Set()});if(p.s)nw.get(k).s.add(p.s)}}
+  return [...[...nw.values()].map(v=>({id:v.id,s:[...v.s].sort(),nw:true})),...[...old].map(([id,s])=>({id,s:[...s].sort(),nw:false}))].sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true}));
+}
+function createMissing(){
+  const l=missingRacks();if(!l.length)return;const nm=l.map(m=>m.nw?m.id:m.id+" (étagère "+m.s.join(", ")+")");
+  if(!confirm("Créer sur le plan : "+nm.slice(0,20).join(", ")+(nm.length>20?" et "+(nm.length-20)+" autres":"")+" ?\n\nChaque rack est posé au bout de la rangée de même lettre, ou à une place libre."))return;
+  checkpoint();const made=[];let full=0;
+  for(const m of l){
+    if(!m.nw){const z=zoneById(m.id).z;for(const s of m.s)z.levels.push({id:s,label:z.id+s});z.levels.sort((a,b)=>a.id<b.id?-1:1);continue}
+    const p=parseLoc(m.id),same=S.floors.flatMap(f=>f.zones.filter(z=>z.type==="rack").map(z=>({f,z,q:parseLoc(z.id)}))).filter(x=>x.q&&x.q.p===p.p).sort((a,b)=>a.q.n-b.q.n),near=same.filter(x=>x.q.n<p.n).pop()||same[0],f=near?near.f:floor(),sz=stdRack(f)||{L:180/S.unitCm,S:60/S.unitCm};
+    const L=[...new Set(["A","B","C","D","E",...m.s])].sort(),n=normZone({id:m.id,label:m.id,type:"rack",x:0,y:0,w:near?near.z.w:sz.S,h:near?near.z.h:sz.L,rot:near?near.z.rot:0,height3d:near?near.z.height3d:null,levels:L.map(i=>({id:i,label:m.id+i}))});
+    const r=foot(n);let o=near?rowEnd(near.z,f):null;
+    if(!o){const al=100/S.unitCm,sp=freeSpot({f,W:r.w,H:r.h,al,rows:[1],out:[{x:0,y:0,w:r.w,h:r.h}]});if(sp.ok)o=sp;else{full++;const y=Math.max(...f.zones.filter(z=>z.type!=="rack"||foot(z).y<f.height).map(z=>foot(z).y+foot(z).h),0)+6;let x=6;while(f.zones.some(z=>z.type!=="room"&&hitR({x,y,w:r.w,h:r.h},foot(z))))x+=r.w;o={x,y}}}
+    n.x=o.x+r.w/2-n.w/2;n.y=o.y+r.h/2-n.h/2;f.zones.push(n);made.push(m.id);
+  }
+  arrangeMemo(null,true);if(made.length){sel=new Set(made);const q=zoneById(made[0]);if(q)S.activeFloorId=q.f.id}
+  if($("big").open)$("big").close();save();fit();refreshAll();toast(nm.length+" rack(s) ou étagère(s) créé(s), articles rangés."+(full?"\n"+full+" posé(s) sous le plan, faute de place : déplacez-les.":""),7000);
+}
 /* --- liste de tous les articles rangés --- */
 function openList(){
-  binUI.rack=null;$("big").innerHTML="<div class='dh'><b>Articles rangés</b><input type='text' id='lsF' placeholder='Filtrer : code, désignation, rack…' style='width:260px'><button class='btn pri' id='lsM'></button><button class='btn' data-x>Fermer</button></div><div style='overflow:auto;flex:1;min-height:200px;padding:0 16px 14px'><table class='tb'><thead><tr><th>Emplacement</th><th>Bac</th><th>Code</th><th>Désignation</th><th style='text-align:right'>Quantité</th></tr></thead><tbody id='lsB'></tbody></table><p class='hint' id='lsN'></p></div>";
-  $("lsF").oninput=listRows;$("lsM").onclick=()=>arrangeMemo();$("big").querySelector("[data-x]").onclick=()=>$("big").close();listRows();$("big").showModal();
+  binUI.rack=null;$("big").innerHTML="<div class='dh'><b>Articles rangés</b><input type='text' id='lsF' placeholder='Filtrer : code, désignation, rack…' style='width:260px'><button class='btn pri' id='lsM'></button><button class='btn' id='lsR' style='border-color:var(--warn)'></button><button class='btn' data-x>Fermer</button></div><div style='overflow:auto;flex:1;min-height:200px;padding:0 16px 14px'><table class='tb'><thead><tr><th>Emplacement</th><th>Bac</th><th>Code</th><th>Désignation</th><th style='text-align:right'>Quantité</th></tr></thead><tbody id='lsB'></tbody></table><p class='hint' id='lsN'></p></div>";
+  $("lsF").oninput=listRows;$("lsM").onclick=()=>arrangeMemo();$("lsR").onclick=createMissing;$("big").querySelector("[data-x]").onclick=()=>$("big").close();listRows();$("big").showModal();
 }
 function listRows(){
-  {const m=pendingMemo();$("lsM").style.display=m.list.length?"":"none";$("lsM").textContent="Ranger "+m.list.length+" article(s) dans les bacs";$("lsM").dataset.n=m.list.length}
+  {const m=pendingMemo();$("lsM").style.display=m.list.length?"":"none";$("lsM").textContent="Ranger "+m.list.length+" article(s) dans les bacs";const q=missingRacks();$("lsR").style.display=q.length?"":"none";$("lsR").textContent="Créer "+q.length+" rack(s) manquant(s)"}
   const t=$("lsF").value.trim().toLowerCase(),rows=[];
   for(const z of rackIndex().sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true}))){const c=contents().get(z.id);if(c)for(const l of shelves(z).reverse())for(const g of c.lv.get(l)||[])for(const i of g.its)rows.push({z,l,g,i})}
   const total=stock().length,f=rows.filter(r=>!t||(r.z.id+(r.l||"")+" "+(r.g.b?r.g.b.name:"")+" "+(r.i.code||"")+" "+(r.i.designation||"")).toLowerCase().includes(t));

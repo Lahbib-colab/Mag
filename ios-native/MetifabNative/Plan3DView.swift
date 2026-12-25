@@ -96,7 +96,8 @@ struct Plan3DView: View {
                 list.append(CartonSpec(level: li, status: status, seed: b.id.hashValue, code: first?.code ?? b.name, loc: first?.loc ?? "",
                                        hl: target != nil, slot: b.slot, stack: b.stack, extra: max(0, its.count - 1), empty: its.isEmpty))
             }
-            out[z.id] = list
+            // Pas de bac vide en 3D, sauf s'il en porte un plein (sinon celui du dessus flotterait)
+            out[z.id] = list.filter { a in !a.empty || list.contains { !$0.empty && $0.level == a.level && $0.slot == a.slot && $0.stack > a.stack } }
         }
         for it in store.items {
             guard let m = store.match(it.loc), m.floor.id == floor.id, !store.binRacks.contains(m.zone.id) else { continue }
@@ -1423,7 +1424,7 @@ struct SceneBuilder {
                 let bh = max(0.4, min(bw * 0.35, clear * (stacks > 1 ? 0.88 : 0.70) / CGFloat(stacks)))
                 var cells: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
                 if managed { cells = list.map { ($0.slot, $0.stack, $0) } }
-                else { for idx in 0..<5 { cells.append((idx, 0, idx < list.count ? list[idx] : nil)) } }
+                else { for idx in 0..<min(5, list.count) { cells.append((idx, 0, list[idx])) } }      // aucun bac vide
                 for cell in cells {
                     let idx = max(0, min(4, cell.slot))
                     let baseY = baseY0 + CGFloat(cell.stack) * bh * 0.98

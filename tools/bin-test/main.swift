@@ -56,4 +56,31 @@ let load = Dictionary(grouping: f2.bank, by: { $0.binId }).values.map { $0.count
 ok("\(r2.placed) \(f2.bins.count) \(load.min()!)-\(load.max()!) \(Set(f2.bins.map { "\($0.slot)/\($0.stack)" }).count)", "40 15 2-3 15", "etagere pleine : bacs partages")
 ok("\(Memo.arrange(f2).result.placed)", "0", "rien en double")
 ok("\(Memo.pending(file, rackId: "G01").result.placed)", "0", "limite a un rack")
+// --- mise a jour automatique des racks
+func sf(_ zones: [Zone], _ locs: [String], w: Double = 200, h: Double = 200) -> StoreFile {
+    var f = StoreFile(items: [], floors: [Floor(id: "r", name: "R", zones: zones, width: w, height: h)], activeFloorId: "r", idCounter: 1)
+    f.bank = locs.enumerated().map { BankEntry(code: "K\($0.offset)", designation: "", loc: $0.element) }
+    return f
+}
+let room = Zone(id: "_p", type: "room", x: 0, y: 0, w: 200, h: 200)
+func rk(_ id: String, _ x: Double, _ y: Double) -> Zone { Zone(id: id, x: x, y: y, w: 6, h: 18) }
+let loc = RackLocator([rk("F01", 0, 0), rk("F1", 0, 0), rk("G02", 0, 0)])
+func hit(_ s: String) -> String { loc.find(s).map { $0.rack.id + "/" + ($0.level?.id ?? "-") } ?? "nil" }
+ok(hit("f01c"), "F01/C", "emplacement exact"); ok(hit("G2B"), "G02/B", "G2B = G02B"); ok(hit("F10A"), "nil", "F10 n'est pas F1"); ok(hit("G02"), "G02/-", "sans etagere"); ok(hit("Etabli"), "nil", "texte libre")
+let plan = sf([room, rk("F01", 50, 20), rk("F02", 50, 38), Zone(id: "T", type: "table", x: 48, y: 74, w: 10, h: 8)], ["F03A", "F03C", "F04B", "F02G", "F2A", "H1D", "Etabli", ""])
+ok(Memo.missing(plan).map { $0.id + ($0.isNew ? "" : "+") + $0.shelves.joined() }.joined(separator: " "), "F02+G F03AC F04B H01D", "racks et etageres manquants")
+let made = Memo.createMissing(plan, unitCm: 10), zs = made.floors[0].zones.filter { $0.isRack }
+func at(_ id: String) -> String { zs.first { $0.id == id }.map { "\(Int($0.x)),\(Int($0.y))" } ?? "absent" }
+ok(at("F03"), "50,56", "F03 au bout de la rangee"); ok(at("F04"), "50,2", "F04 de l'autre cote de l'obstacle")
+ok(zs.first { $0.id == "F02" }!.levels.map { $0.label }.last!, "F02G", "etagere ajoutee"); ok("\(Memo.missing(made).count)", "0", "plus rien ne manque")
+let rects = made.floors[0].zones.filter { $0.type != "room" }.map(Memo.foot)
+var over = 0; for i in rects.indices { for j in rects.indices where j > i && rects[i].insetBy(dx: 0.3, dy: 0.3).intersects(rects[j]) { over += 1 } }
+ok("\(over) \(rects.allSatisfy { CGRect(x: 0, y: 0, width: 200, height: 200).contains($0) })", "0 true", "aucun chevauchement, dans la piece")
+let (full2, rr) = Memo.arrange(made, auto: true)
+ok("\(rr.placed) \(rr.unknown)", "6 1", "tous les emplacements connus ranges"); ok(where_(full2, "K4").hasPrefix("memo F02A") ? "oui" : where_(full2, "K4"), "oui", "F2A devient F02A")
+var out = full2; let ki = out.bank.firstIndex { $0.code == "K0" }!; out.bank[ki].binId = ""
+ok("\(Memo.arrange(out, auto: true).result.placed) \(Memo.arrange(out).result.placed)", "0 1", "sorti a la main : respecte")
+let tiny = Memo.createMissing(sf([Zone(id: "_p", type: "room", x: 0, y: 0, w: 30, h: 30)], (1...6).map { "A0\($0)B" }, w: 30, h: 30), unitCm: 10).floors[0].zones.filter { $0.isRack }.map(Memo.foot)
+var ov2 = 0; for i in tiny.indices { for j in tiny.indices where j > i && tiny[i].insetBy(dx: 0.3, dy: 0.3).intersects(tiny[j]) { ov2 += 1 } }
+ok("\(tiny.count) \(ov2)", "6 0", "piece trop petite : a cote, sans chevauchement")
 exit(bad == 0 ? 0 : 1)
