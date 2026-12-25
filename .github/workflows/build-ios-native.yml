@@ -34,6 +34,8 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/MetifabNative.app Payload/
           # Version lue dans l'app compilée : c'est exactement celle que l'iPhone affichera
           PL=Payload/MetifabNative.app/Info.plist
+          cmp Payload/MetifabNative.app/plan-editor.html ../docs/plan-editor.html && echo "OK  editeur embarque"
+          /usr/libexec/PlistBuddy -c "Print NSLocalNetworkUsageDescription" "$PL"
           V=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$PL")
           B=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$PL")
           echo "VERSION=$V" >> "$GITHUB_ENV"
