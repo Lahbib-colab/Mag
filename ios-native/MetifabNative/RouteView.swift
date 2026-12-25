@@ -65,7 +65,7 @@ struct RouteView: View {
             .premiumRow()
         }
         .premiumList()
-        .searchable(text: $search, prompt: "Pièce, code ou emplacement")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Pièce, code ou emplacement")
     }
 
     private func go(_ item: Item, _ m: ZoneMatch) {

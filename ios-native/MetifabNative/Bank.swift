@@ -76,7 +76,7 @@ struct BankView: View {
             Button("OK", role: .cancel) {}
             Button("Annuler le rangement", role: .destructive) { store.undoArrange() }
         } message: { Text("\(done?.placed ?? 0) article(s) rangé(s) dans \(done?.racks ?? 0) rack(s).") }
-        .searchable(text: $search, prompt: "Code, désignation ou emplacement")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Code, désignation ou emplacement")
         .navigationTitle("Emplacements mémorisés").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { res in
             switch res {
