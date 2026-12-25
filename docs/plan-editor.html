@@ -42,15 +42,37 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-acti
 .hint{color:var(--mut);font-size:12px}
 dialog{background:var(--panel);color:var(--txt);border:1px solid var(--acc);border-radius:12px;padding:16px;min-width:300px}
 dialog::backdrop{background:#000a}
+dialog.big input,dialog.big select{background:var(--bg)}
 dialog .opts{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height:50vh;overflow:auto}
 #drop{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#0a1a33cc;border:3px dashed var(--acc);font-size:20px;z-index:6}
 @media (max-width:1000px){#app{grid-template-columns:180px 1fr 240px}}
+@media (max-width:820px){#app{grid-template-columns:1fr}aside{position:fixed;top:0;bottom:0;width:min(300px,86vw);z-index:8;display:none}#left{left:0}#right{right:0}aside.open{display:block;box-shadow:0 0 0 100vmax #0009}.mob{display:inline-block!important}header,#bar{flex-wrap:nowrap;overflow-x:auto}header>*,#bar>*{flex:none}}
+.mob{display:none}
+.err{color:var(--bad)}.okc{color:var(--ok)}
+dialog.big{width:min(1120px,96vw);max-width:none;max-height:92vh;padding:0;overflow:hidden}
+dialog.big[open]{display:flex;flex-direction:column}
+.dh{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}.dh b{font-size:16px;margin-right:auto}
+.db{display:grid;grid-template-columns:1fr 330px;min-height:0;overflow:auto;flex:1}.db>div{padding:14px 16px;min-width:0}.db>div+div{border-left:1px solid var(--line);background:var(--panel2)}
+@media (max-width:820px){.db{grid-template-columns:1fr}.db>div+div{border-left:0;border-top:1px solid var(--line)}}
+.lv{display:grid;grid-template-columns:44px 1fr;gap:10px;align-items:end;margin-bottom:12px}.lv>span{font-weight:700;color:var(--warn);padding-bottom:14px}
+.shelf{border-bottom:5px solid #e8761e;border-radius:0 0 3px 3px;padding:0 0 3px;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.shelf.over{background:#5ba4ff22}
+.cell{height:54px;border:1px dashed var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--mut);cursor:pointer;min-width:0;background:none;padding:0}
+.cell:hover,.cell.over{border-color:var(--acc);background:#5ba4ff22}
+.crate{border:1px solid #9aa0a8;border-top:5px solid #9aa0a8;background:linear-gradient(#777c84,#5f646c);flex-direction:column;gap:3px;cursor:grab;padding:0 5px;color:#fff}
+.crate.sel{outline:3px solid var(--warn);outline-offset:-1px}
+.crate small{font-size:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crate em{font:700 11px ui-monospace,Menlo,monospace;background:#f7f7f7;color:#111;border-radius:2px;width:100%;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:1px 3px}
+.it{display:grid;grid-template-columns:1fr 62px 30px;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}.it b{font:600 12px ui-monospace,Menlo,monospace}.it input{width:100%}
+.ltr{display:grid;grid-template-columns:60px 80px 1fr 34px;gap:8px;align-items:center;margin:5px 0}.ltr input{width:100%;text-align:center;font-weight:700}
+.prev{background:#0d1118;border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:46vh}.prev svg{display:block;margin:auto}
 @media print{header,aside,#bar,#status{display:none}#app{display:block}}
 </style>
 </head>
 <body>
 <header>
   <h1>Metifab <span>· Éditeur de plan</span></h1>
+  <button class="btn mob" id="mL">☰ Éléments</button>
   <button class="btn pri" id="bOpen">⇩ Importer…</button>
   <button class="btn" id="bSample">Exemple</button>
   <button class="btn" id="bNew">Nouveau</button>
@@ -63,7 +85,9 @@ dialog .opts{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height
   <button class="btn" id="bUndo" title="Ctrl+Z">↶</button>
   <button class="btn" id="bRedo" title="Ctrl+Y">↷</button>
   <div style="flex:1"></div>
-  <select id="exportSel" title="Exporter">
+  <input type="text" id="find" placeholder="Rechercher rack, article…" title="Entrée : afficher sur le plan" style="width:180px">
+  <button class="btn mob" id="mR">Propriétés</button>
+  <select id="exportSel" title="Exporter" style="width:120px">
     <option value="">Exporter…</option>
     <option value="json">Sauvegarde JSON (compatible app iOS / PWA)</option>
     <option value="png">Image PNG du plan</option>
@@ -86,6 +110,10 @@ dialog .opts{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height
       <button class="btn" id="zOut">−</button><span id="zLbl" class="hint" style="min-width:44px;text-align:center">100%</span><button class="btn" id="zIn">＋</button>
       <button class="btn" id="zFit">Ajuster</button>
       <div class="sep"></div>
+      <button class="btn pri" id="bSerie" title="Définir le nombre de racks par lettre et tout créer d'un coup">＋ Série de racks</button>
+      <button class="btn" id="bNum" title="Renommer la sélection ou tout l'étage">Renuméroter</button>
+      <button class="btn" id="bBins" title="Bacs du rack sélectionné (touche B)">Bacs</button>
+      <div class="sep"></div>
       <button class="btn" id="bRoom">＋ Pièce</button>
       <button class="btn" id="bUniform" title="Même dimension pour tous les racks">Racks identiques</button>
       <button class="btn" id="bReal" title="Tous les racks de tous les étages à 1800 × 600 mm, en gardant les racks accolés">Racks 1800 × 600</button>
@@ -96,6 +124,8 @@ dialog .opts{display:flex;flex-direction:column;gap:6px;margin:10px 0;max-height
   <aside id="right"><div id="insp"></div></aside>
 </div>
 <dialog id="dlg"><div id="dlgT" style="font-weight:600"></div><div class="opts" id="dlgO"></div><button class="btn" id="dlgC">Annuler</button></dialog>
+
+<dialog id="big" class="big"></dialog>
 
 <script>
 "use strict";
@@ -149,10 +179,11 @@ const zoneById = id => { for(const f of S.floors){const z=f.zones.find(z=>z.id==
 function idExists(id){return S.floors.some(f=>f.zones.some(z=>z.id.toUpperCase()===id.toUpperCase()))}
 function newId(prefix){let n=1;while(idExists(prefix+n))n++;return prefix+n}
 
-function checkpoint(){undoSt.push(JSON.stringify({f:S.floors,a:S.activeFloorId}));if(undoSt.length>200)undoSt.shift();redoSt=[];updUndo()}
-function restore(s){const o=JSON.parse(s);S.floors=o.f;S.activeFloorId=o.a;sel=new Set([...sel].filter(id=>zoneById(id)));refreshAll()}
-function undo(){if(!undoSt.length)return;redoSt.push(JSON.stringify({f:S.floors,a:S.activeFloorId}));restore(undoSt.pop());updUndo();save()}
-function redo(){if(!redoSt.length)return;undoSt.push(JSON.stringify({f:S.floors,a:S.activeFloorId}));restore(redoSt.pop());updUndo();save()}
+const snap=()=>JSON.stringify({f:S.floors,a:S.activeFloorId,r:S.raw});
+function checkpoint(){undoSt.push(snap());if(undoSt.length>120)undoSt.shift();redoSt=[];updUndo()}
+function restore(s){const o=JSON.parse(s);S.floors=o.f;S.activeFloorId=o.a;if(o.r)S.raw=o.r;sel=new Set([...sel].filter(id=>zoneById(id)));refreshAll();if($("big").open&&binUI.rack)renderBins()}
+function undo(){if(!undoSt.length)return;redoSt.push(snap());restore(undoSt.pop());updUndo();save()}
+function redo(){if(!redoSt.length)return;undoSt.push(snap());restore(redoSt.pop());updUndo();save()}
 function updUndo(){$("bUndo").disabled=!undoSt.length;$("bRedo").disabled=!redoSt.length}
 
 function save(){try{localStorage.setItem("metifab-web-plan",JSON.stringify({raw:S.raw,floors:S.floors,a:S.activeFloorId,unitCm:S.unitCm,opt}))}catch(e){}}
@@ -448,6 +479,10 @@ function drawZone(c,z,k,ox,oy,selected){
     c.fillStyle="rgba(255,255,255,.92)";c.font="600 "+Math.max(9,Math.min(13,Math.min(w,h)/3))+"px system-ui";c.textAlign="center";c.textBaseline="middle";
     c.fillText(z.label,x+w/2,y+h/2,w-4);
   }
+  if(z.type==="rack"&&!(Math.min(w,h)>16&&w>30)&&Math.max(w,h)>20){
+    const sh=Math.min(w,h),lo=Math.max(w,h);c.save();c.translate(x+w/2,y+h/2);if(h>w)c.rotate(-Math.PI/2);
+    c.fillStyle="#fff";c.font="700 "+Math.max(7,Math.min(13,sh*.8,lo*.36))+"px system-ui";c.textAlign="center";c.textBaseline="middle";c.fillText(z.label,0,.5,lo-2);c.restore();
+  }
   if(z.locked){c.fillStyle="rgba(255,255,255,.8)";c.font="11px system-ui";c.textAlign="right";c.textBaseline="top";c.fillText("🔒",x+w-2,y+2)}
   if(selected){c.strokeStyle="#5ba4ff";c.lineWidth=2;c.setLineDash([5,3]);rr(c,x-2,y-2,w+4,h+4,3);c.stroke();c.setLineDash([])}
   c.restore();
@@ -598,8 +633,11 @@ cv.addEventListener("pointermove",e=>{
       }
       Object.assign(f.zones.find(q=>q.id===z0.id),z);
     }else{
-      for(const it of drag.items){const q=f.zones.find(o=>o.id===it.id);if(!q)continue;
-        q.x=opt.snap?Math.round((it.x+dx)/opt.gridSize)*opt.gridSize:Math.round(it.x+dx);q.y=opt.snap?Math.round((it.y+dy)/opt.gridSize)*opt.gridSize:Math.round(it.y+dy)}
+      // le groupe se déplace d'un bloc : les racks accolés le restent
+      const x0=Math.min(...drag.items.map(i=>i.x)),y0=Math.min(...drag.items.map(i=>i.y)),x1=Math.max(...drag.items.map(i=>i.x+i.w)),y1=Math.max(...drag.items.map(i=>i.y+i.h));
+      const ids=new Set(drag.items.map(i=>i.id)),r=snapMove({id:"",w:x1-x0,h:y1-y0},x0+dx,y0+dy,{zones:f.zones.filter(o=>!ids.has(o.id))},8/view.k);
+      guides={x:r.gx,y:r.gy};
+      for(const it of drag.items){const q=f.zones.find(o=>o.id===it.id);if(q){q.x=it.x+r.x-x0;q.y=it.y+r.y-y0}}
     }
     draw();refreshInspValues();return}
   if(drag.mode==="resize"){
@@ -639,6 +677,7 @@ cv.addEventListener("dblclick",e=>{const s=evPos(e),z=hit(floor(),toPlan(s.x,s.y
 window.addEventListener("keydown",e=>{
   const tag=(e.target.tagName||"").toLowerCase();
   if(tag==="input"||tag==="select"||tag==="textarea")return;
+  if($("dlg").open||($("big").open&&!((e.ctrlKey||e.metaKey)&&/^[zy]$/i.test(e.key))))return;
   const f=floor();
   if(e.code==="Space"){spaceDown=true;e.preventDefault();return}
   const mod=e.ctrlKey||e.metaKey;
@@ -651,6 +690,10 @@ window.addEventListener("keydown",e=>{
   if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();deleteSel();return}
   if(e.key==="Escape"){sel.clear();refreshUI();draw();return}
   if(e.key==="r"||e.key==="R"){mutateSel(z=>{z.rot=((z.rot||0)+(e.shiftKey?-90:90))%360});return}
+  if($("big").open)return;
+  const oneR=sel.size===1?zoneById([...sel][0]).z:null;
+  if(!mod&&oneR&&oneR.type==="rack"&&(e.key==="n"||e.key==="N")){e.preventDefault();addNextRack(oneR);return}
+  if(!mod&&oneR&&oneR.type==="rack"&&(e.key==="b"||e.key==="B")){e.preventDefault();openBins(oneR.id);return}
   if(e.key==="+"||e.key==="="){zoomBy(1.25);return}
   if(e.key==="-"){zoomBy(0.8);return}
   if(e.key==="0"){fit();draw();return}
@@ -667,11 +710,20 @@ function zoomBy(m){const r=$("wrap").getBoundingClientRect(),c={x:r.width/2,y:r.
    ============================================================ */
 let clip=[];
 function mutateSel(fn){if(!sel.size)return;checkpoint();for(const id of sel){const z=zoneById(id).z;if(!z.locked)fn(z)}save();refreshUI();draw()}
-function deleteSel(){if(!sel.size)return;checkpoint();const f=floor();f.zones=f.zones.filter(z=>!sel.has(z.id));sel.clear();save();refreshUI();draw()}
+function deleteSel(){if(!sel.size)return;checkpoint();const f=floor();
+  const gone=f.zones.filter(z=>sel.has(z.id)&&z.type==="rack"),n=gone.reduce((t,z)=>t+itemsOf(z.id).length,0);
+  for(const z of gone)dropBins(b=>b.rackId===z.id);
+  if(S.raw.binRacks)S.raw.binRacks=S.raw.binRacks.filter(id=>!gone.some(z=>z.id===id));
+  f.zones=f.zones.filter(z=>!sel.has(z.id));sel.clear();save();refreshUI();draw();
+  if(n)toast(n+" article(s) étaient rangés dans ces racks : ils n'ont plus de place sur le plan. Ctrl+Z pour annuler.",7000)}
 function duplicateSel(){
-  if(!sel.size)return;checkpoint();const f=floor(),ids=[];
+  if(!sel.size)return;
+  const rs=[...sel].map(id=>zoneById(id).z);
+  if(rs.length===1&&rs[0].type==="rack"){addNextRack(rs[0]);return}
+  if(rs.every(z=>z.type==="rack")){duplicateRacks(rs);return}
+  checkpoint();const f=floor(),ids=[];
   for(const id of sel){
-    const z=clone(zoneById(id).z);z.id=newId(z.type==="rack"?"R":(z.id.replace(/\d+$/,"")||"Z"));z.label=z.type==="rack"?z.id:z.label;
+    const z=clone(zoneById(id).z);z.id=z.type==="rack"?nextName(splitName(z.id).p):newId(z.id.replace(/\d+$/,"")||"Z");z.label=z.type==="rack"?z.id:z.label;
     if(z.type==="rack")z.levels=defaultLevels(z.id);
     const g=opt.snap?opt.gridSize:10;z.x+=g*2;z.y+=g*2;
     if(OPENINGS.has(z.type)){const w=hostFor(zoneById(id).z,wallsOf(f));if(w){const c=center(zoneById(id).z);Object.assign(z,attach(z,w,alongOf(c,w)+Math.max(z.w,z.h),0,f))}}
@@ -681,7 +733,7 @@ function duplicateSel(){
 }
 function pasteClip(){
   if(!clip.length)return;checkpoint();const f=floor(),ids=[];
-  for(const c of clip){const z=clone(c);z.id=newId(z.type==="rack"?"R":(z.id.replace(/\d+$/,"")||"Z"));if(z.type==="rack"){z.label=z.id;z.levels=defaultLevels(z.id)}z.x+=10;z.y+=10;f.zones.push(z);ids.push(z.id)}
+  for(const c of clip){const z=clone(c);z.id=z.type==="rack"?nextName(splitName(z.id).p):newId(z.id.replace(/\d+$/,"")||"Z");if(z.type==="rack"){z.label=z.id;z.levels=defaultLevels(z.id)}z.x+=10;z.y+=10;f.zones.push(z);ids.push(z.id)}
   sel=new Set(ids);save();refreshUI();draw();
 }
 function addKind(type,at){
@@ -689,7 +741,8 @@ function addKind(type,at){
   const sc=10/S.unitCm;let w=k.w*sc,h=k.h*sc;
   if(type==="stairs"){const n=Math.ceil(400/17);w=140/S.unitCm;h=Math.round(n*28/S.unitCm)}
   if(type==="rack"){const s=stdRack(f);if(s){w=s.S;h=s.L}}
-  const id=newId(type==="rack"?"R":k.name.slice(0,3).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,""));
+  const one=sel.size===1?zoneById([...sel][0]):null,pre=one&&one.z.type==="rack"?splitName(one.z.id).p:(opt.prefix||"A");
+  const id=type==="rack"?nextName(pre):newId(k.name.slice(0,3).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,""));
   const d=dims(f),g=opt.snap?opt.gridSize:1;
   const cx=at?at.x:d.w/2,cy=at?at.y:d.h/2;
   let z=normZone({id,label:type==="rack"?id:k.name,type,x:Math.round((cx-w/2)/g)*g,y:Math.round((cy-h/2)/g)*g,w,h,levels:type==="rack"?defaultLevels(id):[]});
@@ -783,6 +836,278 @@ function alignSel(mode){
 }
 
 /* ============================================================
+   Noms des racks : lettre + numéro (A01, A02… B01, B02…)
+   ============================================================ */
+const cleanName=v=>String(v).trim().toUpperCase().replace(/\s+/g,"");
+function splitName(id){const m=/^(.*?)(\d+)$/.exec(id);return m?{p:m[1]||"A",n:+m[2]}:{p:id,n:0}}
+const pad2=n=>String(n).padStart(2,"0");
+function lastNum(p,except){let m=0;for(const f of S.floors)for(const z of f.zones)if(z.type==="rack"&&!(except&&except.has(z.id))){const s=splitName(z.id);if(s.n&&s.p.toUpperCase()===p.toUpperCase())m=Math.max(m,s.n)}return m}
+function nextName(p){let n=lastNum(p)+1;while(idExists(p+pad2(n)))n++;opt.prefix=p;return p+pad2(n)}
+function nextLetter(l){const a=l.toUpperCase().split("");if(!a.length||a.some(c=>c<"A"||c>"Z"))return l+"A";let i=a.length-1;while(i>=0){if(a[i]!=="Z"){a[i]=String.fromCharCode(a[i].charCodeAt(0)+1);return a.join("")}a[i]="A";i--}return "A"+a.join("")}
+function freeLetter(from="A",except){let l=from,g=0;while(lastNum(l,except)&&g++<700)l=nextLetter(l);return l}
+
+const items=()=>S.raw.items||(S.raw.items=[]);
+/* Même règle que l'app : l'emplacement « F02D » désigne le rack F02 (identifiant le plus long d'abord), étagère D. */
+function rackIndex(){return S.floors.flatMap(f=>f.zones.filter(z=>z.type==="rack")).sort((a,b)=>b.id.length-a.id.length)}
+function matchLoc(loc,idx=rackIndex()){
+  const s=String(loc??"").trim().toUpperCase();if(!s||s==="—")return null;
+  const z=idx.find(r=>s.startsWith(r.id.toUpperCase()));if(!z)return null;
+  const rest=s.slice(z.id.length),lv=rest?z.levels.slice().sort((a,b)=>b.id.length-a.id.length).find(l=>rest.startsWith(l.id.toUpperCase())):null;
+  return {z,level:lv||null,rest};
+}
+function itemsOf(rackId){const ix=rackIndex();return items().filter(i=>{const m=matchLoc(i.loc,ix);return m&&m.z.id===rackId})}
+
+function renameError(map){
+  const seen=new Set();
+  for(const [o,n] of map){
+    if(!n)return "Le nom ne peut pas être vide.";
+    if(n!==o&&!/^[A-Z0-9À-Ü_-]+$/.test(n))return "« "+n+" » : lettres, chiffres et tirets uniquement.";
+    const u=n.toUpperCase();if(seen.has(u))return "« "+n+" » serait donné deux fois.";seen.add(u);
+    if(S.floors.some(f=>f.zones.some(z=>z.id.toUpperCase()===u&&!map.has(z.id))))return "« "+n+" » existe déjà.";
+  }
+  return "";
+}
+/* Renomme plusieurs racks d'un coup : étagères, articles, codes mémorisés et bacs suivent. */
+function renameRacks(map){
+  const ix=rackIndex(),mv=o=>{const m=matchLoc(o.loc,ix);return m&&map.has(m.z.id)?map.get(m.z.id)+String(o.loc).trim().slice(m.z.id.length):null};
+  const bank=Array.isArray(S.raw.bank)?S.raw.bank:[],cb=S.raw.codeBank&&typeof S.raw.codeBank==="object"?Object.values(S.raw.codeBank):[];
+  const todo=[...items(),...bank,...cb].filter(o=>o&&o.loc!=null).map(o=>[o,mv(o)]).filter(t=>t[1]!=null);
+  const zs=S.floors.flatMap(f=>f.zones.filter(z=>z.type==="rack"&&map.has(z.id)));
+  for(const [o,l] of todo)o.loc=l;
+  for(const b of S.raw.bins||[])if(map.has(b.rackId))b.rackId=map.get(b.rackId);
+  if(S.raw.binRacks)S.raw.binRacks=S.raw.binRacks.map(i=>map.get(i)||i);
+  for(const f of S.floors)if(map.has(f.entranceZoneId))f.entranceZoneId=map.get(f.entranceZoneId);
+  for(const z of zs){const o=z.id,n=map.get(o);for(const l of z.levels)l.label=l.label.toUpperCase().startsWith(o.toUpperCase())?n+l.label.slice(o.length):n+l.id;z.id=n;z.label=n;opt.prefix=splitName(n).p}
+}
+
+/* --- rack suivant, accolé au bout de la rangée --- */
+function foot(z){const t=Math.abs(Math.abs((z.rot||0)%180)-90)<1,c=center(z),w=t?z.h:z.w,h=t?z.w:z.h;return {x:c.x-w/2,y:c.y-h/2,w,h}}
+const hitR=(a,b)=>a.x<b.x+b.w-.3&&a.x+a.w>b.x+.3&&a.y<b.y+b.h-.3&&a.y+a.h>b.y+.3;
+function addNextRack(z0){
+  const f=zoneById(z0.id).f,b=foot(z0),vert=b.h>=b.w,len=vert?b.h:b.w,ax=vert?"y":"x";
+  const others=f.zones.filter(o=>o.type!=="room"&&o.type!=="floorzone").map(o=>({r:foot(o),rack:o.type==="rack"})),reg=rackRegion([z0],f);
+  let pos=null;
+  for(const dir of [1,-1]){let q={...b};for(let i=0;i<200;i++){q={...q,[ax]:q[ax]+dir*len};const h=others.find(o=>hitR(q,o.r));if(h&&h.rack)continue;
+      if(!h&&q.x>=reg.x0-.5&&q.y>=reg.y0-.5&&q.x+q.w<=reg.x1+.5&&q.y+q.h<=reg.y1+.5)pos=q;break}if(pos)break}
+  checkpoint();const id=nextName(splitName(z0.id).p),n=clone(z0);
+  Object.assign(n,{id,label:id,levels:z0.levels.map(l=>({id:l.id,label:id+l.id})),locked:false});
+  if(pos){n.x+=pos.x-b.x;n.y+=pos.y-b.y}else{n.x+=20;n.y+=20;toast("Plus de place au bout de la rangée : "+id+" est posé à côté, déplacez-le.")}
+  f.zones.push(n);sel=new Set([id]);save();refreshUI();draw();
+}
+/* Une rangée A01…A08 dupliquée devient B01…B08 (lettre libre suivante). */
+function duplicateRacks(rs){
+  checkpoint();const f=floor(),fs=rs.map(foot),x0=Math.min(...fs.map(r=>r.x)),x1=Math.max(...fs.map(r=>r.x+r.w)),dx=x1-x0+150/S.unitCm,lm={},ids=[];
+  for(const p of [...new Set(rs.map(z=>splitName(z.id).p))].sort())lm[p]=null;
+  for(const z of rs.slice().sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true}))){
+    const s=splitName(z.id);if(!lm[s.p]){let l=freeLetter(nextLetter(s.p));while(Object.values(lm).includes(l))l=freeLetter(nextLetter(l));lm[s.p]=l}
+    let id=lm[s.p]+pad2(s.n||1);if(idExists(id))id=nextName(lm[s.p]);
+    const n=clone(z);Object.assign(n,{id,label:id,x:z.x+dx,locked:false,levels:z.levels.map(l=>({id:l.id,label:id+l.id}))});f.zones.push(n);ids.push(id);
+  }
+  sel=new Set(ids);save();refreshUI();draw();toast(ids.length+" racks créés : "+ids[0]+" à "+ids[ids.length-1]+". Glissez-les en place.");
+}
+
+/* ============================================================
+   Série de racks : nombre par lettre, création en une fois
+   ============================================================ */
+let serie=null;
+function serieRows(){const add={};return serie.rows.map(r=>{const p=cleanName(r.l),n=Math.max(0,Math.min(99,Math.round(num(r.n)))),st=lastNum(p)+1+(add[p]||0);add[p]=(add[p]||0)+n;return {p,n,st,names:Array.from({length:n},(_,i)=>p+pad2(st+i))}}).filter(r=>r.p&&r.n>0)}
+function serieLayout(){
+  const f=floor(),sz=stdRack(f)||{L:180/S.unitCm,S:60/S.unitCm},al=Math.max(0,num(serie.aisle,1.5))*100/S.unitCm,rows=serieRows(),out=[];let c=0;
+  rows.forEach((r,i)=>{
+    if(i){const glue=serie.mode==="pair"?i%2===1:serie.mode==="wall"?i%2===0:false;c+=glue?0:al}
+    r.names.forEach((id,k)=>{const run=k*sz.L;out.push(serie.dir==="v"?{id,x:c,y:run,w:sz.S,h:sz.L}:{id,x:run,y:c,w:sz.L,h:sz.S})});c+=sz.S});
+  const W=Math.max(0,...out.map(o=>o.x+o.w)),H=Math.max(0,...out.map(o=>o.y+o.h));return {f,out,W,H,al,rows};
+}
+function freeSpot(l){
+  const {f,W,H,al}=l,rooms=f.zones.filter(z=>z.type==="room").sort((a,b)=>b.w*b.h-a.w*a.h),regs=rooms.length?rooms.map(r=>({x0:r.x+ROOM_T,y0:r.y+ROOM_T,x1:r.x+r.w-ROOM_T,y1:r.y+r.h-ROOM_T})):[{x0:0,y0:0,x1:dims(f).w,y1:dims(f).h}];
+  const ob=f.zones.filter(z=>z.type!=="room").map(z=>{const r=foot(z),m=z.type==="rack"||OPENINGS.has(z.type)?Math.max(al,10):z.type==="wall"?0:5;return {x:r.x-m,y:r.y-m,w:r.w+2*m,h:r.h+2*m}});
+  // une rangée dos à dos ne se colle pas au mur : il faut une allée pour l'atteindre
+  const nr=l.rows.length,i0=serie.mode==="pair"&&nr>1?al:0,i1=(serie.mode==="pair"&&nr%2===0)||(serie.mode==="wall"&&nr>1&&nr%2===1)?al:0;
+  for(const g of regs){if(serie.dir==="v"){g.x0+=i0;g.x1-=i1}else{g.y0+=i0;g.y1-=i1}}
+  for(const g of regs){if(W>g.x1-g.x0+.1||H>g.y1-g.y0+.1)continue;
+    const st=(a,b)=>{const o=[];for(let v=a;v<=b+.01;v+=2)o.push(v);return o},xs=st(g.x0,g.x1-W),ys=st(g.y0,g.y1-H),v=serie.dir==="v";
+    for(const a of v?xs:ys)for(const b of v?ys:xs){const x=v?a:b,y=v?b:a,big={x,y,w:W,h:H};
+      const near=ob.filter(o=>hitR(big,o));if(!near.length||!l.out.some(z=>{const q={x:z.x+x,y:z.y+y,w:z.w,h:z.h};return near.some(o=>hitR(q,o))}))return {x,y,ok:true}}}
+  return {x:regs[0].x0,y:regs[0].y0,ok:false,reg:regs[0]};
+}
+function openSerie(){
+  binUI.rack=null;const l=freeLetter("A");serie=serie||{dir:"v",mode:"pair",aisle:1.5,levels:"A,B,C,D,E"};
+  serie.rows=[{l,n:6},{l:freeLetter(nextLetter(l)),n:6}];
+  $("big").innerHTML="<div class='dh'><b>Créer une série de racks</b><button class='btn' data-x>Fermer</button></div><div class='db'><div>"+
+   "<div class='tools' style='align-items:center'>De la lettre <input type='text' id='qA' style='width:52px;text-align:center'> à <input type='text' id='qB' style='width:52px;text-align:center'>, <input type='number' id='qN' min='1' max='99' value='6' style='width:64px'> racks chacune <button class='btn' id='qGo'>Remplir</button></div>"+
+   "<h3>Racks par lettre</h3><div id='sRows'></div><button class='btn' id='sAdd'>＋ Lettre suivante</button>"+
+   "<h3 style='margin-top:18px'>Aperçu</h3><div class='prev' id='sPrev'></div></div><div>"+
+   "<div class='row'><label>Rangées</label><select id='sDir'><option value='v'>Verticales sur le plan</option><option value='h'>Horizontales sur le plan</option></select></div>"+
+   "<div class='row'><label>Disposition</label><select id='sMode'><option value='pair'>Dos à dos : A|B, allée, C|D</option><option value='wall'>Mur puis dos à dos : A, allée, B|C</option><option value='one'>Une allée entre chaque lettre</option></select></div>"+
+   "<div class='row'><label>Allée (m)</label><input id='sAl' type='number' min='0' step='0.1'></div><div class='row'><label>Étagères</label><input id='sLv' type='text' title='Du bas vers le haut'></div>"+
+   "<p class='hint' id='sInfo'></p><button class='btn pri' id='sGo' style='width:100%;padding:10px'>Créer</button><p class='hint'>Les racks créés restent sélectionnés : glissez-les ensemble pour les placer.</p></div></div>";
+  $("qA").value=l;$("qB").value=serie.rows[1].l;$("sDir").value=serie.dir;$("sMode").value=serie.mode;$("sAl").value=serie.aisle;$("sLv").value=serie.levels;
+  $("big").querySelector("[data-x]").onclick=()=>$("big").close();
+  $("qGo").onclick=()=>{const a=cleanName($("qA").value),b=cleanName($("qB").value),n=Math.max(1,Math.min(99,num($("qN").value,1)));const r=[];let c=a;
+    for(let i=0;i<60;i++){r.push({l:c,n});if(c===b)break;c=nextLetter(c)}if(!a||r[r.length-1].l!==b){$("sInfo").innerHTML="<span class='err'>La lettre de fin doit suivre la lettre de début.</span>";return}serie.rows=r;serieDraw()};
+  $("sAdd").onclick=()=>{const la=serie.rows[serie.rows.length-1];serie.rows.push({l:la?nextLetter(cleanName(la.l)||"A"):freeLetter("A"),n:la?la.n:6});serieDraw()};
+  $("sDir").onchange=e=>{serie.dir=e.target.value;seriePrev()};$("sMode").onchange=e=>{serie.mode=e.target.value;seriePrev()};$("sAl").oninput=e=>{serie.aisle=e.target.value;seriePrev()};$("sLv").oninput=e=>serie.levels=e.target.value;
+  $("sGo").onclick=serieCreate;serieDraw();$("big").showModal();
+}
+function serieDraw(){
+  $("sRows").innerHTML="";serie.rows.forEach((r,i)=>{const d=document.createElement("div");d.className="ltr";
+    d.innerHTML="<input type='text' maxlength='4' aria-label='Lettre' value='"+esc(r.l)+"'><input type='number' min='1' max='99' aria-label='Nombre de racks' value='"+esc(r.n)+"'><span class='hint'></span><button class='btn' title='Retirer' style='padding:4px 0'>✕</button>";
+    const [a,b,,x]=d.children;a.oninput=()=>{r.l=a.value;seriePrev()};b.oninput=()=>{r.n=b.value;seriePrev()};x.onclick=()=>{serie.rows.splice(i,1);serieDraw()};$("sRows").appendChild(d)});
+  seriePrev();
+}
+function seriePrev(){
+  const l=serieLayout(),add={};
+  [...$("sRows").children].forEach((d,i)=>{const p=cleanName(serie.rows[i].l),n=Math.max(0,Math.min(99,Math.round(num(serie.rows[i].n)))),st=lastNum(p)+1+(add[p]||0);add[p]=(add[p]||0)+n;
+    d.children[2].textContent=p&&n?p+pad2(st)+" → "+p+pad2(st+n-1)+(st>1?" (à la suite)":""):"—"});
+  const m=v=>metres(v).toFixed(1).replace(".",","),t=l.out.length;$("sGo").disabled=!t;$("sGo").textContent=t?"Créer "+t+" rack"+(t>1?"s":""):"Créer";
+  if(!t){$("sPrev").innerHTML="";$("sInfo").textContent="";return}
+  const sp=freeSpot(l);l.spot=sp;
+  $("sInfo").innerHTML="Encombrement : <b>"+m(l.W)+" × "+m(l.H)+" m</b><br>"+(sp.ok?"<span class='okc'>Emplacement libre trouvé sur l'étage.</span>":"<span class='err'>Pas assez de place libre dans la pièce ("+m(sp.reg.x1-sp.reg.x0)+" × "+m(sp.reg.y1-sp.reg.y0)+" m). Les racks seront créés dans l'angle, à déplacer.</span>");
+  const k=Math.min(5,Math.max(1.9,Math.min(620/Math.max(l.W,1),380/Math.max(l.H,1))));
+  $("sPrev").innerHTML="<svg width='"+(l.W*k+20)+"' height='"+(l.H*k+20)+"'>"+l.out.map(z=>{const x=z.x*k+10,y=z.y*k+10,w=z.w*k,h=z.h*k,cx=x+w/2,cy=y+h/2;return "<rect x='"+x+"' y='"+y+"' width='"+(w-1)+"' height='"+(h-1)+"' rx='2' fill='#384c76' stroke='#f0781e' stroke-width='.7'/><text x='"+cx+"' y='"+cy+"' fill='#fff' font-size='"+Math.min(12,Math.min(w,h)*.75)+"' font-weight='700' text-anchor='middle' dominant-baseline='central'"+(h>w?" transform='rotate(-90 "+cx+" "+cy+")'":"")+">"+esc(z.id)+"</text>"}).join("")+"</svg>";
+}
+function serieCreate(){
+  const l=serieLayout(),sp=freeSpot(l),bad=l.rows.find(r=>!/^[A-ZÀ-Ü_-]+$/.test(r.p));if(!l.out.length)return;
+  if(bad){$("sInfo").innerHTML="<span class='err'>« "+esc(bad.p)+" » : utilisez une ou plusieurs lettres, sans chiffre.</span>";return}
+  const lv=serie.levels.split(",").map(x=>x.trim().toUpperCase()).filter(Boolean),L=lv.length?[...new Set(lv)]:["A","B","C","D","E"];
+  checkpoint();for(const z of l.out)l.f.zones.push(normZone({id:z.id,label:z.id,type:"rack",x:sp.x+z.x,y:sp.y+z.y,w:z.w,h:z.h,levels:L.map(i=>({id:i,label:z.id+i}))}));
+  opt.prefix=l.rows[l.rows.length-1].p;sel=new Set(l.out.map(z=>z.id));$("big").close();save();fit();refreshUI();draw();
+  toast(l.out.length+" racks créés"+(sp.ok?".":", mais la pièce est trop petite ou encombrée : déplacez-les."));
+}
+
+/* ============================================================
+   Renuméroter la sélection ou l'étage
+   ============================================================ */
+let numUI={mode:"lines",rev:false};
+function numPlan(){
+  const f=floor(),rs=f.zones.filter(z=>z.type==="rack"&&(numUI.scope==="all"||sel.has(z.id))).map(z=>({z,b:foot(z)}));
+  const v=rs.filter(r=>r.b.h>=r.b.w).length*2>=rs.length,ax=v?"x":"y",al=v?"w":"h",ru=v?"y":"x",mid=r=>r.b[ax]+r.b[al]/2,lines=[];
+  for(const r of rs.sort((a,b)=>mid(a)-mid(b))){const c=lines[lines.length-1];if(c&&mid(r)-mid(c[0])<=.4*Math.min(r.b[al],c[0].b[al]))c.push(r);else lines.push([r])}
+  const map=new Map();let l=cleanName(numUI.letter),n=Math.max(1,Math.round(num(numUI.start,1)));
+  for(const g of lines){g.sort((a,b)=>(numUI.rev?-1:1)*(a.b[ru]-b.b[ru]));for(const r of g)map.set(r.z.id,l+pad2(n++));if(numUI.mode==="lines"){l=nextLetter(l);n=Math.max(1,Math.round(num(numUI.start,1)))}}
+  return map;
+}
+function openNumber(){
+  binUI.rack=null;const f=floor(),nS=[...sel].filter(id=>{const q=zoneById(id);return q&&q.z.type==="rack"}).length,nA=f.zones.filter(z=>z.type==="rack").length;if(!nA){toast("Aucun rack sur cet étage.");return}
+  numUI.scope=nS?"sel":"all";const ex=new Set(f.zones.filter(z=>numUI.scope==="all"||sel.has(z.id)).map(z=>z.id));numUI.letter=freeLetter("A",ex);numUI.start=1;
+  $("big").innerHTML="<div class='dh'><b>Renuméroter les racks</b><button class='btn' data-x>Fermer</button></div><div class='db'><div><h3>Aperçu</h3><div id='nPrev' class='tools'></div></div><div>"+
+   "<div class='row'><label>Racks</label><select id='nSc'>"+(nS?"<option value='sel'>Sélection ("+nS+")</option>":"")+"<option value='all'>Tout l'étage ("+nA+")</option></select></div>"+
+   "<div class='row'><label>Lettres</label><select id='nMo'><option value='lines'>Une lettre par rangée</option><option value='one'>La même lettre pour tous</option></select></div>"+
+   "<div class='row'><label>Première lettre</label><input id='nL' type='text' maxlength='4'></div><div class='row'><label>Premier n°</label><input id='nN' type='number' min='1'></div>"+
+   "<label class='chk'><input type='checkbox' id='nR'> Compter dans l'autre sens</label><p class='hint'>Les étagères, les bacs et l'emplacement des articles sont renommés en même temps.</p><p id='nE' class='err'></p><button class='btn pri' id='nGo' style='width:100%;padding:10px'>Renommer</button></div></div>";
+  $("nSc").value=numUI.scope;$("nMo").value=numUI.mode;$("nL").value=numUI.letter;$("nN").value=1;$("nR").checked=numUI.rev;
+  const up=()=>{Object.assign(numUI,{scope:$("nSc").value,mode:$("nMo").value,letter:$("nL").value,start:$("nN").value,rev:$("nR").checked});const m=numPlan(),e=renameError(m);
+    $("nPrev").innerHTML=[...m].map(([a,b])=>"<span class='kind' style='cursor:default'>"+esc(a)+" → <b>"+esc(b)+"</b></span>").join("");$("nE").textContent=e;$("nGo").disabled=!!e||!m.size};
+  for(const i of ["nSc","nMo","nR"])$(i).onchange=up;for(const i of ["nL","nN"])$(i).oninput=up;
+  $("big").querySelector("[data-x]").onclick=()=>$("big").close();
+  $("nGo").onclick=()=>{const m=numPlan();if(renameError(m))return;checkpoint();renameRacks(m);sel=new Set([...sel].map(i=>m.get(i)||i));$("big").close();save();refreshUI();draw();toast(m.size+" rack(s) renommé(s).")};
+  up();$("big").showModal();
+}
+
+/* ============================================================
+   Bacs : 5 colonnes, 3 hauteurs, plusieurs articles par bac (même format que l'app)
+   ============================================================ */
+const SLOTS=5,STACKS=3;let binUI={rack:null,bin:null,moving:false};
+const allBins=()=>S.raw.bins||(S.raw.bins=[]);
+const managed=id=>(S.raw.binRacks||[]).includes(id);
+const uid=()=>crypto.randomUUID?crypto.randomUUID().toUpperCase():"B"+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+/* Rack jamais organisé : un bac par article, comme l'app le propose à la première ouverture (rien n'est enregistré avant une modification). */
+function virtualBins(z){
+  const out=[],its=itemsOf(z.id),ix=rackIndex();
+  for(const lv of z.levels)its.filter(i=>{const m=matchLoc(i.loc,ix);return m&&m.level&&m.level.id===lv.id}).forEach((it,i)=>{
+    if(i<SLOTS)out.push({id:"v-"+z.id+"-"+lv.id+"-"+i,rackId:z.id,levelId:lv.id,slot:i,stack:0,name:(it.designation||"Bac "+(i+1)).slice(0,24),_it:[]});
+    out.find(b=>b.levelId===lv.id&&b.slot===i%SLOTS)._it.push(it.id)});
+  return out;
+}
+const binsOf=z=>managed(z.id)?allBins().filter(b=>b.rackId===z.id):virtualBins(z);
+const inBin=b=>b._it?items().filter(i=>b._it.includes(i.id)):items().filter(i=>i.binId===b.id);
+function ensureBins(z){
+  if(managed(z.id))return;const map={};
+  for(const b of virtualBins(z)){const id=uid();map[b.id]=id;for(const i of items())if(b._it.includes(i.id))i.binId=id;const {_it,...r}=b;allBins().push({...r,id})}
+  (S.raw.binRacks=S.raw.binRacks||[]).push(z.id);if(map[binUI.bin])binUI.bin=map[binUI.bin];return map;
+}
+function dropBins(test){const d=new Set((S.raw.bins||[]).filter(test).map(b=>b.id));if(!d.size)return;S.raw.bins=S.raw.bins.filter(b=>!d.has(b.id));for(const i of items())if(d.has(i.binId))delete i.binId}
+const levelLabel=(z,l)=>(z.levels.find(x=>x.id===l)||{label:z.id}).label;
+function syncLoc(b){const q=zoneById(b.rackId);if(q)for(const i of items())if(i.binId===b.id)i.loc=levelLabel(q.z,b.levelId)}
+function freeCell(rack,lv){for(let st=0;st<STACKS;st++)for(let sl=0;sl<SLOTS;sl++)if(!allBins().some(b=>b.rackId===rack&&b.levelId===lv&&b.slot===sl&&b.stack===st))return {slot:sl,stack:st};return null}
+function moveBin(id,rack,lv,slot,stack){
+  const b=allBins().find(b=>b.id===id);if(!b)return;const old={...b},same=x=>x.id!==id&&x.rackId===rack&&x.levelId===lv&&x.stack===stack,row=allBins().filter(same),at=row.find(x=>x.slot===slot);
+  if(at){let fr=null;for(let s=slot+1;s<SLOTS;s++)if(!row.some(x=>x.slot===s)){fr=s;break}
+    if(fr!=null){for(const x of row)if(x.slot>=slot&&x.slot<fr)x.slot++}else{Object.assign(at,{rackId:old.rackId,levelId:old.levelId,slot:old.slot,stack:old.stack});syncLoc(at)}}
+  Object.assign(b,{rackId:rack,levelId:lv,slot,stack});syncLoc(b);
+}
+function editBins(fn){const z=zoneById(binUI.rack).z;checkpoint();const map=ensureBins(z)||{};fn(z,id=>map[id]||id);save();renderBins();refreshUI();draw()}
+function newBin(z,lv,slot,stack){const b={id:uid(),rackId:z.id,levelId:lv,slot,stack,name:"Bac "+(slot+1)+(stack?"·"+(stack+1):"")};allBins().push(b);return b}
+function openBins(id){binUI={rack:id,bin:null,moving:false};renderBins();if(!$("big").open)$("big").showModal()}
+$("big").addEventListener("close",()=>{binUI.rack=null});
+function renderBins(){
+  const q=zoneById(binUI.rack);if(!q){$("big").close();return}const z=q.z,bs=binsOf(z),cur=bs.find(b=>b.id===binUI.bin)||null;if(!cur)binUI.moving=false;
+  const racks=S.floors.flatMap(f=>f.zones.filter(r=>r.type==="rack")).sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true})),ri=racks.findIndex(r=>r.id===z.id);
+  const top=$("big").querySelector(".db")?.scrollTop||0;
+  let h="<div class='dh'><b>Bacs du rack</b><button class='btn' id='bP' title='Rack précédent'>‹</button><select id='bR'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select><button class='btn' id='bN' title='Rack suivant'>›</button><button class='btn' id='bFill'>Remplir de bacs vides</button><button class='btn' id='bClr'>Retirer les bacs vides</button><button class='btn' id='bU' title='Ctrl+Z'"+(undoSt.length?"":" disabled")+">↶ Annuler</button><button class='btn' data-x>Fermer</button></div><div class='db'><div>";
+  if(binUI.moving)h+="<p class='hint' style='color:var(--warn)'>Cliquez la case de destination de « "+esc(cur.name)+" ».</p>";
+  for(const lv of z.levels.slice().reverse()){
+    const lb=bs.filter(b=>b.levelId===lv.id),n=Math.min(STACKS,Math.max(1,Math.max(-1,...lb.map(b=>b.stack))+2));
+    h+="<div class='lv'><span>"+esc(lv.id)+"</span><div class='shelf' data-l='"+esc(lv.id)+"'>";
+    for(let st=n-1;st>=0;st--)for(let sl=0;sl<SLOTS;sl++){const b=lb.find(b=>b.slot===sl&&b.stack===st),at=" data-l='"+esc(lv.id)+"' data-s='"+sl+"' data-t='"+st+"'";
+      if(b){const its=inBin(b);h+="<button class='cell crate"+(b.id===binUI.bin?" sel":"")+"' draggable='true' data-b='"+esc(b.id)+"'"+at+" title='"+esc(b.name)+"'><small>"+esc(b.name)+"</small><em>"+(its.length?esc(its[0].code||its[0].designation)+(its.length>1?" +"+(its.length-1):""):"vide")+"</em></button>"}
+      else h+="<button class='cell'"+at+" title='Ajouter un bac'>＋</button>"}
+    h+="</div></div>";
+  }
+  const ix=rackIndex(),known=new Set(bs.flatMap(b=>inBin(b).map(i=>i.id))),loose=itemsOf(z.id).filter(i=>!known.has(i.id));
+  if(loose.length)h+="<h3>Articles sans bac ("+loose.length+")</h3>"+loose.map(i=>"<div class='it' style='grid-template-columns:1fr auto'><div><b>"+esc(i.code)+"</b> "+esc(i.designation)+" <span class='hint'>"+esc(i.loc)+"</span></div>"+(cur?"<button class='btn' data-put='"+esc(i.id)+"'>Mettre dans « "+esc(cur.name)+" »</button>":"")+"</div>").join("");
+  h+="</div><div>";
+  if(!cur)h+="<h3>Aucun bac choisi</h3><p class='hint'>Cliquez un bac pour voir ses articles, ou une case ＋ pour en ajouter un. Glissez un bac vers une autre case, ou sur la barre orange d'une étagère : l'emplacement de ses articles suit.</p>";
+  else{const its=inBin(cur);
+    h+="<h3>Bac · "+esc(levelLabel(z,cur.levelId))+" · colonne "+(cur.slot+1)+(cur.stack?" · hauteur "+(cur.stack+1):"")+"</h3>"+field("Nom","bNm",cur.name)+
+     "<div class='row'><label>Vers le rack</label><select id='bTo'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select></div>"+
+     "<div class='tools'><button class='btn"+(binUI.moving?" on":"")+"' id='bMv'>Déplacer</button><button class='btn' id='bDel' style='border-color:var(--bad)'>Supprimer le bac</button></div>"+
+     "<h3>Articles ("+its.length+")</h3>"+(its.map(i=>"<div class='it'><div><b>"+esc(i.code)+"</b><br>"+esc(i.designation)+"</div><input type='number' min='0' step='any' aria-label='Quantité' data-q='"+esc(i.id)+"' value='"+esc(i.qty??1)+"'><button class='btn' style='padding:3px 0' title='Sortir du bac' data-out='"+esc(i.id)+"'>✕</button></div>").join("")||"<p class='hint'>Bac vide.</p>")+
+     "<h3>Ajouter un article</h3>"+field("Code","aC","")+field("Désignation","aD","")+field("Quantité","aQ","1","number","min='0' step='any'")+"<button class='btn pri' id='aGo'>Ajouter au bac</button>"+
+     "<h3>Ranger un article existant</h3><input type='text' id='aF' placeholder='Code ou désignation…' style='width:100%'><div id='aR'></div>"}
+  $("big").innerHTML=h+"</div></div>";
+  const B=$("big"),on=(id,fn)=>{if($(id))$(id).onclick=fn},go=i=>openBins(racks[(i+racks.length)%racks.length].id);
+  B.querySelector(".db").scrollTop=top;B.querySelector("[data-x]").onclick=()=>B.close();
+  on("bP",()=>go(ri-1));on("bN",()=>go(ri+1));$("bR").onchange=e=>openBins(e.target.value);on("bU",undo);
+  on("bFill",()=>editBins(z=>{for(const l of z.levels)for(let s=0;s<SLOTS;s++)if(!allBins().some(b=>b.rackId===z.id&&b.levelId===l.id&&b.slot===s&&b.stack===0))newBin(z,l.id,s,0)}));
+  on("bClr",()=>editBins(z=>dropBins(b=>b.rackId===z.id&&!inBin(b).length)));
+  const place=(id,l,s,t)=>editBins((z,m)=>{id=m(id);if(s==null){const f=freeCell(z.id,l);if(!f){toast("Étagère pleine.");return}s=f.slot;t=f.stack}moveBin(id,z.id,l,s,t);binUI.bin=id;binUI.moving=false});
+  B.querySelectorAll(".cell").forEach(c=>{const l=c.dataset.l,s=+c.dataset.s,t=+c.dataset.t,b=c.dataset.b;
+    c.onclick=()=>{if(binUI.moving&&binUI.bin!==b){place(binUI.bin,l,s,t);return}if(b){binUI.bin=b;binUI.moving=false;renderBins()}else editBins(z=>{binUI.bin=newBin(z,l,s,t).id})};
+    if(b)c.ondragstart=e=>{e.dataTransfer.setData("text/bac",b);e.dataTransfer.effectAllowed="move"};
+    c.ondragover=e=>{if(e.dataTransfer.types.includes("text/bac")){e.preventDefault();e.stopPropagation();c.classList.add("over")}};c.ondragleave=()=>c.classList.remove("over");
+    c.ondrop=e=>{e.preventDefault();e.stopPropagation();const d=e.dataTransfer.getData("text/bac");if(d&&d!==b)place(d,l,s,t);else c.classList.remove("over")}});
+  B.querySelectorAll(".shelf").forEach(c=>{c.ondragover=e=>{if(e.dataTransfer.types.includes("text/bac")){e.preventDefault();c.classList.add("over")}};c.ondragleave=()=>c.classList.remove("over");c.ondrop=e=>{e.preventDefault();const d=e.dataTransfer.getData("text/bac");if(d)place(d,c.dataset.l)}});
+  if(!cur)return;
+  const edit=fn=>editBins((z,m)=>fn(allBins().find(b=>b.id===m(cur.id)),z)),byId=v=>items().find(i=>String(i.id)===v);
+  const put=(i,b,z)=>{i.binId=b.id;i.loc=levelLabel(z,b.levelId)};
+  $("bNm").onchange=e=>{const v=e.target.value.trim();if(v)edit(b=>{b.name=v})};
+  on("bMv",()=>{binUI.moving=!binUI.moving;renderBins()});on("bDel",()=>edit(b=>dropBins(x=>x.id===b.id)));
+  $("bTo").onchange=e=>{const to=zoneById(e.target.value).z;checkpoint();const m=ensureBins(z)||{},id=m[cur.id]||cur.id;ensureBins(to);
+    const lv=to.levels.find(l=>l.id===cur.levelId&&freeCell(to.id,l.id))||to.levels.find(l=>freeCell(to.id,l.id));if(!lv){undo();toast("Le rack "+to.id+" est plein.");return}
+    const c=freeCell(to.id,lv.id);moveBin(id,to.id,lv.id,c.slot,c.stack);save();binUI={rack:to.id,bin:id,moving:false};renderBins();refreshUI();draw()};
+  B.querySelectorAll("[data-q]").forEach(i=>i.onchange=()=>edit(()=>{byId(i.dataset.q).qty=Math.max(0,num(i.value))}));
+  B.querySelectorAll("[data-out]").forEach(i=>i.onclick=()=>edit(()=>{delete byId(i.dataset.out).binId}));
+  B.querySelectorAll("[data-put]").forEach(i=>i.onclick=()=>edit((b,z)=>put(byId(i.dataset.put),b,z)));
+  const addI=()=>{const c=$("aC").value.trim(),d=$("aD").value.trim(),q=Math.max(0,num($("aQ").value,1));if(!c&&!d){$("aC").focus();return}
+    const ex=c&&items().find(i=>String(i.code).toLowerCase()===c.toLowerCase());if(ex&&!confirm("« "+c+" » existe déjà ("+(ex.designation||"sans désignation")+", "+ex.loc+"). Le déplacer dans ce bac ?"))return;
+    edit((b,z)=>{if(ex){put(byId(String(ex.id)),b,z);return}const id=Math.max(num(S.raw.idCounter,1),...items().map(i=>num(i.id)+1));S.raw.idCounter=id+1;const it={id,designation:d,code:c,qty:q,done:false};put(it,b,z);items().push(it)});if($("aC"))$("aC").focus()};
+  on("aGo",addI);for(const i of ["aC","aD","aQ"])$(i).onkeydown=e=>{if(e.key==="Enter")addI()};
+  $("aF").oninput=e=>{const t=e.target.value.trim().toLowerCase(),its=new Set(inBin(cur).map(i=>i.id));$("aR").innerHTML=t?items().filter(i=>!its.has(i.id)&&(String(i.code)+" "+i.designation).toLowerCase().includes(t)).slice(0,8).map(i=>"<button class='btn' style='display:block;width:100%;text-align:left;margin-top:5px;white-space:normal' data-add='"+esc(i.id)+"'><b>"+esc(i.code)+"</b> "+esc(i.designation)+" <span class='hint'>"+esc(i.loc)+"</span></button>").join("")||"<p class='hint'>Aucun article.</p>":"";
+    $("aR").querySelectorAll("[data-add]").forEach(x=>x.onclick=()=>edit((b,z)=>put(byId(x.dataset.add),b,z)))};
+}
+/* --- recherche --- */
+function findIt(v){
+  const t=v.trim().toLowerCase();if(!t)return;let r=rackIndex().find(z=>z.id.toLowerCase()===t),it=null;
+  if(!r){it=items().find(i=>String(i.code).toLowerCase()===t)||items().find(i=>(i.code+" "+i.designation).toLowerCase().includes(t));const m=it&&matchLoc(it.loc);r=m?m.z:null}
+  if(!r){const m=matchLoc(v);r=m?m.z:null}
+  if(!r){toast(it?"« "+it.code+" » n'a pas de place sur le plan ("+it.loc+").":"Rien trouvé pour « "+v+" ».");return}
+  const q=zoneById(r.id),c=center(r),w=$("wrap").getBoundingClientRect();S.activeFloorId=q.f.id;view.k=Math.max(view.k,4);view.ox=w.width/2-c.x*view.k;view.oy=w.height/2-c.y*view.k;
+  sel=new Set([r.id]);refreshAll();if(it)toast(it.code+" · "+it.designation+" : "+it.loc);
+}
+
+
+/* ============================================================
    Interface : palette, inspecteur, étages
    ============================================================ */
 function buildPalette(){
@@ -827,19 +1152,24 @@ function buildInsp(){
       "<h3>Réglages</h3><div class='row'><label>Unité</label><select id='uSel'>"+[5,10,20,25].map(v=>"<option value='"+v+"'"+(S.unitCm===v?" selected":"")+">1 unité = "+v+" cm</option>").join("")+"</select></div>"+
       "<label class='chk'><input type='checkbox' id='cUni'"+(opt.uniformRacks?" checked":"")+"> Racks toujours de même dimension</label>"+
       (bg[f.id]?"<h3>Image de fond</h3><div class='row'><label>Opacité</label><input id='bgA' type='range' min='5' max='100' value='"+Math.round(bg[f.id].alpha*100)+"'></div><div class='row'><label>Largeur (m)</label><input id='bgW' type='number' step='0.5' value='"+(bg[f.id].w*u).toFixed(2)+"'></div><div class='row'><label>Décalage X (m)</label><input id='bgX' type='number' step='0.1' value='"+(bg[f.id].x*u).toFixed(2)+"'></div><div class='row'><label>Décalage Y (m)</label><input id='bgY' type='number' step='0.1' value='"+(bg[f.id].y*u).toFixed(2)+"'></div><div class='tools'><button class='btn' id='bgDel'>Retirer l'image</button></div>":"")+
-      "<h3>Raccourcis</h3><div class='hint'>Clic : sélectionner · Maj+clic : multi-sélection · glisser dans le vide : cadre · clic droit / molette appuyée / Espace+glisser : déplacer la vue · molette : zoom · Suppr · Ctrl+Z / Y · Ctrl+D · Ctrl+C/V · R : pivoter · flèches : décaler</div>";
+      "<h3>Raccourcis</h3><div class='hint'>Clic : sélectionner · Maj+clic : multi-sélection · glisser dans le vide : cadre · clic droit / molette appuyée / Espace+glisser : déplacer la vue · molette : zoom · Suppr · Ctrl+Z / Y · Ctrl+D · Ctrl+C/V · N : rack suivant (A01 → A02) · B : bacs du rack · R : pivoter · flèches : décaler</div>";
     if($("bgA")){const B=bg[f.id];$("bgA").oninput=e=>{B.alpha=e.target.value/100;draw()};$("bgW").onchange=e=>{B.w=Math.max(1,num(e.target.value)/u);draw()};$("bgX").onchange=e=>{B.x=num(e.target.value)/u;draw()};$("bgY").onchange=e=>{B.y=num(e.target.value)/u;draw()};$("bgDel").onclick=()=>{delete bg[f.id];buildInsp();draw()}}
     $("uSel").onchange=e=>{S.unitCm=+e.target.value;save();draw()};$("cUni").onchange=e=>{opt.uniformRacks=e.target.checked;save()};return;
   }
   if(sel.size>1){
     el.innerHTML="<h3>"+sel.size+" éléments</h3><div class='tools'>"+
       [["left","⇤ Gauche"],["cx","↔ Centre"],["right","Droite ⇥"],["top","⤒ Haut"],["cy","↕ Milieu"],["bottom","Bas ⤓"],["dx","Répartir H"],["dy","Répartir V"]].map(a=>"<button class='btn' data-a='"+a[0]+"'>"+a[1]+"</button>").join("")+
-      "</div><div class='tools'><button class='btn' id='iDup'>Dupliquer</button><button class='btn' id='iDel' style='border-color:var(--bad)'>Supprimer</button></div>";
+      "</div><div class='tools'><button class='btn' id='iDup'>Dupliquer</button><button class='btn' id='iDel' style='border-color:var(--bad)'>Supprimer</button></div>"+
+      ([...sel].some(id=>zoneById(id).z.type==="rack")?"<div class='tools'><button class='btn pri' id='iNum'>Renuméroter la sélection</button></div>":"");
+    if($("iNum"))$("iNum").onclick=openNumber;
     el.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>alignSel(b.dataset.a));$("iDup").onclick=duplicateSel;$("iDel").onclick=deleteSel;return;
   }
   const {z}=zoneById([...sel][0]);
   const kn=(KIND[z.type]||{}).name||z.type;
-  let h="<h3>"+esc(kn)+"</h3>"+field("Nom","fLabel",z.label)+field("Identifiant","fId",z.id);
+  const isR=z.type==="rack";
+  let h="<h3>"+esc(kn)+"</h3>"+field("Nom","fLabel",z.label)+(isR?"":field("Identifiant","fId",z.id));
+  if(isR){const nb=binsOf(z).length,ni=itemsOf(z.id).length;
+    h+="<div class='hint'>"+ni+" article(s) · "+nb+" bac(s). Renommer le rack met à jour l'emplacement de ses articles.</div><div class='tools'><button class='btn pri' id='iNext' title='Touche N'>＋ "+esc(nextName(splitName(z.id).p))+" à la suite</button><button class='btn' id='iBins'>Gérer les bacs</button></div>"}
   h+="<div class='row'><label>Position X (m)</label><input id='fX' type='number' step='0.05' value='"+fm(z.x)+"'></div><div class='row'><label>Position Y (m)</label><input id='fY' type='number' step='0.05' value='"+fm(z.y)+"'></div>";
   h+="<div class='row'><label>Largeur (m)</label><input id='fW' type='number' step='0.05' value='"+fm(z.w)+"'></div><div class='row'><label>Profondeur (m)</label><input id='fH' type='number' step='0.05' value='"+fm(z.h)+"'></div>";
   h+="<div class='row'><label>Rotation (°)</label><input id='fR' type='number' step='15' value='"+z.rot+"'></div>";
@@ -856,8 +1186,11 @@ function buildInsp(){
   if(z.type==="rack")h+="<div class='tools'><button class='btn' id='iUni'>Appliquer cette taille à tous</button></div>";
   el.innerHTML=h;
   const upd=fn=>{checkpoint();const q=zoneById(z.id).z;fn(q);save();draw();buildInsp()};
-  $("fLabel").onchange=e=>upd(q=>q.label=e.target.value);
-  $("fId").onchange=e=>{const v=e.target.value.trim();if(!v||(v.toUpperCase()!==z.id.toUpperCase()&&idExists(v))){toast("Identifiant vide ou déjà utilisé.");buildInsp();return}
+  $("fLabel").onchange=e=>{if(!isR){upd(q=>q.label=e.target.value);return}
+    const v=cleanName(e.target.value),er=renameError(new Map([[z.id,v]]));if(er){toast(er);buildInsp();return}
+    if(v===z.id&&v===z.label)return;checkpoint();renameRacks(new Map([[z.id,v]]));sel=new Set([v]);save();refreshUI();draw()};
+  if(isR){$("iNext").onclick=()=>addNextRack(zoneById(z.id).z);$("iBins").onclick=()=>openBins(z.id)}
+  if($("fId"))$("fId").onchange=e=>{const v=e.target.value.trim();if(!v||(v.toUpperCase()!==z.id.toUpperCase()&&idExists(v))){toast("Identifiant vide ou déjà utilisé.");buildInsp();return}
     checkpoint();for(const fl of S.floors){if(fl.entranceZoneId===z.id)fl.entranceZoneId=v}const q=zoneById(z.id).z;q.id=v;sel=new Set([v]);save();refreshUI();draw()};
   const toU=v=>Math.round(num(v)/u*10)/10;
   for(const [id,key] of [["fX","x"],["fY","y"],["fW","w"],["fH","h"]])$(id).onchange=e=>upd(q=>{q[key]=toU(e.target.value);if((key==="w"||key==="h")&&q[key]<1)q[key]=1});
@@ -867,7 +1200,7 @@ function buildInsp(){
   if($("iFH"))$("iFH").onclick=()=>upd(q=>q.flipH=!q.flipH);if($("iFV"))$("iFV").onclick=()=>upd(q=>q.flipV=!q.flipV);
   if($("fConn"))$("fConn").onchange=e=>upd(q=>q.connectsToFloorId=e.target.value||null);
   if($("fEnt"))$("fEnt").onchange=e=>upd(()=>{f.entranceZoneId=e.target.checked?z.id:null});
-  if($("fLv"))$("fLv").onchange=e=>upd(q=>{const ids=e.target.value.split(",").map(s=>s.trim()).filter(Boolean);q.levels=ids.map(l=>({id:l,label:q.id+l}))});
+  if($("fLv"))$("fLv").onchange=e=>upd(q=>{const ids=e.target.value.split(",").map(s=>s.trim()).filter(Boolean);if(!ids.length)return;q.levels=ids.map(l=>({id:l,label:q.id+l}));dropBins(b=>b.rackId===q.id&&!ids.includes(b.levelId))});
   $("fLock").onchange=e=>upd(q=>q.locked=e.target.checked);
   $("iRotL").onclick=()=>upd(q=>q.rot=((q.rot||0)-90)%360);$("iRotR").onclick=()=>upd(q=>q.rot=((q.rot||0)+90)%360);
   $("iSwap").onclick=()=>upd(q=>{const c=center(q);[q.w,q.h]=[q.h,q.w];q.x=c.x-q.w/2;q.y=c.y-q.h/2});
@@ -915,7 +1248,7 @@ function importCSV(txt){
   for(let i=start;i<lines.length;i++){
     const c=lines[i].split(sep).map(x=>x.trim()),g=n=>col(n)>=0?c[col(n)]:undefined;
     const type=(g("type")||"rack").toLowerCase();if(!KIND[type]){skipped++;continue}
-    let id=g("id")||newId(type==="rack"?"R":"Z");if(idExists(id)){skipped++;continue}
+    let id=g("id")||(type==="rack"?nextName(opt.prefix||"A"):newId("Z"));if(idExists(id)){skipped++;continue}
     const k=KIND[type],sc=10/S.unitCm;
     const z=normZone({id,label:g("label")||id,type,x:num(g("x"))/u,y:num(g("y"))/u,w:g("w")?num(g("w"))/u:(k.w||20)*sc,h:g("h")?num(g("h"))/u:(k.h||20)*sc,rot:num(g("rot")),levels:type==="rack"?defaultLevels(id):[]});
     f.zones.push(z);n++;
@@ -958,6 +1291,11 @@ $("tDims").onclick=e=>{opt.dims=!opt.dims;e.target.classList.toggle("on",opt.dim
 $("gridSel").innerHTML=[1,2,5,10,20].map(g=>"<option value='"+g+"'>Grille "+g+" u</option>").join("");$("gridSel").value=opt.gridSize;
 $("gridSel").onchange=e=>{opt.gridSize=+e.target.value;save();draw()};
 $("zIn").onclick=()=>zoomBy(1.25);$("zOut").onclick=()=>zoomBy(0.8);$("zFit").onclick=()=>{fit();draw()};
+$("bSerie").onclick=openSerie;$("bNum").onclick=openNumber;
+$("bBins").onclick=()=>{const o=sel.size===1?zoneById([...sel][0]).z:null;const r=o&&o.type==="rack"?o:floor().zones.find(z=>z.type==="rack");if(!r){toast("Ajoutez d'abord un rack.");return}openBins(r.id)};
+$("mL").onclick=()=>$("left").classList.toggle("open");$("mR").onclick=()=>$("right").classList.toggle("open");
+$("wrap").addEventListener("pointerdown",()=>{$("left").classList.remove("open");$("right").classList.remove("open")},true);
+$("find").onkeydown=e=>{if(e.key==="Enter")findIt(e.target.value)};
 $("bRoom").onclick=addRoom;$("bTidy").onclick=tidy;$("bUniform").onclick=uniform;$("bReal").onclick=realSize;
 
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
@@ -988,7 +1326,8 @@ function svgPlan(){
         ax=horiz?(z.flipH?-1:1):0,ay=horiz?0:(z.flipH?-1:1),px=horiz?0:(z.flipV?-1:1),py=horiz?(z.flipV?1:-1):0;
         let pts="";for(let i=0;i<=14;i++){const th=i/14*Math.PI/2;pts+=((hx+L*(ax*Math.cos(th)+px*Math.sin(th)))*k+pad)+","+((hy+L*(ay*Math.cos(th)+py*Math.sin(th)))*k+pad)+" "}
         g+="<polyline points='"+pts+"' fill='none' stroke='#555' stroke-dasharray='3 3'/><line x1='"+(hx*k+pad)+"' y1='"+(hy*k+pad)+"' x2='"+((hx+px*L)*k+pad)+"' y2='"+((hy+py*L)*k+pad)+"' stroke='#222' stroke-width='1.5'/>"}
-      if(!["door","doubledoor","dockdoor","wall"].includes(z.type)&&Math.min(z.w,z.h)*k>14)g+="<text x='"+((z.x+z.w/2)*k+pad)+"' y='"+((z.y+z.h/2)*k+pad)+"' fill='#fff' font-family='sans-serif' font-size='"+Math.max(8,Math.min(12,Math.min(z.w,z.h)*k/3))+"' text-anchor='middle' dominant-baseline='middle'>"+esc(z.label)+"</text>";
+      if(!["door","doubledoor","dockdoor","wall"].includes(z.type)&&z.type==="rack"&&Math.min(z.w,z.h)*k<=60){const cx=(z.x+z.w/2)*k+pad,cy=(z.y+z.h/2)*k+pad;g+="<text x='"+cx+"' y='"+cy+"'"+(z.h>z.w?" transform='rotate(-90 "+cx+" "+cy+")'":"")+" fill='#fff' font-family='sans-serif' font-weight='700' font-size='"+Math.max(8,Math.min(14,Math.min(z.w,z.h)*k*.6))+"' text-anchor='middle' dominant-baseline='middle'>"+esc(z.label)+"</text>"}
+      else if(!["door","doubledoor","dockdoor","wall"].includes(z.type)&&Math.min(z.w,z.h)*k>14)g+="<text x='"+((z.x+z.w/2)*k+pad)+"' y='"+((z.y+z.h/2)*k+pad)+"' fill='#fff' font-family='sans-serif' font-size='"+Math.max(8,Math.min(12,Math.min(z.w,z.h)*k/3))+"' text-anchor='middle' dominant-baseline='middle'>"+esc(z.label)+"</text>";
     }
     s+="<g"+tr+">"+g+"</g>";
   }
