@@ -12,13 +12,14 @@ struct MetifabNativeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group { if ProcessInfo.processInfo.environment["CAP"] != nil { SettingsView() } else { RootView() } }
+            Group { if ProcessInfo.processInfo.environment["CAP"] == "1" { SettingsView() } else { RootView() } }
                 .environmentObject(store)
                 .environmentObject(nav)
                 .environmentObject(settings)
                 .environmentObject(odoo)
                 .environmentObject(printer)
                 .environmentObject(link)
+                .onAppear { if let t = ProcessInfo.processInfo.environment["CAP_TAB"], let n = Int(t), let a = AppTab(rawValue: n) { nav.current = a; if ProcessInfo.processInfo.environment["CAP_3D"] == "1" { nav.planMode = .d3 } } }
                 .onChange(of: phase) { _, p in if p != .inactive { link.scene(active: p == .active) } }
                 .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accent)
