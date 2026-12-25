@@ -127,20 +127,26 @@ struct SettingsView: View {
         NavigationLink(value: p) { SettingsRow(icon: p.icon, color: p.color, title: p.title, detail: detail, status: status, on: on) }
     }
 
+    /// Chaque mot tapé doit commencer un mot du texte, sans tenir compte des accents : « ombre » ne trouve pas « nombre ».
+    private func matches(_ text: String) -> Bool {
+        func words(_ t: String) -> [Substring] {
+            t.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR")).split { !$0.isLetter && !$0.isNumber }
+        }
+        let all = words(text), typed = words(query)
+        return !typed.isEmpty && typed.allSatisfy { q in all.contains { $0.hasPrefix(q) } }
+    }
     private struct Hit: Identifiable { var page: SettingsPage; var title: String; var id: String { page.rawValue + title } }
     private var hits: [Hit] {
-        let words = query.split(separator: " ").map(String.init)
         return SettingsPage.allCases.flatMap { p in
             p.entries.filter { e in
-                let text = "\(p.title) \(e.0) \(e.1)"
-                return words.allSatisfy { text.localizedStandardContains($0) }
+                matches("\(p.title) \(e.0) \(e.1)")
             }.map { Hit(page: p, title: $0.0) }
         }
     }
     @ViewBuilder
     private var results: some View {
         let list = hits
-        let printerHit = "imprimante niimbot étiquette bluetooth".localizedStandardContains(query.trimmingCharacters(in: .whitespaces))
+        let printerHit = matches("Imprimante Niimbot étiquettes bluetooth B1")
         if list.isEmpty && !printerHit {
             ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
         } else {
@@ -286,7 +292,9 @@ private struct SettingsHeader: View {
                 stat(store.floors.count, "Étages")
             }
         }
-        .padding(18).glass(Theme.cardRadius)
+        .padding(18)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.8))
     }
     private func stat(_ n: Int, _ t: String) -> some View {
         VStack(spacing: 2) {
@@ -313,7 +321,7 @@ private struct EditionSettings: View {
             Section("Aimantation") {
                 SettingToggle(title: "Grille magnétique", detail: "Les éléments se calent sur la grille", isOn: $settings.snapEnabled)
                 Picker("Pas de la grille", selection: $settings.gridSize) {
-                    ForEach([1.0, 2.0, 5.0, 10.0], id: \.self) { v in Text("\(String(format: "%g", settings.metres(v))) m").tag(v) }
+                    ForEach([1.0, 2.0, 5.0, 10.0], id: \.self) { v in Text(String(format: "%g m", settings.metres(v)).replacingOccurrences(of: ".", with: ",")).tag(v) }
                 }
                 .disabled(!settings.snapEnabled)
                 SettingToggle(title: "Aimanter aux autres éléments", detail: "Alignement sur les bords voisins, avec repères", isOn: $settings.snapToObjects)
@@ -500,7 +508,7 @@ private struct SwipeSettings: View {
         .settingsPage(.swipes)
     }
     private func picker(_ t: String, _ b: Binding<String>) -> some View {
-        Picker(t, selection: b) { ForEach(SwipeKind.allCases) { k in Label(k.title, systemImage: k.icon).tag(k.rawValue) } }
+        Picker(t, selection: b) { ForEach(SwipeKind.allCases) { k in Text(k == .none ? "Aucune" : k.short).tag(k.rawValue) } }
     }
     private func preview(_ raw: [String], leading: Bool) -> some View {
         let kinds = raw.compactMap { SwipeKind(rawValue: $0) }.filter { $0 != .none }
