@@ -1034,13 +1034,14 @@ function serieLayout(){
   const W=Math.max(0,...out.map(o=>o.x+o.w)),H=Math.max(0,...out.map(o=>o.y+o.h));return {f,out,W,H,al,rows};
 }
 function freeSpot(l){
+  const mode=serie?serie.mode:"one",dir=serie?serie.dir:"v";
   const {f,W,H,al}=l,rooms=f.zones.filter(z=>z.type==="room").sort((a,b)=>b.w*b.h-a.w*a.h),regs=rooms.length?rooms.map(r=>({x0:r.x+ROOM_T,y0:r.y+ROOM_T,x1:r.x+r.w-ROOM_T,y1:r.y+r.h-ROOM_T})):[{x0:0,y0:0,x1:dims(f).w,y1:dims(f).h}];
   const ob=f.zones.filter(z=>z.type!=="room").map(z=>{const r=foot(z),m=z.type==="rack"||OPENINGS.has(z.type)?Math.max(al,10):z.type==="wall"?0:5;return {x:r.x-m,y:r.y-m,w:r.w+2*m,h:r.h+2*m}});
   // une rangée dos à dos ne se colle pas au mur : il faut une allée pour l'atteindre
-  const nr=l.rows.length,i0=serie.mode==="pair"&&nr>1?al:0,i1=(serie.mode==="pair"&&nr%2===0)||(serie.mode==="wall"&&nr>1&&nr%2===1)?al:0;
-  for(const g of regs){if(serie.dir==="v"){g.x0+=i0;g.x1-=i1}else{g.y0+=i0;g.y1-=i1}}
+  const nr=l.rows.length,i0=mode==="pair"&&nr>1?al:0,i1=(mode==="pair"&&nr%2===0)||(mode==="wall"&&nr>1&&nr%2===1)?al:0;
+  for(const g of regs){if(dir==="v"){g.x0+=i0;g.x1-=i1}else{g.y0+=i0;g.y1-=i1}}
   for(const g of regs){if(W>g.x1-g.x0+.1||H>g.y1-g.y0+.1)continue;
-    const st=(a,b)=>{const o=[];for(let v=a;v<=b+.01;v+=2)o.push(v);return o},xs=st(g.x0,g.x1-W),ys=st(g.y0,g.y1-H),v=serie.dir==="v";
+    const st=(a,b)=>{const o=[];for(let v=a;v<=b+.01;v+=2)o.push(v);return o},xs=st(g.x0,g.x1-W),ys=st(g.y0,g.y1-H),v=dir==="v";
     for(const a of v?xs:ys)for(const b of v?ys:xs){const x=v?a:b,y=v?b:a,big={x,y,w:W,h:H};
       const near=ob.filter(o=>hitR(big,o));if(!near.length||!l.out.some(z=>{const q={x:z.x+x,y:z.y+y,w:z.w,h:z.h};return near.some(o=>hitR(q,o))}))return {x,y,ok:true}}}
   return {x:regs[0].x0,y:regs[0].y0,ok:false,reg:regs[0]};

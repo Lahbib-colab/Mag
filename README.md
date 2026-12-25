@@ -38,6 +38,6 @@ Workflow : `Build iOS native IPA` → artefact `MetifabNative-<version>-build<nu
 - **Noms** : A01 est suivi de A02, B01 de B02. Renommer ou renuméroter un rack met à jour ses étagères, ses bacs et l'emplacement de ses articles.
 - **Bacs** : 5 colonnes et 3 hauteurs par étagère, plusieurs articles par bac, glisser-déposer, transfert vers un autre rack.
 - **Contenu** : nombre d'articles sur chaque rack, détail au survol et dans le panneau du rack, bouton « Articles » pour la liste complète.
-- **Emplacements mémorisés** : « Articles > Ranger les emplacements mémorisés » (ou Emplacements mémorisés > Ranger dans les bacs dans l'app) place chaque code dans un bac de son étagère, sans l'ajouter à la liste à récupérer.
+- **Racks à jour** : tout article ayant un emplacement (liste et codes mémorisés) rejoint automatiquement un bac de son étagère, sans être ajouté à la liste à récupérer. Les racks désignés par des articles mais absents du plan peuvent être créés en un clic (« Articles »).
 - **Verrouillage** : « Tout verrouiller » protège le plan de tous les étages ; les bacs et les articles restent modifiables.
 - **Raccourcis** : N (rack suivant), B (bacs du rack), Suppr, Ctrl+Z/Y, Ctrl+D, Ctrl+C/V, R (pivoter), flèches (décaler), molette (zoom), clic droit ou Espace+glisser (déplacer la vue).
