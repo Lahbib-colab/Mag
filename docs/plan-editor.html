@@ -58,7 +58,7 @@ dialog.big[open]{display:flex;flex-direction:column}
 .shelf{border-bottom:5px solid #e8761e;border-radius:0 0 3px 3px;padding:0 0 3px;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
 .shelf.over{background:#5ba4ff22}
 .cell{min-height:54px;border:1px dashed var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--mut);cursor:pointer;min-width:0;background:none;padding:0}
-.cell:hover,.cell.over{border-color:var(--acc);background:#5ba4ff22}
+.cell:not(.crate):hover,.cell.over{border-color:var(--acc);background:#5ba4ff22}
 .crate{border:1px solid #9aa0a8;border-top:5px solid #9aa0a8;background:linear-gradient(#777c84,#5f646c);flex-direction:column;gap:3px;cursor:grab;padding:4px 5px;color:#fff}
 .crate.sel{outline:3px solid var(--warn);outline-offset:-1px}
 .crate small{font-size:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1153,7 +1153,7 @@ function settleBins(rack,lv){for(let s=0;s<SLOTS;s++)allBins().filter(b=>b.rackI
 function editBins(fn){const z=zoneById(binUI.rack).z;checkpoint();const map=ensureBins(z)||{};fn(z,id=>map[id]||id);save();renderBins();refreshUI();draw()}
 function newBin(z,lv,slot,stack){const b={id:uid(),rackId:z.id,levelId:lv,slot,stack,name:"Bac "+(slot+1)+(stack?"·"+(stack+1):"")};allBins().push(b);settleBins(z.id,lv);return b}
 function openBins(id,bin=null){binUI={rack:id,bin,moving:false};renderBins();if(!$("big").open)$("big").showModal()}
-$("big").addEventListener("close",()=>{binUI.rack=null});
+$("big").addEventListener("close",()=>{if(!$("big").open)binUI.rack=null});
 function renderBins(){
   const q=zoneById(binUI.rack);if(!q){$("big").close();return}const z=q.z,bs=binsOf(z),cur=bs.find(b=>b.id===binUI.bin)||null;if(!cur)binUI.moving=false;
   const racks=S.floors.flatMap(f=>f.zones.filter(r=>r.type==="rack")).sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true})),ri=racks.findIndex(r=>r.id===z.id);
@@ -1273,7 +1273,7 @@ function openList(){
   $("lsF").oninput=listRows;$("lsM").onclick=()=>arrangeMemo();$("big").querySelector("[data-x]").onclick=()=>$("big").close();listRows();$("big").showModal();
 }
 function listRows(){
-  {const m=pendingMemo();$("lsM").style.display=m.list.length?"":"none";$("lsM").textContent="Ranger les "+m.list.length+" emplacements mémorisés";$("lsM").dataset.n=m.list.length}
+  {const m=pendingMemo();$("lsM").style.display=m.list.length?"":"none";$("lsM").textContent="Ranger "+m.list.length+" article(s) dans les bacs";$("lsM").dataset.n=m.list.length}
   const t=$("lsF").value.trim().toLowerCase(),rows=[];
   for(const z of rackIndex().sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true}))){const c=contents().get(z.id);if(c)for(const l of shelves(z).reverse())for(const g of c.lv.get(l)||[])for(const i of g.its)rows.push({z,l,g,i})}
   const total=stock().length,f=rows.filter(r=>!t||(r.z.id+(r.l||"")+" "+(r.g.b?r.g.b.name:"")+" "+(r.i.code||"")+" "+(r.i.designation||"")).toLowerCase().includes(t));
