@@ -11,8 +11,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Tester le déplacement des bacs
-        run: swiftc -o /tmp/bins ios-native/MetifabNative/BinMove.swift tools/bin-test/main.swift && /tmp/bins
+      - name: Tester les bacs et le rangement
+        run: swiftc -o /tmp/bins ios-native/MetifabNative/{BinMove,Models,Memo}.swift tools/bin-test/main.swift && /tmp/bins
       - name: Tester la connexion PC
         run: tools/link-test/run.sh
       - name: Installer XcodeGen

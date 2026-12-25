@@ -277,7 +277,7 @@ function keepArticles(o,base){
   let n=Math.max(num(o.idCounter,1),num(base.idCounter,1),1,...out.map(i=>num(i.id)+1));
   for(const x of src)if(!used.has(x)){const c=Object.assign({},x);if(out.some(i=>i.id===c.id))c.id=n;n=Math.max(n,num(c.id)+1);out.push(c)}
   const bins=Array.isArray(o.bins)?o.bins:[],ids=new Set(bins.map(b=>b.id));for(const i of out)if(i.binId&&!ids.has(i.binId))delete i.binId;
-  const bk=new Map();for(const e of [...(Array.isArray(base.bank)?base.bank:[]),...(Array.isArray(o.bank)?o.bank:[])])if(e&&e.code)bk.set(key(e),e);
+  const bk=new Map();for(const e of [...(Array.isArray(base.bank)?base.bank:[]),...(Array.isArray(o.bank)?o.bank:[])])if(e&&e.code){const c={...e};if(c.binId&&!ids.has(c.binId))delete c.binId;bk.set(key(e),c)}
   return Object.assign({},base,o,{items:out,bins,binRacks:o.binRacks||[],bank:[...bk.values()],idCounter:n});
 }
 
@@ -949,6 +949,12 @@ function nextLetter(l){const a=l.toUpperCase().split("");if(!a.length||a.some(c=
 function freeLetter(from="A",except){let l=from,g=0;while(lastNum(l,except)&&g++<700)l=nextLetter(l);return l}
 
 const items=()=>S.raw.items||(S.raw.items=[]);
+/* Emplacements mémorisés : codes déjà vus, avec leur place. Ils peuvent être dans un bac sans être dans la liste « à récupérer ». */
+function bankArr(){if((!Array.isArray(S.raw.bank)||!S.raw.bank.length)&&S.raw.codeBank&&typeof S.raw.codeBank==="object")S.raw.bank=Object.values(S.raw.codeBank).filter(e=>e&&e.code);return Array.isArray(S.raw.bank)?S.raw.bank:(S.raw.bank=[])}
+const ckey=i=>String(i.code??"").trim().toLowerCase(),coded=i=>{const k=ckey(i);return k&&k!=="—"},kid=i=>i.id!=null?String(i.id):"m:"+ckey(i);
+function allEntries(){const c=new Set(items().map(ckey));return items().concat(bankArr().filter(e=>coded(e)&&!c.has(ckey(e))))}
+const stock=()=>{const it=new Set(items());return allEntries().filter(e=>e.binId||it.has(e))};
+function keepBank(i){if(i.id==null||!coded(i))return;const e=bankArr().find(e=>ckey(e)===ckey(i)),v={code:String(i.code).trim(),designation:i.designation||"",loc:i.loc==="—"?"":i.loc};if(i.binId)v.binId=i.binId;if(e){delete e.binId;Object.assign(e,v)}else bankArr().push(v)}
 /* Même règle que l'app : l'emplacement « F02D » désigne le rack F02 (identifiant le plus long d'abord), étagère D. */
 function rackIndex(){return S.floors.flatMap(f=>f.zones.filter(z=>z.type==="rack")).sort((a,b)=>b.id.length-a.id.length)}
 function matchLoc(loc,idx=rackIndex()){
@@ -972,8 +978,8 @@ function renameError(map){
 /* Renomme plusieurs racks d'un coup : étagères, articles, codes mémorisés et bacs suivent. */
 function renameRacks(map){
   const ix=rackIndex(),mv=o=>{const m=matchLoc(o.loc,ix);return m&&map.has(m.z.id)?map.get(m.z.id)+String(o.loc).trim().slice(m.z.id.length):null};
-  const bank=Array.isArray(S.raw.bank)?S.raw.bank:[],cb=S.raw.codeBank&&typeof S.raw.codeBank==="object"?Object.values(S.raw.codeBank):[];
-  const todo=[...items(),...bank,...cb].filter(o=>o&&o.loc!=null).map(o=>[o,mv(o)]).filter(t=>t[1]!=null);
+  const bank=bankArr(),cb=S.raw.codeBank&&typeof S.raw.codeBank==="object"?Object.values(S.raw.codeBank):[];
+  const todo=[...new Set([...items(),...bank,...cb])].filter(o=>o&&o.loc!=null).map(o=>[o,mv(o)]).filter(t=>t[1]!=null);
   const zs=S.floors.flatMap(f=>f.zones.filter(z=>z.type==="rack"&&map.has(z.id)));
   for(const [o,l] of todo)o.loc=l;
   for(const b of S.raw.bins||[])if(map.has(b.rackId))b.rackId=map.get(b.rackId);
@@ -1122,15 +1128,15 @@ function virtualBins(z){
   return out;
 }
 const binsOf=z=>managed(z.id)?allBins().filter(b=>b.rackId===z.id):virtualBins(z);
-const inBin=b=>b._it?items().filter(i=>b._it.includes(i.id)):items().filter(i=>i.binId===b.id);
+const inBin=b=>b._it?items().filter(i=>b._it.includes(i.id)):stock().filter(i=>i.binId===b.id);
 function ensureBins(z){
   if(managed(z.id))return;const map={};
-  for(const b of virtualBins(z)){const id=uid();map[b.id]=id;for(const i of items())if(b._it.includes(i.id))i.binId=id;const {_it,...r}=b;allBins().push({...r,id})}
+  for(const b of virtualBins(z)){const id=uid();map[b.id]=id;for(const i of items())if(b._it.includes(i.id)){i.binId=id;keepBank(i)}const {_it,...r}=b;allBins().push({...r,id})}
   (S.raw.binRacks=S.raw.binRacks||[]).push(z.id);if(map[binUI.bin])binUI.bin=map[binUI.bin];return map;
 }
-function dropBins(test){const d=new Set((S.raw.bins||[]).filter(test).map(b=>b.id));if(!d.size)return;S.raw.bins=S.raw.bins.filter(b=>!d.has(b.id));for(const i of items())if(d.has(i.binId))delete i.binId;const k=new Set(S.raw.bins.map(b=>JSON.stringify([b.rackId,b.levelId])));for(const q of k)settleBins(...JSON.parse(q))}
+function dropBins(test){const d=new Set((S.raw.bins||[]).filter(test).map(b=>b.id));if(!d.size)return;S.raw.bins=S.raw.bins.filter(b=>!d.has(b.id));for(const i of [...items(),...bankArr()])if(d.has(i.binId))delete i.binId;const k=new Set(S.raw.bins.map(b=>JSON.stringify([b.rackId,b.levelId])));for(const q of k)settleBins(...JSON.parse(q))}
 const levelLabel=(z,l)=>(z.levels.find(x=>x.id===l)||{label:z.id}).label;
-function syncLoc(b){const q=zoneById(b.rackId);if(q)for(const i of items())if(i.binId===b.id)i.loc=levelLabel(q.z,b.levelId)}
+function syncLoc(b){const q=zoneById(b.rackId);if(q)for(const i of [...items(),...bankArr()])if(i.binId===b.id)i.loc=levelLabel(q.z,b.levelId)}
 function freeCell(rack,lv){for(let st=0;st<STACKS;st++)for(let sl=0;sl<SLOTS;sl++)if(!allBins().some(b=>b.rackId===rack&&b.levelId===lv&&b.slot===sl&&b.stack===st))return {slot:sl,stack:st};return null}
 /* Mêmes règles que l'app (BinMove.swift) : insertion avec décalage, échange si la rangée est pleine, aucun bac ne flotte. */
 function moveBin(id,rack,lv,slot,stack){
@@ -1153,12 +1159,14 @@ function renderBins(){
   const racks=S.floors.flatMap(f=>f.zones.filter(r=>r.type==="rack")).sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true})),ri=racks.findIndex(r=>r.id===z.id);
   const top=$("big").querySelector(".db")?.scrollTop||0;
   let h="<div class='dh'><b>Bacs du rack</b><button class='btn' id='bP' title='Rack précédent'>‹</button><select id='bR'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select><button class='btn' id='bN' title='Rack suivant'>›</button><button class='btn' id='bFill'>Remplir de bacs vides</button><button class='btn' id='bClr'>Retirer les bacs vides</button><button class='btn' id='bU' title='Ctrl+Z'"+(undoSt.length?"":" disabled")+">↶ Annuler</button><button class='btn' data-x>Fermer</button></div><div class='db'><div>";
+  const memo=pendingMemo(z.id).list.length;
+  if(memo)h+="<div class='cb' style='cursor:default;display:flex;align-items:center;gap:10px;margin-bottom:14px'><span style='flex:1'>"+memo+" article(s) de ce rack à ranger dans un bac</span><button class='btn pri' id='bMemo'>Ranger</button></div>";
   if(binUI.moving)h+="<p class='hint' style='color:var(--warn)'>Cliquez la case de destination de « "+esc(cur.name)+" ».</p>";
   for(const lv of z.levels.slice().reverse()){
     const lb=bs.filter(b=>b.levelId===lv.id),n=Math.min(STACKS,Math.max(1,Math.max(-1,...lb.map(b=>b.stack))+2));
     h+="<div class='lv'><span>"+esc(lv.id)+"</span><div class='shelf' data-l='"+esc(lv.id)+"'>";
     for(let st=n-1;st>=0;st--)for(let sl=0;sl<SLOTS;sl++){const b=lb.find(b=>b.slot===sl&&b.stack===st),at=" data-l='"+esc(lv.id)+"' data-s='"+sl+"' data-t='"+st+"'";
-      if(b){const its=inBin(b);h+="<button class='cell crate"+(b.id===binUI.bin?" sel":"")+"' draggable='true' data-b='"+esc(b.id)+"'"+at+" title='"+esc(b.name+(its.length?"\n"+its.map(i=>artName(i)+" · "+(i.designation||"")+" × "+(i.qty??1)).join("\n"):" (vide)"))+"'><small>"+esc(b.name)+"</small>"+(its.length?its.slice(0,its.length>3?2:3).map(i=>"<em>"+esc(artName(i))+"</em>").join("")+(its.length>3?"<small>+ "+(its.length-2)+" autres</small>":""):"<em style='background:#0003;color:#dfe3ea;font-weight:500'>vide</em>")+"</button>"}
+      if(b){const its=inBin(b);h+="<button class='cell crate"+(b.id===binUI.bin?" sel":"")+"' draggable='true' data-b='"+esc(b.id)+"'"+at+" title='"+esc(b.name+(its.length?"\n"+its.map(i=>artName(i)+" · "+(i.designation||"")+(i.id==null?" (mémorisé)":" × "+(i.qty??1))).join("\n"):" (vide)"))+"'><small>"+esc(b.name)+"</small>"+(its.length?its.slice(0,its.length>3?2:3).map(i=>"<em>"+esc(artName(i))+"</em>").join("")+(its.length>3?"<small>+ "+(its.length-2)+" autres</small>":""):"<em style='background:#0003;color:#dfe3ea;font-weight:500'>vide</em>")+"</button>"}
       else h+="<button class='cell'"+at+" title='Ajouter un bac'>＋</button>"}
     h+="</div></div>";
   }
@@ -1170,13 +1178,13 @@ function renderBins(){
     h+="<h3>Bac · "+esc(levelLabel(z,cur.levelId))+" · colonne "+(cur.slot+1)+(cur.stack?" · hauteur "+(cur.stack+1):"")+"</h3>"+field("Nom","bNm",cur.name)+
      "<div class='row'><label>Vers le rack</label><select id='bTo'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select></div>"+
      "<div class='tools'><button class='btn"+(binUI.moving?" on":"")+"' id='bMv'>Déplacer</button><button class='btn' id='bDel' style='border-color:var(--bad)'>Supprimer le bac</button></div>"+
-     "<h3>Articles ("+its.length+")</h3>"+(its.map(i=>"<div class='it'><div><b>"+esc(i.code)+"</b><br>"+esc(i.designation)+"</div><input type='number' min='0' step='any' aria-label='Quantité' data-q='"+esc(i.id)+"' value='"+esc(i.qty??1)+"'><button class='btn' style='padding:3px 0' title='Sortir du bac' data-out='"+esc(i.id)+"'>✕</button></div>").join("")||"<p class='hint'>Bac vide.</p>")+
+     "<h3>Articles ("+its.length+")</h3>"+(its.map(i=>"<div class='it'><div><b>"+esc(i.code)+"</b><br>"+esc(i.designation)+"</div>"+(i.id==null?"<span class='hint'>"+qte(i)+"</span>":"<input type='number' min='0' step='any' aria-label='Quantité' data-q='"+esc(kid(i))+"' value='"+esc(i.qty??1)+"'>")+"<button class='btn' style='padding:3px 0' title='Sortir du bac' data-out='"+esc(kid(i))+"'>✕</button></div>").join("")||"<p class='hint'>Bac vide.</p>")+
      "<h3>Ajouter un article</h3>"+field("Code","aC","")+field("Désignation","aD","")+field("Quantité","aQ","1","number","min='0' step='any'")+"<button class='btn pri' id='aGo'>Ajouter au bac</button>"+
      "<h3>Ranger un article existant</h3><input type='text' id='aF' placeholder='Code ou désignation…' style='width:100%'><div id='aR'></div>"}
   $("big").innerHTML=h+"</div></div>";
   const B=$("big"),on=(id,fn)=>{if($(id))$(id).onclick=fn},go=i=>openBins(racks[(i+racks.length)%racks.length].id);
   B.querySelector(".db").scrollTop=top;B.querySelector("[data-x]").onclick=()=>B.close();
-  on("bP",()=>go(ri-1));on("bN",()=>go(ri+1));$("bR").onchange=e=>openBins(e.target.value);on("bU",undo);
+  on("bP",()=>go(ri-1));on("bN",()=>go(ri+1));$("bR").onchange=e=>openBins(e.target.value);on("bU",undo);on("bMemo",()=>arrangeMemo(z.id));
   on("bFill",()=>editBins(z=>{for(const l of z.levels)for(let s=0;s<SLOTS;s++)if(!allBins().some(b=>b.rackId===z.id&&b.levelId===l.id&&b.slot===s&&b.stack===0))newBin(z,l.id,s,0)}));
   on("bClr",()=>editBins(z=>dropBins(b=>b.rackId===z.id&&!inBin(b).length)));
   const place=(id,l,s,t)=>editBins((z,m)=>{id=m(id);if(s==null){const f=freeCell(z.id,l);if(!f){toast("Étagère pleine.");return}s=f.slot;t=f.stack}moveBin(id,z.id,l,s,t);binUI.bin=id;binUI.moving=false;binUI.drag=false});
@@ -1188,21 +1196,21 @@ function renderBins(){
   B.querySelectorAll(".shelf").forEach(c=>{c.ondragover=e=>{if(e.dataTransfer.types.includes("text/bac")){e.preventDefault();c.classList.add("over")}};c.ondragleave=()=>c.classList.remove("over");c.ondrop=e=>{e.preventDefault();const d=e.dataTransfer.getData("text/bac");if(!d)return;
     const far=x=>{const r=x.getBoundingClientRect();return Math.hypot(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)},n=[...c.querySelectorAll(".cell")].sort((a,b)=>far(a)-far(b))[0];place(d,c.dataset.l,+n.dataset.s,+n.dataset.t)}});
   if(!cur)return;
-  const edit=fn=>editBins((z,m)=>fn(allBins().find(b=>b.id===m(cur.id)),z)),byId=v=>items().find(i=>String(i.id)===v);
-  const put=(i,b,z)=>{i.binId=b.id;i.loc=levelLabel(z,b.levelId)};
+  const edit=fn=>editBins((z,m)=>fn(allBins().find(b=>b.id===m(cur.id)),z)),byId=v=>items().concat(bankArr()).find(i=>kid(i)===v);
+  const put=(i,b,z)=>{i.binId=b.id;i.loc=levelLabel(z,b.levelId);keepBank(i)};
   $("bNm").onchange=e=>{const v=e.target.value.trim();if(v)edit(b=>{b.name=v})};
   on("bMv",()=>{binUI.moving=!binUI.moving;renderBins()});on("bDel",()=>edit(b=>dropBins(x=>x.id===b.id)));
   $("bTo").onchange=e=>{const to=zoneById(e.target.value).z;checkpoint();const m=ensureBins(z)||{},id=m[cur.id]||cur.id;ensureBins(to);
     const lv=to.levels.find(l=>l.id===cur.levelId&&freeCell(to.id,l.id))||to.levels.find(l=>freeCell(to.id,l.id));if(!lv){undo();toast("Le rack "+to.id+" est plein.");return}
     const c=freeCell(to.id,lv.id);moveBin(id,to.id,lv.id,c.slot,c.stack);save();binUI={rack:to.id,bin:id,moving:false};renderBins();refreshUI();draw()};
   B.querySelectorAll("[data-q]").forEach(i=>i.onchange=()=>edit(()=>{byId(i.dataset.q).qty=Math.max(0,num(i.value))}));
-  B.querySelectorAll("[data-out]").forEach(i=>i.onclick=()=>edit(()=>{delete byId(i.dataset.out).binId}));
+  B.querySelectorAll("[data-out]").forEach(i=>i.onclick=()=>edit(()=>{const x=byId(i.dataset.out);delete x.binId;keepBank(x)}));
   B.querySelectorAll("[data-put]").forEach(i=>i.onclick=()=>edit((b,z)=>put(byId(i.dataset.put),b,z)));
   const addI=()=>{const c=$("aC").value.trim(),d=$("aD").value.trim(),q=Math.max(0,num($("aQ").value,1));if(!c&&!d){$("aC").focus();return}
     const ex=c&&items().find(i=>String(i.code).toLowerCase()===c.toLowerCase());if(ex&&!confirm("« "+c+" » existe déjà ("+(ex.designation||"sans désignation")+", "+ex.loc+"). Le déplacer dans ce bac ?"))return;
     edit((b,z)=>{if(ex){put(byId(String(ex.id)),b,z);return}const id=Math.max(num(S.raw.idCounter,1),...items().map(i=>num(i.id)+1));S.raw.idCounter=id+1;const it={id,designation:d,code:c,qty:q,done:false};put(it,b,z);items().push(it)});if($("aC"))$("aC").focus()};
   on("aGo",addI);for(const i of ["aC","aD","aQ"])$(i).onkeydown=e=>{if(e.key==="Enter")addI()};
-  $("aF").oninput=e=>{const t=e.target.value.trim().toLowerCase(),its=new Set(inBin(cur).map(i=>i.id));$("aR").innerHTML=t?items().filter(i=>!its.has(i.id)&&(String(i.code)+" "+i.designation).toLowerCase().includes(t)).slice(0,8).map(i=>"<button class='btn' style='display:block;width:100%;text-align:left;margin-top:5px;white-space:normal' data-add='"+esc(i.id)+"'><b>"+esc(i.code)+"</b> "+esc(i.designation)+" <span class='hint'>"+esc(i.loc)+"</span></button>").join("")||"<p class='hint'>Aucun article.</p>":"";
+  $("aF").oninput=e=>{const t=e.target.value.trim().toLowerCase(),its=new Set(inBin(cur).map(kid));$("aR").innerHTML=t?allEntries().filter(i=>!its.has(kid(i))&&(String(i.code)+" "+i.designation).toLowerCase().includes(t)).slice(0,8).map(i=>"<button class='btn' style='display:block;width:100%;text-align:left;margin-top:5px;white-space:normal' data-add='"+esc(kid(i))+"'><b>"+esc(i.code)+"</b> "+esc(i.designation)+" <span class='hint'>"+esc(i.loc)+"</span></button>").join("")||"<p class='hint'>Aucun article.</p>":"";
     $("aR").querySelectorAll("[data-add]").forEach(x=>x.onclick=()=>edit((b,z)=>put(byId(x.dataset.add),b,z)))};
 }
 /* ============================================================
@@ -1212,7 +1220,7 @@ const artName=i=>{const c=String(i.code||"").trim();return c&&c!=="—"?c:i.desi
 /* rack -> {n : articles, lv : étagère -> [{b : bac ou null, its}]} ; un seul calcul par modification */
 function contents(){
   if(CIDX)return CIDX;const m=new Map(),ix=rackIndex(),by=new Map();
-  for(const i of items()){const q=matchLoc(i.loc,ix);if(q){if(!by.has(q.z.id))by.set(q.z.id,[]);by.get(q.z.id).push([i,q.level])}}
+  for(const i of stock()){const q=matchLoc(i.loc,ix);if(q){if(!by.has(q.z.id))by.set(q.z.id,[]);by.get(q.z.id).push([i,q.level])}}
   for(const z of ix){const l=by.get(z.id);if(!l)continue;const bs=managed(z.id)?allBins().filter(b=>b.rackId===z.id):[],lv=new Map();
     for(const [i,le] of l){const b=bs.find(b=>b.id===i.binId)||null,k=b?b.levelId:le?le.id:"";if(!lv.has(k))lv.set(k,[]);let g=lv.get(k).find(g=>g.b===b);if(!g){g={b,its:[]};lv.get(k).push(g)}g.its.push(i)}
     for(const g of lv.values())g.sort((a,b)=>(a.b?a.b.stack*10+a.b.slot:99)-(b.b?b.b.stack*10+b.b.slot:99));
@@ -1220,7 +1228,7 @@ function contents(){
   return CIDX=m;
 }
 const shelves=z=>[...z.levels.map(l=>l.id).reverse(),""];
-const qte=i=>"× "+esc(i.qty??1);
+const qte=i=>i.id==null?"<span title='Mémorisé : rangé, mais absent de la liste à récupérer' style='color:#c79bff'>mémorisé</span>":"× "+esc(i.qty??1);
 function contentHTML(z){
   const c=contents().get(z.id);if(!c)return "<p class='hint'>Aucun article dans ce rack.</p>";let h="";
   for(const l of shelves(z))if(c.lv.has(l)){h+="<h3>"+(l?"Étagère "+esc(l):"Sans étagère")+"</h3>";
@@ -1237,16 +1245,39 @@ function showTip(s,z){
 }
 cv.addEventListener("pointermove",e=>{if(e.pointerType!=="mouse")return;const s=evPos(e),f=floor();showTip(s,f&&hit(f,toPlan(s.x,s.y)))});
 cv.addEventListener("pointerleave",()=>showTip({x:0,y:0},null));cv.addEventListener("pointerdown",()=>showTip({x:0,y:0},null));
+/* --- rangement des emplacements mémorisés : mêmes règles que l'app (Memo.swift) --- */
+function pendingMemo(rackId){
+  const ix=rackIndex(),bins=new Set(allBins().map(b=>b.id)),bk=new Map(bankArr().map(e=>[ckey(e),e])),r={list:[],noShelf:0,unknown:0};
+  for(const e of allEntries()){if(e.binId&&bins.has(e.binId))continue;let l=String(e.loc??"").trim();if((!l||l==="—")&&bk.has(ckey(e)))l=String(bk.get(ckey(e)).loc??"").trim();if(!l||l==="—")continue;
+    const m=matchLoc(l,ix);if(!m){if(!rackId)r.unknown++;continue}if(rackId&&m.z.id!==rackId)continue;if(!m.level){r.noShelf++;continue}r.list.push({e,z:m.z,l:m.level})}
+  return r;
+}
+function arrangeMemo(rackId){
+  const p=pendingMemo(rackId);if(!p.list.length)return;const racks=new Set(p.list.map(x=>x.z.id)).size;
+  if(!rackId&&!confirm("Ranger "+p.list.length+" article(s) dans les bacs de "+racks+" rack(s) ?\n\nLes bacs déjà remplis ne changent pas. Les codes mémorisés ne sont pas ajoutés à la liste à récupérer."))return;
+  checkpoint();const load=new Map(),g=new Map();for(const e of allEntries())if(e.binId)load.set(e.binId,(load.get(e.binId)||0)+1);
+  for(const x of p.list){const k=x.z.id+"\u0001"+x.l.id;if(!g.has(k))g.set(k,[]);g.get(k).push(x)}
+  for(const k of [...g.keys()].sort()){const L=g.get(k).sort((a,b)=>String(a.e.code).localeCompare(String(b.e.code),"fr",{numeric:true})),z=L[0].z,lv=L[0].l;
+    for(const x of L){const here=allBins().filter(b=>b.rackId===z.id&&b.levelId===lv.id).sort((a,b)=>a.stack-b.stack||a.slot-b.slot);
+      let b=here.find(b=>!load.get(b.id)&&/^Bac /.test(b.name));
+      if(!b){const c=freeCell(z.id,lv.id);if(c){b={id:uid(),rackId:z.id,levelId:lv.id,slot:c.slot,stack:c.stack,name:String(x.e.designation||x.e.code).slice(0,24)};allBins().push(b)}
+        else b=here.reduce((m,b)=>(load.get(b.id)||0)<(load.get(m.id)||0)?b:m)}
+      load.set(b.id,(load.get(b.id)||0)+1);x.e.binId=b.id;x.e.loc=lv.label;keepBank(x.e)}
+    S.raw.binRacks=S.raw.binRacks||[];if(!S.raw.binRacks.includes(z.id))S.raw.binRacks.push(z.id)}
+  save();refreshUI();draw();if($("big").open){if(binUI.rack)renderBins();else if($("lsB"))listRows()}
+  toast(p.list.length+" article(s) rangé(s) dans "+racks+" rack(s) et enregistré(s)."+(p.unknown?"\n"+p.unknown+" emplacement(s) absent(s) du plan.":"")+(p.noShelf?"\n"+p.noShelf+" sans étagère précisée.":"")+"\nCtrl+Z pour annuler.",8000);
+}
 /* --- liste de tous les articles rangés --- */
 function openList(){
-  binUI.rack=null;$("big").innerHTML="<div class='dh'><b>Articles rangés</b><input type='text' id='lsF' placeholder='Filtrer : code, désignation, rack…' style='width:260px'><button class='btn' data-x>Fermer</button></div><div style='overflow:auto;flex:1;min-height:200px;padding:0 16px 14px'><table class='tb'><thead><tr><th>Emplacement</th><th>Bac</th><th>Code</th><th>Désignation</th><th style='text-align:right'>Quantité</th></tr></thead><tbody id='lsB'></tbody></table><p class='hint' id='lsN'></p></div>";
-  $("lsF").oninput=listRows;$("big").querySelector("[data-x]").onclick=()=>$("big").close();listRows();$("big").showModal();
+  binUI.rack=null;$("big").innerHTML="<div class='dh'><b>Articles rangés</b><input type='text' id='lsF' placeholder='Filtrer : code, désignation, rack…' style='width:260px'><button class='btn pri' id='lsM'></button><button class='btn' data-x>Fermer</button></div><div style='overflow:auto;flex:1;min-height:200px;padding:0 16px 14px'><table class='tb'><thead><tr><th>Emplacement</th><th>Bac</th><th>Code</th><th>Désignation</th><th style='text-align:right'>Quantité</th></tr></thead><tbody id='lsB'></tbody></table><p class='hint' id='lsN'></p></div>";
+  $("lsF").oninput=listRows;$("lsM").onclick=()=>arrangeMemo();$("big").querySelector("[data-x]").onclick=()=>$("big").close();listRows();$("big").showModal();
 }
 function listRows(){
+  {const m=pendingMemo();$("lsM").style.display=m.list.length?"":"none";$("lsM").textContent="Ranger les "+m.list.length+" emplacements mémorisés";$("lsM").dataset.n=m.list.length}
   const t=$("lsF").value.trim().toLowerCase(),rows=[];
   for(const z of rackIndex().sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true}))){const c=contents().get(z.id);if(c)for(const l of shelves(z).reverse())for(const g of c.lv.get(l)||[])for(const i of g.its)rows.push({z,l,g,i})}
-  const total=items().length,f=rows.filter(r=>!t||(r.z.id+(r.l||"")+" "+(r.g.b?r.g.b.name:"")+" "+(r.i.code||"")+" "+(r.i.designation||"")).toLowerCase().includes(t));
-  $("lsB").innerHTML=f.slice(0,1000).map(r=>"<tr data-r='"+esc(r.z.id)+"' data-b='"+esc(r.g.b?r.g.b.id:"")+"'><td><b>"+esc(r.z.id+(r.l||""))+"</b></td><td>"+(r.g.b?esc(r.g.b.name):"<span class='hint'>—</span>")+"</td><td><code>"+esc(r.i.code||"—")+"</code></td><td>"+esc(r.i.designation||"")+"</td><td style='text-align:right'>"+esc(r.i.qty??1)+"</td></tr>").join("");
+  const total=stock().length,f=rows.filter(r=>!t||(r.z.id+(r.l||"")+" "+(r.g.b?r.g.b.name:"")+" "+(r.i.code||"")+" "+(r.i.designation||"")).toLowerCase().includes(t));
+  $("lsB").innerHTML=f.slice(0,1000).map(r=>"<tr data-r='"+esc(r.z.id)+"' data-b='"+esc(r.g.b?r.g.b.id:"")+"'><td><b>"+esc(r.z.id+(r.l||""))+"</b></td><td>"+(r.g.b?esc(r.g.b.name):"<span class='hint'>—</span>")+"</td><td><code>"+esc(r.i.code||"—")+"</code></td><td>"+esc(r.i.designation||"")+"</td><td style='text-align:right'>"+(r.i.id==null?qte(r.i):esc(r.i.qty??1))+"</td></tr>").join("");
   $("lsN").textContent=f.length+" article(s) affiché(s)"+(f.length>1000?" (les 1000 premiers)":"")+(total>rows.length?" · "+(total-rows.length)+" article(s) sans place sur le plan":"");
   $("lsB").querySelectorAll("tr").forEach(r=>r.onclick=()=>openBins(r.dataset.r,r.dataset.b||null));
 }
@@ -1265,7 +1296,7 @@ function lockSel(v){checkpoint();for(const id of sel)zoneById(id).z.locked=v;sav
 /* --- recherche --- */
 function findIt(v){
   const t=v.trim().toLowerCase();if(!t)return;let r=rackIndex().find(z=>z.id.toLowerCase()===t),it=null;
-  if(!r){it=items().find(i=>String(i.code).toLowerCase()===t)||items().find(i=>(i.code+" "+i.designation).toLowerCase().includes(t));const m=it&&matchLoc(it.loc);r=m?m.z:null}
+  if(!r){it=items().find(i=>String(i.code).toLowerCase()===t)||allEntries().find(i=>ckey(i)===t)||allEntries().find(i=>(i.code+" "+i.designation).toLowerCase().includes(t));const m=it&&matchLoc(it.loc);r=m?m.z:null}
   if(!r){const m=matchLoc(v);r=m?m.z:null}
   if(!r){toast(it?"« "+it.code+" » n'a pas de place sur le plan ("+it.loc+").":"Rien trouvé pour « "+v+" ».");return}
   const q=zoneById(r.id),c=center(r),w=$("wrap").getBoundingClientRect();S.activeFloorId=q.f.id;view.k=Math.max(view.k,4);view.ox=w.width/2-c.x*view.k;view.oy=w.height/2-c.y*view.k;

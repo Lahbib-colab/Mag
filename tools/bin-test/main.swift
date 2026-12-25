@@ -23,4 +23,37 @@ ok(show(BinMove.move(pile, id: "a", levelId: "A", slot: 0, stack: 1)), "aA01 bA0
 func c(_ x: CGFloat, _ y: CGFloat, _ r: Int) -> String { let q = BinMove.cell(at: CGPoint(x: x, y: y), width: 344, rows: r, cellH: 62, gap: 5); return "\(q.slot)/\(q.stack)" }
 ok(c(30, 30, 2), "0/1", "case haut gauche"); ok(c(30, 100, 2), "0/0", "case bas gauche"); ok(c(67, 30, 1), "0/0", "ecart, cote gauche")
 ok(c(69, 30, 1), "1/0", "ecart, cote droit"); ok(c(340, 500, 2), "4/0", "barre orange"); ok(c(-9, -40, 2), "0/1", "titre")
+// --- emplacements mémorisés
+let json = """
+{"floors":[{"id":"r","name":"R","zones":[
+ {"id":"F02","type":"rack","levels":[{"id":"A","label":"F02A"},{"id":"B","label":"F02B"}]},
+ {"id":"F021","type":"rack","levels":[{"id":"A","label":"F021A"}]},
+ {"id":"G01","type":"rack","levels":[{"id":"A","label":"G01A"}]}]}],
+ "items":[{"id":1,"designation":"Vis","code":"V1","loc":"F02A","qty":7,"done":false},{"id":2,"designation":"Joint","code":"J","loc":"—","qty":2},{"id":3,"designation":"Range","code":"OK","loc":"G01A","binId":"g"}],
+ "bins":[{"id":"g","rackId":"G01","levelId":"A","slot":2,"stack":0,"name":"Mes joints"},{"id":"e","rackId":"G01","levelId":"A","slot":0,"stack":0,"name":"Bac 1"}],"binRacks":["G01"],
+ "bank":[{"code":"v1","designation":"Vis","loc":"F02B"},{"code":"M1","designation":"Ecrou","loc":"f02a"},{"code":"J","designation":"Joint","loc":"F02B"},{"code":"N","designation":"","loc":"F021A"},
+  {"code":"X","designation":"x","loc":"Z99A"},{"code":"Y","designation":"y","loc":"F02"},{"code":"W","designation":"w","loc":""},{"code":"G9","designation":"g","loc":"G01A"}],"idCounter":4}
+"""
+var file = try! JSONDecoder().decode(StoreFile.self, from: Data(json.utf8))
+var c0 = 0
+let (f1, r1) = Memo.arrange(file, newId: { c0 += 1; return "n\(c0)" })
+ok("\(r1.placed) \(r1.racks) \(r1.noShelf) \(r1.unknown)", "5 3 1 1", "bilan")
+func where_(_ f: StoreFile, _ code: String) -> String {
+    let e = Memo.entries(items: f.items, bank: f.bank).first { Memo.key($0.code) == Memo.key(code) }!
+    let b = f.bins.first { $0.id == e.binId }
+    return "\(e.item == nil ? "memo" : "liste") \(e.loc) " + (b.map { "\($0.rackId)\($0.levelId)\($0.slot)\($0.stack)" } ?? "-")
+}
+ok(where_(f1, "V1"), "liste F02A F02A10", "l'emplacement de la liste prime"); ok(where_(f1, "M1"), "memo F02A F02A00", "code memorise range")
+ok(where_(f1, "J"), "liste F02B F02B00", "article sans emplacement : memoire"); ok(where_(f1, "N"), "memo F021A F021A00", "rack au nom proche")
+ok(where_(f1, "G9"), "memo G01A G01A00", "bac vide reutilise"); ok(where_(f1, "OK"), "liste G01A G01A20", "deja range : intact")
+ok("\(f1.items.count) \(f1.items[0].qty) \(f1.items[0].done) \(f1.binRacks.sorted())", "3 7.0 false [\"F02\", \"F021\", \"G01\"]", "liste et quantites intactes")
+ok("\(Memo.arrange(f1).result.placed)", "0", "relance sans effet")
+let back = try! JSONDecoder().decode(StoreFile.self, from: JSONEncoder().encode(f1))
+ok(where_(back, "M1") + where_(back, "V1"), where_(f1, "M1") + where_(f1, "V1"), "enregistre puis relu")
+file.bank = (1...40).map { BankEntry(code: "C\($0)", designation: "", loc: "F02B") }; file.items = []; file.bins = []
+let (f2, r2) = Memo.arrange(file)
+let load = Dictionary(grouping: f2.bank, by: { $0.binId }).values.map { $0.count }
+ok("\(r2.placed) \(f2.bins.count) \(load.min()!)-\(load.max()!) \(Set(f2.bins.map { "\($0.slot)/\($0.stack)" }).count)", "40 15 2-3 15", "etagere pleine : bacs partages")
+ok("\(Memo.arrange(f2).result.placed)", "0", "rien en double")
+ok("\(Memo.pending(file, rackId: "G01").result.placed)", "0", "limite a un rack")
 exit(bad == 0 ? 0 : 1)

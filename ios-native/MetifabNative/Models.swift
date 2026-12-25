@@ -165,15 +165,18 @@ struct BankEntry: Codable, Hashable, Identifiable {
     var code: String
     var designation: String
     var loc: String
+    /// Bac où le code est rangé, même s'il n'est plus dans la liste.
+    var binId: String? = nil
     var id: String { code.lowercased() }
 
-    enum CodingKeys: String, CodingKey { case code, designation, loc }
-    init(code: String, designation: String, loc: String) { self.code = code; self.designation = designation; self.loc = loc }
+    enum CodingKeys: String, CodingKey { case code, designation, loc, binId }
+    init(code: String, designation: String, loc: String, binId: String? = nil) { self.code = code; self.designation = designation; self.loc = loc; self.binId = binId }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         code = (c.flexString(.code) ?? "").trimmingCharacters(in: .whitespaces)
         designation = c.flexString(.designation) ?? ""
         loc = (c.flexString(.loc) ?? "").trimmingCharacters(in: .whitespaces)
+        binId = try? c.decode(String.self, forKey: .binId)
     }
 }
 

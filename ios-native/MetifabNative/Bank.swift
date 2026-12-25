@@ -8,6 +8,9 @@ struct BankView: View {
     @State private var search = ""
     @State private var showImporter = false
     @State private var message: String?
+    @State private var todo = Memo.Result()
+    @State private var ask = false
+    @State private var done: Memo.Result?
 
     private var rows: [BankEntry] {
         let q = search.trimmingCharacters(in: .whitespaces)
@@ -18,6 +21,15 @@ struct BankView: View {
 
     var body: some View {
         List {
+            Section {
+                Button { ask = true } label: {
+                    LabeledContent { if todo.placed > 0 { Text("\(todo.placed)").foregroundStyle(.secondary) } } label: { Label(todo.placed > 0 ? "Ranger dans les bacs" : "Tout est rangé dans les bacs", systemImage: todo.placed > 0 ? "tray.and.arrow.down.fill" : "checkmark.circle") }
+                }
+                .disabled(todo.placed == 0)
+                if todo.unknown + todo.noShelf > 0 {
+                    Text([todo.unknown > 0 ? "\(todo.unknown) emplacement(s) absent(s) du plan (en orange)" : "", todo.noShelf > 0 ? "\(todo.noShelf) sans étagère précisée" : ""].filter { !$0.isEmpty }.joined(separator: ", ") + " : à compléter pour pouvoir les ranger.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             Section {
                 Button { showImporter = true } label: { Label("Importer depuis la web app (.json)", systemImage: "square.and.arrow.down") }
                 Text("Retrouve l'emplacement de n'importe quel code déjà scanné ou ajouté un jour — même supprimé ou récupéré de ta liste. Import : web app > Réglages > Données > « Exporter les emplacements mémorisés ».")
@@ -40,7 +52,7 @@ struct BankView: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        if let m = m { nav.legs = []; nav.show(zone: m.zone, label: e.loc, levelId: m.level?.id, on: .plan2D, store: store, floorId: m.floor.id) }
+                        if let m = m { nav.legs = []; nav.show(zone: m.zone, label: e.loc + " · " + (e.designation.isEmpty ? e.code : e.designation), levelId: m.level?.id, on: .plan2D, store: store, floorId: m.floor.id) }
                     }
                     .swipeActions(edge: .leading) {
                         if !inList {
@@ -54,6 +66,15 @@ struct BankView: View {
             }
         }
         .scrollContentBackground(.hidden).background(AppBackground())
+        .task(id: store.contentRev) { todo = store.pendingMemo() }
+        .alert("Ranger \(todo.placed) article(s) ?", isPresented: $ask) {
+            Button("Ranger") { done = store.arrangeMemo(); Haptics.success() }
+            Button("Annuler", role: .cancel) {}
+        } message: { Text("Chaque article va dans un bac de son étagère, sur \(todo.racks) rack(s). Les bacs déjà remplis ne changent pas. Les codes mémorisés ne sont pas ajoutés à votre liste à récupérer.") }
+        .alert("Rangement enregistré", isPresented: Binding(get: { done != nil }, set: { if !$0 { done = nil } })) {
+            Button("OK", role: .cancel) {}
+            Button("Annuler le rangement", role: .destructive) { store.undoArrange() }
+        } message: { Text("\(done?.placed ?? 0) article(s) rangé(s) dans \(done?.racks ?? 0) rack(s).") }
         .searchable(text: $search, prompt: "Code, désignation ou emplacement")
         .navigationTitle("Emplacements mémorisés").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { res in

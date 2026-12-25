@@ -19,6 +19,10 @@ final class Store: ObservableObject {
     @Published var binRacks: Set<String> = [] { didSet { contentRev += 1; scheduleSave() } }
     static let binSlots = BinMove.slots, binMaxStack = BinMove.maxStack
     private var idCounter = 1
+    private var beforeArrange: StoreFile?
+    private var arrangeRev = -1
+    /// Vrai tant que rien n'a changé depuis le rangement : annuler ensuite effacerait d'autres modifications.
+    var canUndoArrange: Bool { beforeArrange != nil && arrangeRev == contentRev }
     private var saveWork: DispatchWorkItem?
     private var undoStack: [[Floor]] = []
     private var redoStack: [[Floor]] = []
@@ -140,7 +144,7 @@ final class Store: ObservableObject {
             if let old = merged[k] {
                 if old.loc == e.loc && (old.designation == e.designation || e.designation.isEmpty) { res.skipped += 1; continue }
                 var n = old
-                if !e.loc.isEmpty { n.loc = e.loc }
+                if !e.loc.isEmpty { if n.loc != e.loc { n.binId = nil }; n.loc = e.loc }
                 if !e.designation.isEmpty { n.designation = e.designation }
                 merged[k] = n; res.updated += 1
             } else { merged[k] = e; res.added += 1 }
@@ -202,28 +206,76 @@ final class Store: ObservableObject {
         let l = loc.trimmingCharacters(in: .whitespaces).isEmpty ? "—" : loc.trimmingCharacters(in: .whitespaces)
         if c != "—", let i = items.firstIndex(where: { $0.code.lowercased() == c.lowercased() }) {
             items[i].designation = d; items[i].loc = l; items[i].done = false
+            remember(code: c, designation: d, loc: l); reconcile(i)
+            return
         } else {
             items.append(Item(id: idCounter, designation: d, code: c, loc: l, qty: qty))
             idCounter += 1
         }
-        remember(code: c, designation: d, loc: l)
+        remember(code: c, designation: d, loc: l); reconcile(items.count - 1)
     }
     func update(_ item: Item) {
-        if let i = items.firstIndex(where: { $0.id == item.id }) { items[i] = item }
         remember(code: item.code, designation: item.designation, loc: item.loc)
+        if let i = items.firstIndex(where: { $0.id == item.id }) { items[i] = item; reconcile(i) }
     }
     /// Mémorisation silencieuse (banque de codes), comme rememberCode() de la web app.
-    func remember(code: String, designation: String, loc: String) {
+    func remember(code: String, designation: String, loc: String, binId: String? = nil) {
         let c = code.trimmingCharacters(in: .whitespaces)
         guard !c.isEmpty, c != "—" else { return }
-        bank[c.lowercased()] = BankEntry(code: c, designation: designation, loc: loc == "—" ? "" : loc)
+        let l = loc == "—" ? "" : loc, old = bank[c.lowercased()]
+        bank[c.lowercased()] = BankEntry(code: c, designation: designation, loc: l, binId: binId ?? (old?.loc == l ? old?.binId : nil))
+    }
+    /// L'emplacement de l'article et son bac doivent dire la même chose ; un code déjà rangé retrouve son bac.
+    private func reconcile(_ i: Int) {
+        guard items.indices.contains(i) else { return }
+        func fits(_ id: String?) -> Bool { bin(id).map { levelLabel(rack: $0.rackId, levelId: $0.levelId).uppercased() == items[i].loc.uppercased() } ?? false }
+        if fits(items[i].binId) { return }
+        let k = bank[Memo.key(items[i].code)]?.binId
+        let new = fits(k) ? k : nil
+        if items[i].binId != new { items[i].binId = new }
+    }
+    /// Avant de retirer un article de la liste : la mémoire garde son bac.
+    private func keepInMemory(_ list: [Item]) {
+        for it in list where bin(it.binId) != nil { remember(code: it.code, designation: it.designation, loc: it.loc, binId: it.binId) }
+    }
+
+    // MARK: Rangement des emplacements mémorisés
+    var contentsByBin: [String: [BinEntry]] {
+        Dictionary(grouping: Memo.entries(items: items, bank: Array(bank.values)).filter { $0.binId != nil }.sorted { ($0.item == nil ? 1 : 0, $0.code) < ($1.item == nil ? 1 : 0, $1.code) }, by: { $0.binId! })
+    }
+    func pendingMemo(rackId: String? = nil) -> Memo.Result { Memo.pending(snapshot(), rackId: rackId).result }
+
+    /// Range et enregistre aussitôt. `undoArrange` revient à l'état précédent.
+    func arrangeMemo(rackId: String? = nil) -> Memo.Result {
+        let before = snapshot()
+        let (f, r) = Memo.arrange(before, rackId: rackId)
+        guard r.placed > 0 else { return r }
+        beforeArrange = before
+        items = f.items; bins = f.bins; binRacks = Set(f.binRacks)
+        bank = Dictionary(f.bank.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        arrangeRev = contentRev
+        saveNow()
+        return r
+    }
+    func undoArrange() {
+        guard canUndoArrange, let f = beforeArrange else { return }
+        items = f.items; bins = f.bins; binRacks = Set(f.binRacks)
+        bank = Dictionary(f.bank.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        beforeArrange = nil; saveNow()
+    }
+    func assign(_ e: BinEntry, toBin id: String?) {
+        if let it = e.item { assign(it.id, toBin: id); return }
+        let k = Memo.key(e.code)
+        guard bank[k] != nil else { return }
+        bank[k]!.binId = id
+        if let b = bin(id) { bank[k]!.loc = levelLabel(rack: b.rackId, levelId: b.levelId) }
     }
     func markAll(_ ids: [Int], done: Bool) {
         let set = Set(ids)
         for i in items.indices where set.contains(items[i].id) { items[i].done = done }
     }
-    func clearDone() { items.removeAll { $0.done } }
-    func delete(_ item: Item) { items.removeAll { $0.id == item.id } }
+    func clearDone() { keepInMemory(items.filter { $0.done }); items.removeAll { $0.done } }
+    func delete(_ item: Item) { keepInMemory([item]); items.removeAll { $0.id == item.id } }
     func toggleDone(_ item: Item) {
         if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].done.toggle() }
     }
@@ -312,6 +364,9 @@ final class Store: ObservableObject {
         guard let b = bin(id) else { return }
         let l = levelLabel(rack: b.rackId, levelId: b.levelId)
         for k in items.indices where items[k].binId == id { items[k].loc = l }
+        var m = bank, changed = false
+        for (k, e) in bank where e.binId == id { m[k]!.loc = l; changed = true }
+        if changed { bank = m }
     }
 
     func renameBin(_ id: String, _ name: String) {
@@ -321,6 +376,7 @@ final class Store: ObservableObject {
     func deleteBin(_ id: String) {
         let old = bin(id)
         for k in items.indices where items[k].binId == id { items[k].binId = nil }
+        for (k, e) in bank where e.binId == id { bank[k]!.binId = nil }
         bins.removeAll { $0.id == id }
         if let b = old { bins = BinMove.settle(bins, rack: b.rackId, levelId: b.levelId) }
     }
@@ -329,7 +385,10 @@ final class Store: ObservableObject {
     func assign(_ itemId: Int, toBin id: String?) {
         guard let k = items.firstIndex(where: { $0.id == itemId }) else { return }
         items[k].binId = id
-        if let b = bin(id) { items[k].loc = levelLabel(rack: b.rackId, levelId: b.levelId) }
+        if let b = bin(id) {
+            items[k].loc = levelLabel(rack: b.rackId, levelId: b.levelId)
+            remember(code: items[k].code, designation: items[k].designation, loc: items[k].loc, binId: id)
+        } else if bank[Memo.key(items[k].code)] != nil { bank[Memo.key(items[k].code)]!.binId = nil }
     }
 
     /// Crée un article directement dans un bac.

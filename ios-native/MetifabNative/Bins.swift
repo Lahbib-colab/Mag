@@ -10,6 +10,9 @@ struct BinManagerView: View {
     @State private var toast: String?
     @State private var moving: String?
     @State private var dragging: String?
+    @State private var contents: [String: [BinEntry]] = [:]
+    @State private var memo = 0
+    @State private var arranged = false
     @State private var hover: Hover?
     @State private var gridW: CGFloat = 330
 
@@ -24,6 +27,7 @@ struct BinManagerView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Maintenez un bac puis glissez-le : la case où il sera posé s'allume. Sur un bac, il prend sa place et décale les voisins ; au-dessus d'un bac, il se superpose. L'emplacement des articles suit. Touchez un bac pour le modifier.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+                    memoBanner(z)
                     ForEach(z.levels.reversed()) { lv in shelf(z, lv) }
                     looseItems(z)
                 }
@@ -33,6 +37,7 @@ struct BinManagerView: View {
             .navigationTitle("Bacs · \(z.label)")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { store.materializeBins(rack: z) }
+            .task(id: store.contentRev) { contents = store.contentsByBin; memo = store.pendingMemo(rackId: z.id).placed }
             .overlay(alignment: .top) {
                 if let m = moving, let mb = store.bin(m) {
                     HStack {
@@ -72,6 +77,21 @@ struct BinManagerView: View {
     private func rows(_ z: Zone, _ lv: Level) -> Int {
         let top = store.bins(inRack: z.id).filter { $0.levelId == lv.id }.map { $0.stack }.max() ?? -1
         return min(Store.binMaxStack, max(1, top + 2))
+    }
+
+    /// Emplacements mémorisés de ce rack pas encore rangés dans un bac.
+    @ViewBuilder
+    private func memoBanner(_ z: Zone) -> some View {
+        if memo > 0 || (arranged && store.canUndoArrange) {
+            HStack(spacing: 12) {
+                Image(systemName: memo > 0 ? "bookmark.fill" : "checkmark.circle.fill").font(.title3).foregroundStyle(memo > 0 ? Color.purple : Color.green)
+                Text(memo > 0 ? "\(memo) article(s) de ce rack à ranger dans un bac" : "Articles rangés et enregistrés").font(.subheadline)
+                Spacer(minLength: 4)
+                if memo > 0 { Button("Ranger") { withAnimation { _ = store.arrangeMemo(rackId: z.id); arranged = true }; Haptics.success() }.buttonStyle(.borderedProminent) }
+                else { Button("Annuler") { withAnimation { store.undoArrange(); arranged = false } } }
+            }
+            .padding(14).background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
     }
 
     @ViewBuilder
@@ -155,7 +175,7 @@ struct BinManagerView: View {
 
     /// Aspect d'un bac, identique dans la grille et sous le doigt.
     private func crate(_ b: Bin) -> some View {
-        let its = store.items(inBin: b.id)
+        let its = contents[b.id] ?? []
         return VStack(spacing: 3) {
             Text(b.name).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
             VStack(spacing: 0) {
@@ -262,17 +282,18 @@ struct BinEditor: View {
                             ForEach(0..<Store.binMaxStack, id: \.self) { Text($0 == 0 ? "Sur l'étagère" : "Niveau \($0 + 1)").tag($0) }
                         }
                     }
-                    let its = store.items(inBin: b.id)
+                    let its = store.contentsByBin[b.id] ?? []
                     Section { Button { dismiss(); onMove?() } label: { Label("Déplacer sur une autre case ou étagère…", systemImage: "arrow.up.and.down.and.arrow.left.and.right") } }
                     Section("Articles dans ce bac (\(its.count))") {
                         if its.isEmpty { Text("Bac vide").foregroundStyle(.secondary) }
                         ForEach(its) { it in
                             HStack {
-                                VStack(alignment: .leading) { Text(it.designation); Text(it.code).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                                VStack(alignment: .leading) { Text(it.title); Text(it.code).font(.caption.monospaced()).foregroundStyle(.secondary) }
                                 Spacer()
-                                Text("×" + String(format: "%g", it.qty)).foregroundStyle(.secondary)
+                                if let q = it.item?.qty { Text("×" + String(format: "%g", q)).foregroundStyle(.secondary) }
+                                else { Label("Mémorisé", systemImage: "bookmark.fill").font(.caption).foregroundStyle(.purple) }
                             }
-                            .swipeActions { Button("Retirer") { store.assign(it.id, toBin: nil) }.tint(.orange) }
+                            .swipeActions { Button("Retirer") { store.assign(it, toBin: nil) }.tint(.orange) }
                         }
                     }
                     Section("Nouvel article dans ce bac") {
@@ -285,11 +306,11 @@ struct BinEditor: View {
                     Section("Ranger un article existant") {
                         TextField("Rechercher (code, désignation)", text: $search)
                         let q = search.trimmingCharacters(in: .whitespaces)
-                        let pool = store.items.filter { $0.binId != b.id && (q.isEmpty ? false : ($0.code.localizedCaseInsensitiveContains(q) || $0.designation.localizedCaseInsensitiveContains(q))) }
+                        let pool = q.isEmpty ? [] : Memo.entries(items: store.items, bank: Array(store.bank.values)).filter { $0.binId != b.id && (($0.code.localizedCaseInsensitiveContains(q) || $0.designation.localizedCaseInsensitiveContains(q))) }
                         ForEach(pool.prefix(8)) { it in
-                            Button { store.assign(it.id, toBin: b.id); search = "" } label: {
+                            Button { store.assign(it, toBin: b.id); search = "" } label: {
                                 HStack {
-                                    VStack(alignment: .leading) { Text(it.designation); Text("\(it.code) · \(it.hasLocation ? it.loc : "sans emplacement")").font(.caption).foregroundStyle(.secondary) }
+                                    VStack(alignment: .leading) { Text(it.title); Text("\(it.code) · \(it.loc.isEmpty || it.loc == "—" ? "sans emplacement" : it.loc)").font(.caption).foregroundStyle(.secondary) }
                                     Spacer(); Image(systemName: "arrow.down.circle")
                                 }
                             }

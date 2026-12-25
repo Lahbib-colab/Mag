@@ -73,21 +73,24 @@ struct Plan3DView: View {
     @State private var hudStamp = UUID()
 
     /// La pièce visée par l'itinéraire / « Voir » : son libellé commence par son emplacement.
-    private func isTarget(_ it: Item, zone: Zone) -> Bool {
+    private func isTarget(_ it: BinEntry, zone: Zone) -> Bool {
         guard nav.highlightZoneId == zone.id, !it.loc.isEmpty, let l = nav.highlightLabel, l.hasPrefix(it.loc) else { return false }
         let rest = l.dropFirst(it.loc.count)
         guard let ch = rest.first else { return true }
-        return !(ch.isLetter || ch.isNumber || ch == "-")
+        if ch.isLetter || ch.isNumber || ch == "-" { return false }
+        // « F02D · Écrou frein M3 » : seul le bac de cette pièce s'allume, pas toute l'étagère
+        return (!it.designation.isEmpty && rest.contains(it.designation)) || (it.code.count > 1 && rest.contains(it.code))
     }
 
     private func cartons(for floor: Floor) -> [String: [CartonSpec]] {
         var out: [String: [CartonSpec]] = [:]
+        let contents = store.contentsByBin
         for z in floor.zones where z.isRack && store.binRacks.contains(z.id) {   // bacs gérés à la main
             var list: [CartonSpec] = []
             for b in store.bins(inRack: z.id) {
                 guard let li = z.levels.firstIndex(where: { $0.id == b.levelId }) else { continue }
-                let its = store.items(inBin: b.id)
-                let status = its.isEmpty ? 3 : (its.allSatisfy { $0.done } ? 1 : (its.contains { !$0.done && $0.qty <= 1 } ? 2 : 0))
+                let its = contents[b.id] ?? [], real = its.compactMap { $0.item }
+                let status = its.isEmpty ? 3 : (real.isEmpty || real.allSatisfy { $0.done } ? 1 : (real.contains { !$0.done && $0.qty <= 1 } ? 2 : 0))
                 let target = its.first(where: { isTarget($0, zone: z) })
                 let first = target ?? its.first
                 list.append(CartonSpec(level: li, status: status, seed: b.id.hashValue, code: first?.code ?? b.name, loc: first?.loc ?? "",
@@ -99,7 +102,7 @@ struct Plan3DView: View {
             guard let m = store.match(it.loc), m.floor.id == floor.id, !store.binRacks.contains(m.zone.id) else { continue }
             let li = m.level.flatMap { lv in m.zone.levels.firstIndex(where: { $0.id == lv.id }) } ?? 0
             let status = it.done ? 1 : (it.qty <= 1 ? 2 : 0)
-            out[m.zone.id, default: []].append(CartonSpec(level: li, status: status, seed: it.id, code: it.code, loc: it.loc, hl: isTarget(it, zone: m.zone)))
+            out[m.zone.id, default: []].append(CartonSpec(level: li, status: status, seed: it.id, code: it.code, loc: it.loc, hl: isTarget(BinEntry(it), zone: m.zone)))
         }
         return out
     }
