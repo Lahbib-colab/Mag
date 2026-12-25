@@ -57,9 +57,9 @@ dialog.big[open]{display:flex;flex-direction:column}
 .lv{display:grid;grid-template-columns:44px 1fr;gap:10px;align-items:end;margin-bottom:12px}.lv>span{font-weight:700;color:var(--warn);padding-bottom:14px}
 .shelf{border-bottom:5px solid #e8761e;border-radius:0 0 3px 3px;padding:0 0 3px;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
 .shelf.over{background:#5ba4ff22}
-.cell{height:54px;border:1px dashed var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--mut);cursor:pointer;min-width:0;background:none;padding:0}
+.cell{min-height:54px;border:1px dashed var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--mut);cursor:pointer;min-width:0;background:none;padding:0}
 .cell:hover,.cell.over{border-color:var(--acc);background:#5ba4ff22}
-.crate{border:1px solid #9aa0a8;border-top:5px solid #9aa0a8;background:linear-gradient(#777c84,#5f646c);flex-direction:column;gap:3px;cursor:grab;padding:0 5px;color:#fff}
+.crate{border:1px solid #9aa0a8;border-top:5px solid #9aa0a8;background:linear-gradient(#777c84,#5f646c);flex-direction:column;gap:3px;cursor:grab;padding:4px 5px;color:#fff}
 .crate.sel{outline:3px solid var(--warn);outline-offset:-1px}
 .crate small{font-size:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .crate em{font:700 11px ui-monospace,Menlo,monospace;background:#f7f7f7;color:#111;border-radius:2px;width:100%;text-align:center;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:1px 3px}
@@ -67,6 +67,11 @@ dialog.big[open]{display:flex;flex-direction:column}
 .ltr{display:grid;grid-template-columns:60px 80px 1fr 34px;gap:8px;align-items:center;margin:5px 0}.ltr input{width:100%;text-align:center;font-weight:700}
 .prev{background:#0d1118;border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:46vh}.prev svg{display:block;margin:auto}
 @media print{header,aside,#bar,#status{display:none}#app{display:block}}
+#tip{position:absolute;z-index:4;pointer-events:none;display:none;background:#101a2cf2;border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:12px;max-width:320px;box-shadow:0 6px 20px #0008}
+#tip b{font-size:13px}.ct{margin:3px 0;padding-left:20px;position:relative}.ct>i{position:absolute;left:0;font-style:normal;font-weight:700;color:var(--warn)}
+.cb{display:block;width:100%;text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 9px;margin:4px 0;cursor:pointer;font-size:12.5px}.cb:hover{border-color:var(--acc)}
+.cb code,.tb code{font:600 12px ui-monospace,Menlo,monospace}.cb div{display:flex;justify-content:space-between;gap:8px}
+.tb{width:100%;border-collapse:collapse;font-size:13px}.tb th{position:sticky;top:0;background:var(--panel);text-align:left;color:var(--mut);font-weight:600;padding:7px 8px;border-bottom:1px solid var(--line)}.tb td{padding:7px 8px;border-bottom:1px solid var(--line)}.tb tbody tr{cursor:pointer}.tb tbody tr:hover{background:var(--panel2)}
 </style>
 </head>
 <body>
@@ -113,6 +118,8 @@ dialog.big[open]{display:flex;flex-direction:column}
       <div class="sep"></div>
       <button class="btn pri" id="bSerie" title="Définir le nombre de racks par lettre et tout créer d'un coup">＋ Série de racks</button>
       <button class="btn" id="bNum" title="Renommer la sélection ou tout l'étage">Renuméroter</button>
+      <button class="btn" id="bList" title="Tous les articles rangés, par rack, étagère et bac">Articles</button>
+      <button class="btn" id="bLock" title="Protège le plan : rien ne peut être déplacé, redimensionné ou supprimé par erreur"></button>
       <button class="btn" id="bBins" title="Bacs du rack sélectionné (touche B)">Bacs</button>
       <div class="sep"></div>
       <button class="btn" id="bRoom">＋ Pièce</button>
@@ -120,7 +127,7 @@ dialog.big[open]{display:flex;flex-direction:column}
       <button class="btn" id="bReal" title="Tous les racks de tous les étages à 1800 × 600 mm, en gardant les racks accolés">Racks 1800 × 600</button>
       <button class="btn" id="bTidy" title="Racks accolés, plaqués aux murs, allées égales">Aligner les racks</button>
     </div>
-    <div id="wrap"><canvas id="cv"></canvas><div id="status"></div><div id="toast"></div><div id="drop">Déposez ici une sauvegarde JSON, un CSV ou une image</div></div>
+    <div id="wrap"><canvas id="cv"></canvas><div id="status"></div><div id="tip"></div><div id="toast"></div><div id="drop">Déposez ici une sauvegarde JSON, un CSV ou une image</div></div>
   </div>
   <aside id="right"><div id="insp"></div></aside>
 </div>
@@ -187,7 +194,8 @@ function undo(){if(!undoSt.length)return;redoSt.push(snap());restore(undoSt.pop(
 function redo(){if(!redoSt.length)return;undoSt.push(snap());restore(redoSt.pop());updUndo();save()}
 function updUndo(){$("bUndo").disabled=!undoSt.length;$("bRedo").disabled=!redoSt.length}
 
-function save(){if(LINK){saveOpt();linkTouch();return}try{localStorage.setItem("metifab-web-plan",JSON.stringify({raw:S.raw,floors:S.floors,a:S.activeFloorId,unitCm:S.unitCm,opt}))}catch(e){}}
+let CIDX=null;
+function save(){CIDX=null;if(LINK){saveOpt();linkTouch();return}try{localStorage.setItem("metifab-web-plan",JSON.stringify({raw:S.raw,floors:S.floors,a:S.activeFloorId,unitCm:S.unitCm,opt}))}catch(e){}}
 function load(){try{const o=JSON.parse(localStorage.getItem("metifab-web-plan")||"null");if(o&&o.floors&&o.floors.length){S.raw=o.raw||S.raw;S.floors=o.floors;S.activeFloorId=o.a;S.unitCm=o.unitCm||10;Object.assign(opt,o.opt||{});return true}}catch(e){}return false}
 
 /* ============================================================
@@ -220,6 +228,7 @@ function linkApply(j,first){
   S.raw=Object.assign({},j.data);delete S.raw.floors;delete S.raw.activeFloorId;S.floors=j.data.floors.map(normFloor);S.unitCm=j.unitCm||10;
   if(!S.floors.some(f=>f.id===S.activeFloorId)){S.activeFloorId=S.floors.some(f=>f.id===j.data.activeFloorId)?j.data.activeFloorId:S.floors[0].id;first=true}
   lk.rev=j.rev;lk.dirty=false;lk.sent=linkBody();undoSt=[];redoSt=[];sel=new Set([...sel].filter(id=>zoneById(id)));if(first)fit();refreshAll();
+  if($("big").open){if(binUI.rack)renderBins();else if($("lsB"))listRows()}
 }
 async function linkLoad(first){
   const r=await linkCall("/api/plan");
@@ -256,8 +265,10 @@ async function linkPoll(){
   const r=await linkCall("/api/rev");if(lk.busy||lk.ask)return;
   if(r.s===401){linkCode("Le code a changé sur l'iPhone.");return}
   if(r.s!==200){linkStatus("iPhone déconnecté","var(--bad)");return}
-  const typing=/^(input|select|textarea)$/i.test(document.activeElement?.tagName||"")&&document.activeElement.id!=="find";
-  if(r.j.rev!==lk.rev&&!lk.dirty&&!drag&&!typing&&!$("dlg").open&&!$("big").open)await linkLoad(false);else linkStatus(r.j.rev===lk.rev?"iPhone à jour":"Changement sur l'iPhone…",r.j.rev===lk.rev?"var(--ok)":"var(--warn)");
+  // on attend la fin d'une saisie ou d'un glisser en cours avant de recharger
+  const ae=document.activeElement,typing=(ae&&/^(input|textarea)$/i.test(ae.tagName)&&ae.id!=="find"&&ae.id!=="lsF"&&!/checkbox|range/.test(ae.type)&&ae.value!==ae.defaultValue)||["aC","aD","aF"].some(i=>$(i)&&$(i).value),
+    big=$("big").open&&!binUI.rack&&!$("lsB");
+  if(r.j.rev!==lk.rev&&!lk.dirty&&!drag&&!typing&&!binUI.moving&&!binUI.drag&&!$("dlg").open&&!big)await linkLoad(false);else linkStatus(r.j.rev===lk.rev?"iPhone à jour":"Changement sur l'iPhone…",r.j.rev===lk.rev?"var(--ok)":"var(--warn)");
 }
 /* Plan venant de `o`, articles venant de `base` (iPhone) : seuls l'emplacement et le bac suivent le nouveau plan. */
 function keepArticles(o,base){
@@ -565,7 +576,9 @@ function drawZone(c,z,k,ox,oy,selected){
     const sh=Math.min(w,h),lo=Math.max(w,h);c.save();c.translate(x+w/2,y+h/2);if(h>w)c.rotate(-Math.PI/2);
     c.fillStyle="#fff";c.font="700 "+Math.max(7,Math.min(13,sh*.8,lo*.36))+"px system-ui";c.textAlign="center";c.textBaseline="middle";c.fillText(z.label,0,.5,lo-2);c.restore();
   }
-  if(z.locked){c.fillStyle="rgba(255,255,255,.8)";c.font="11px system-ui";c.textAlign="right";c.textBaseline="top";c.fillText("🔒",x+w-2,y+2)}
+  if(z.type==="rack"&&!c.noBadge){const n=(contents().get(z.id)||{n:0}).n;if(n&&Math.max(w,h)>26){
+      const r=Math.max(6,Math.min(10,3.2*k)),bx=x+w-r*.2,by=y+r*.2;c.save();c.translate(bx,by);if(z.rot)c.rotate(-z.rot*Math.PI/180);c.fillStyle="#3ecf8e";c.beginPath();c.arc(0,0,r,0,7);c.fill();c.fillStyle="#04130c";c.font="700 "+(r*1.15)+"px system-ui";c.textAlign="center";c.textBaseline="middle";c.fillText(n>99?"99+":n,0,.5);c.restore()}}
+  if(z.locked&&!c.noBadge&&!allLocked()){c.fillStyle="rgba(255,255,255,.8)";c.font="11px system-ui";c.textAlign="right";c.textBaseline="top";c.fillText("🔒",x+w-2,y+2)}
   if(selected){c.strokeStyle="#5ba4ff";c.lineWidth=2;c.setLineDash([5,3]);rr(c,x-2,y-2,w+4,h+4,3);c.stroke();c.setLineDash([])}
   c.restore();
 }
@@ -635,7 +648,9 @@ function gaps(z,f){
 }
 function handles(z){
   const xs=[z.x,z.x+z.w/2,z.x+z.w],ys=[z.y,z.y+z.h/2,z.y+z.h],out=[];
-  for(let j=0;j<3;j++)for(let i=0;i<3;i++){if(i===1&&j===1)continue;out.push({x:xs[i],y:ys[j],ix:i-1,iy:j-1})}
+  // petit à l'écran : seules les poignées utiles, pour pouvoir saisir l'élément et le déplacer
+  const nx=z.w*view.k<30,ny=z.h*view.k<30;if((nx||ny)&&(z.type==="rack"||(nx&&ny)))return out;
+  for(let j=0;j<3;j++)for(let i=0;i<3;i++){if((nx&&i!==1)||(ny&&j!==1))continue;if(i===1&&j===1)continue;out.push({x:xs[i],y:ys[j],ix:i-1,iy:j-1})}
   return out;
 }
 
@@ -667,7 +682,7 @@ cv.addEventListener("pointerdown",e=>{
   if(z){
     if(e.shiftKey||e.ctrlKey||e.metaKey){if(sel.has(z.id))sel.delete(z.id);else sel.add(z.id);refreshUI();draw();return}
     if(!sel.has(z.id)){sel=new Set([z.id]);refreshUI()}
-    if([...sel].some(id=>zoneById(id).z.locked)){drag={mode:"none"};draw();return}
+    if([...sel].some(id=>zoneById(id).z.locked)){drag={mode:"pan",sx:s.x,sy:s.y,ox:view.ox,oy:view.oy,lock:true};draw();return}
     checkpoint();
     const items=[...sel].map(id=>clone(zoneById(id).z));
     let carry=[];
@@ -695,7 +710,7 @@ cv.addEventListener("pointermove",e=>{
   const s=evPos(e),p=toPlan(s.x,s.y),f=floor();
   $("status").textContent="x "+metres(p.x).toFixed(2)+" m · y "+metres(p.y).toFixed(2)+" m"+(sel.size?" · "+sel.size+" sél.":"");
   if(!drag||!f)return;
-  if(drag.mode==="pan"){view.ox=drag.ox+s.x-drag.sx;view.oy=drag.oy+s.y-drag.sy;draw();return}
+  if(drag.mode==="pan"){if(drag.lock&&Math.hypot(s.x-drag.sx,s.y-drag.sy)>40&&!drag.said&&!allLocked()){drag.said=true;toast("Élément verrouillé : il ne bouge pas.",2000)}view.ox=drag.ox+s.x-drag.sx;view.oy=drag.oy+s.y-drag.sy;draw();return}
   if(drag.mode==="band"){band.x1=s.x;band.y1=s.y;
     const a=toPlan(Math.min(band.x0,band.x1),Math.min(band.y0,band.y1)),b=toPlan(Math.max(band.x0,band.x1),Math.max(band.y0,band.y1));
     const ids=f.zones.filter(z=>z.type!=="room"&&z.x+z.w>=a.x&&z.x<=b.x&&z.y+z.h>=a.y&&z.y<=b.y).map(z=>z.id);
@@ -792,7 +807,9 @@ function zoomBy(m){const r=$("wrap").getBoundingClientRect(),c={x:r.width/2,y:r.
    ============================================================ */
 let clip=[];
 function mutateSel(fn){if(!sel.size)return;checkpoint();for(const id of sel){const z=zoneById(id).z;if(!z.locked)fn(z)}save();refreshUI();draw()}
-function deleteSel(){if(!sel.size)return;checkpoint();const f=floor();
+function deleteSel(){if(!sel.size)return;
+  if([...sel].some(id=>zoneById(id).z.locked)){const free=[...sel].filter(id=>!zoneById(id).z.locked);toast(free.length?"Les éléments verrouillés ne sont pas supprimés.":"Élément verrouillé : déverrouillez-le pour le supprimer.",3500);if(!free.length)return;sel=new Set(free)}
+  checkpoint();const f=floor();
   const gone=f.zones.filter(z=>sel.has(z.id)&&z.type==="rack"),n=gone.reduce((t,z)=>t+itemsOf(z.id).length,0);
   for(const z of gone)dropBins(b=>b.rackId===z.id);
   if(S.raw.binRacks)S.raw.binRacks=S.raw.binRacks.filter(id=>!gone.some(z=>z.id===id));
@@ -858,6 +875,7 @@ function pickWall(walls,f,cb){
 $("dlgC").onclick=()=>$("dlg").close();
 function toast(msg,ms=4500){const t=$("toast");t.textContent=msg;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",ms)}
 function tidy(){
+  if(floor().zones.some(z=>z.type==="rack")&&!floor().zones.some(z=>z.type==="rack"&&!z.locked)){toast("Les racks sont verrouillés. Déverrouillez-les pour les aligner.");return}
   const f=floor(),s=stdRack(f);if(!s){toast("Aucun rack sur cet étage.");return}
   const g=opt.snap?opt.gridSize:1,res=arrangeRacks(f,s,g,Math.max(3,g));if(!res)return;
   checkpoint();opt.rackL=s.L;opt.rackS=s.S;
@@ -868,6 +886,7 @@ function tidy(){
   toast(msg,7000);save();draw();refreshInspValues();
 }
 function uniform(){
+  if(floor().zones.some(z=>z.type==="rack")&&!floor().zones.some(z=>z.type==="rack"&&!z.locked)){toast("Les racks sont verrouillés. Déverrouillez-les pour changer leur taille.");return}
   const f=floor(),ref=sel.size===1&&zoneById([...sel][0]).z.type==="rack"?zoneById([...sel][0]).z:null;
   const s=ref?{L:Math.round(Math.max(ref.w,ref.h)),S:Math.round(Math.min(ref.w,ref.h))}:stdRack(f,false);
   if(!s){toast("Aucun rack sur cet étage.");return}
@@ -898,6 +917,7 @@ function rescaleRacks(f,s){
   return out;
 }
 function realSize(){
+  if(S.floors.some(f=>f.zones.some(z=>z.type==="rack"&&z.locked))){toast("Des racks sont verrouillés. Déverrouillez-les pour changer leur taille.");return}
   const s={L:180/S.unitCm,S:60/S.unitCm};let n=0;checkpoint();opt.rackL=s.L;opt.rackS=s.S;
   for(const f of S.floors){const m=new Map(rescaleRacks(f,s).map(z=>[z.id,z]));for(const z of f.zones)if(z.type==="rack"&&m.has(z.id)){Object.assign(z,m.get(z.id));n++}}
   toast(n+" rack(s) à 1800 × 600 mm");save();draw();refreshInspValues();
@@ -1120,7 +1140,7 @@ function moveBin(id,rack,lv,slot,stack){
 }
 function editBins(fn){const z=zoneById(binUI.rack).z;checkpoint();const map=ensureBins(z)||{};fn(z,id=>map[id]||id);save();renderBins();refreshUI();draw()}
 function newBin(z,lv,slot,stack){const b={id:uid(),rackId:z.id,levelId:lv,slot,stack,name:"Bac "+(slot+1)+(stack?"·"+(stack+1):"")};allBins().push(b);return b}
-function openBins(id){binUI={rack:id,bin:null,moving:false};renderBins();if(!$("big").open)$("big").showModal()}
+function openBins(id,bin=null){binUI={rack:id,bin,moving:false};renderBins();if(!$("big").open)$("big").showModal()}
 $("big").addEventListener("close",()=>{binUI.rack=null});
 function renderBins(){
   const q=zoneById(binUI.rack);if(!q){$("big").close();return}const z=q.z,bs=binsOf(z),cur=bs.find(b=>b.id===binUI.bin)||null;if(!cur)binUI.moving=false;
@@ -1132,7 +1152,7 @@ function renderBins(){
     const lb=bs.filter(b=>b.levelId===lv.id),n=Math.min(STACKS,Math.max(1,Math.max(-1,...lb.map(b=>b.stack))+2));
     h+="<div class='lv'><span>"+esc(lv.id)+"</span><div class='shelf' data-l='"+esc(lv.id)+"'>";
     for(let st=n-1;st>=0;st--)for(let sl=0;sl<SLOTS;sl++){const b=lb.find(b=>b.slot===sl&&b.stack===st),at=" data-l='"+esc(lv.id)+"' data-s='"+sl+"' data-t='"+st+"'";
-      if(b){const its=inBin(b);h+="<button class='cell crate"+(b.id===binUI.bin?" sel":"")+"' draggable='true' data-b='"+esc(b.id)+"'"+at+" title='"+esc(b.name)+"'><small>"+esc(b.name)+"</small><em>"+(its.length?esc(its[0].code||its[0].designation)+(its.length>1?" +"+(its.length-1):""):"vide")+"</em></button>"}
+      if(b){const its=inBin(b);h+="<button class='cell crate"+(b.id===binUI.bin?" sel":"")+"' draggable='true' data-b='"+esc(b.id)+"'"+at+" title='"+esc(b.name+(its.length?"\n"+its.map(i=>artName(i)+" · "+(i.designation||"")+" × "+(i.qty??1)).join("\n"):" (vide)"))+"'><small>"+esc(b.name)+"</small>"+(its.length?its.slice(0,its.length>3?2:3).map(i=>"<em>"+esc(artName(i))+"</em>").join("")+(its.length>3?"<small>+ "+(its.length-2)+" autres</small>":""):"<em style='background:#0003;color:#dfe3ea;font-weight:500'>vide</em>")+"</button>"}
       else h+="<button class='cell'"+at+" title='Ajouter un bac'>＋</button>"}
     h+="</div></div>";
   }
@@ -1153,10 +1173,10 @@ function renderBins(){
   on("bP",()=>go(ri-1));on("bN",()=>go(ri+1));$("bR").onchange=e=>openBins(e.target.value);on("bU",undo);
   on("bFill",()=>editBins(z=>{for(const l of z.levels)for(let s=0;s<SLOTS;s++)if(!allBins().some(b=>b.rackId===z.id&&b.levelId===l.id&&b.slot===s&&b.stack===0))newBin(z,l.id,s,0)}));
   on("bClr",()=>editBins(z=>dropBins(b=>b.rackId===z.id&&!inBin(b).length)));
-  const place=(id,l,s,t)=>editBins((z,m)=>{id=m(id);if(s==null){const f=freeCell(z.id,l);if(!f){toast("Étagère pleine.");return}s=f.slot;t=f.stack}moveBin(id,z.id,l,s,t);binUI.bin=id;binUI.moving=false});
+  const place=(id,l,s,t)=>editBins((z,m)=>{id=m(id);if(s==null){const f=freeCell(z.id,l);if(!f){toast("Étagère pleine.");return}s=f.slot;t=f.stack}moveBin(id,z.id,l,s,t);binUI.bin=id;binUI.moving=false;binUI.drag=false});
   B.querySelectorAll(".cell").forEach(c=>{const l=c.dataset.l,s=+c.dataset.s,t=+c.dataset.t,b=c.dataset.b;
     c.onclick=()=>{if(binUI.moving&&binUI.bin!==b){place(binUI.bin,l,s,t);return}if(b){binUI.bin=b;binUI.moving=false;renderBins()}else editBins(z=>{binUI.bin=newBin(z,l,s,t).id})};
-    if(b)c.ondragstart=e=>{e.dataTransfer.setData("text/bac",b);e.dataTransfer.effectAllowed="move"};
+    if(b)c.ondragend=()=>{binUI.drag=false};if(b)c.ondragstart=e=>{binUI.drag=true;e.dataTransfer.setData("text/bac",b);e.dataTransfer.effectAllowed="move"};
     c.ondragover=e=>{if(e.dataTransfer.types.includes("text/bac")){e.preventDefault();e.stopPropagation();c.classList.add("over")}};c.ondragleave=()=>c.classList.remove("over");
     c.ondrop=e=>{e.preventDefault();e.stopPropagation();const d=e.dataTransfer.getData("text/bac");if(d&&d!==b)place(d,l,s,t);else c.classList.remove("over")}});
   B.querySelectorAll(".shelf").forEach(c=>{c.ondragover=e=>{if(e.dataTransfer.types.includes("text/bac")){e.preventDefault();c.classList.add("over")}};c.ondragleave=()=>c.classList.remove("over");c.ondrop=e=>{e.preventDefault();const d=e.dataTransfer.getData("text/bac");if(d)place(d,c.dataset.l)}});
@@ -1178,6 +1198,63 @@ function renderBins(){
   $("aF").oninput=e=>{const t=e.target.value.trim().toLowerCase(),its=new Set(inBin(cur).map(i=>i.id));$("aR").innerHTML=t?items().filter(i=>!its.has(i.id)&&(String(i.code)+" "+i.designation).toLowerCase().includes(t)).slice(0,8).map(i=>"<button class='btn' style='display:block;width:100%;text-align:left;margin-top:5px;white-space:normal' data-add='"+esc(i.id)+"'><b>"+esc(i.code)+"</b> "+esc(i.designation)+" <span class='hint'>"+esc(i.loc)+"</span></button>").join("")||"<p class='hint'>Aucun article.</p>":"";
     $("aR").querySelectorAll("[data-add]").forEach(x=>x.onclick=()=>edit((b,z)=>put(byId(x.dataset.add),b,z)))};
 }
+/* ============================================================
+   Contenu des bacs sur le plan
+   ============================================================ */
+const artName=i=>{const c=String(i.code||"").trim();return c&&c!=="—"?c:i.designation||"Sans code"};
+/* rack -> {n : articles, lv : étagère -> [{b : bac ou null, its}]} ; un seul calcul par modification */
+function contents(){
+  if(CIDX)return CIDX;const m=new Map(),ix=rackIndex(),by=new Map();
+  for(const i of items()){const q=matchLoc(i.loc,ix);if(q){if(!by.has(q.z.id))by.set(q.z.id,[]);by.get(q.z.id).push([i,q.level])}}
+  for(const z of ix){const l=by.get(z.id);if(!l)continue;const bs=managed(z.id)?allBins().filter(b=>b.rackId===z.id):[],lv=new Map();
+    for(const [i,le] of l){const b=bs.find(b=>b.id===i.binId)||null,k=b?b.levelId:le?le.id:"";if(!lv.has(k))lv.set(k,[]);let g=lv.get(k).find(g=>g.b===b);if(!g){g={b,its:[]};lv.get(k).push(g)}g.its.push(i)}
+    for(const g of lv.values())g.sort((a,b)=>(a.b?a.b.stack*10+a.b.slot:99)-(b.b?b.b.stack*10+b.b.slot:99));
+    m.set(z.id,{n:l.length,lv})}
+  return CIDX=m;
+}
+const shelves=z=>[...z.levels.map(l=>l.id).reverse(),""];
+const qte=i=>"× "+esc(i.qty??1);
+function contentHTML(z){
+  const c=contents().get(z.id);if(!c)return "<p class='hint'>Aucun article dans ce rack.</p>";let h="";
+  for(const l of shelves(z))if(c.lv.has(l)){h+="<h3>"+(l?"Étagère "+esc(l):"Sans étagère")+"</h3>";
+    for(const g of c.lv.get(l))h+="<button class='cb' data-b='"+esc(g.b?g.b.id:"")+"'>"+(g.b?"<span class='hint'>"+esc(g.b.name)+" · colonne "+(g.b.slot+1)+(g.b.stack?", hauteur "+(g.b.stack+1):"")+"</span>":managed(z.id)?"<span class='hint'>Sans bac</span>":"")+g.its.map(i=>"<div><span><code>"+esc(artName(i))+"</code> "+esc(i.designation||"")+"</span><span>"+qte(i)+"</span></div>").join("")+"</button>"}
+  return h;
+}
+function showTip(s,z){
+  const t=$("tip"),c=z&&z.type==="rack"&&!drag?contents().get(z.id):null;if(!c){t.style.display="none";return}
+  let left=12,h="<b>"+esc(z.id)+"</b> · "+c.n+" article"+(c.n>1?"s":"");
+  for(const l of shelves(z))for(const g of c.lv.get(l)||[])for(const i of g.its)if(left-->0)h+="<div class='ct'><i>"+esc(l||"–")+"</i><code>"+esc(artName(i))+"</code> "+esc(i.designation||"")+" "+qte(i)+"</div>";
+  if(left<0)h+="<div class='hint'>+ "+(-left)+" autres : cliquez le rack</div>";
+  if(t.dataset.h!==h){t.innerHTML=h;t.dataset.h=h}t.style.display="block";const W=$("wrap").getBoundingClientRect();
+  t.style.left=Math.max(4,s.x+16+t.offsetWidth>W.width?s.x-t.offsetWidth-12:s.x+16)+"px";t.style.top=Math.max(4,Math.min(s.y+12,W.height-t.offsetHeight-6))+"px";
+}
+cv.addEventListener("pointermove",e=>{if(e.pointerType!=="mouse")return;const s=evPos(e),f=floor();showTip(s,f&&hit(f,toPlan(s.x,s.y)))});
+cv.addEventListener("pointerleave",()=>showTip({x:0,y:0},null));cv.addEventListener("pointerdown",()=>showTip({x:0,y:0},null));
+/* --- liste de tous les articles rangés --- */
+function openList(){
+  binUI.rack=null;$("big").innerHTML="<div class='dh'><b>Articles rangés</b><input type='text' id='lsF' placeholder='Filtrer : code, désignation, rack…' style='width:260px'><button class='btn' data-x>Fermer</button></div><div style='overflow:auto;flex:1;min-height:200px;padding:0 16px 14px'><table class='tb'><thead><tr><th>Emplacement</th><th>Bac</th><th>Code</th><th>Désignation</th><th style='text-align:right'>Quantité</th></tr></thead><tbody id='lsB'></tbody></table><p class='hint' id='lsN'></p></div>";
+  $("lsF").oninput=listRows;$("big").querySelector("[data-x]").onclick=()=>$("big").close();listRows();$("big").showModal();
+}
+function listRows(){
+  const t=$("lsF").value.trim().toLowerCase(),rows=[];
+  for(const z of rackIndex().sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true}))){const c=contents().get(z.id);if(c)for(const l of shelves(z).reverse())for(const g of c.lv.get(l)||[])for(const i of g.its)rows.push({z,l,g,i})}
+  const total=items().length,f=rows.filter(r=>!t||(r.z.id+(r.l||"")+" "+(r.g.b?r.g.b.name:"")+" "+(r.i.code||"")+" "+(r.i.designation||"")).toLowerCase().includes(t));
+  $("lsB").innerHTML=f.slice(0,1000).map(r=>"<tr data-r='"+esc(r.z.id)+"' data-b='"+esc(r.g.b?r.g.b.id:"")+"'><td><b>"+esc(r.z.id+(r.l||""))+"</b></td><td>"+(r.g.b?esc(r.g.b.name):"<span class='hint'>—</span>")+"</td><td><code>"+esc(r.i.code||"—")+"</code></td><td>"+esc(r.i.designation||"")+"</td><td style='text-align:right'>"+esc(r.i.qty??1)+"</td></tr>").join("");
+  $("lsN").textContent=f.length+" article(s) affiché(s)"+(f.length>1000?" (les 1000 premiers)":"")+(total>rows.length?" · "+(total-rows.length)+" article(s) sans place sur le plan":"");
+  $("lsB").querySelectorAll("tr").forEach(r=>r.onclick=()=>openBins(r.dataset.r,r.dataset.b||null));
+}
+
+/* ============================================================
+   Verrouillage de tout le plan (les bacs et les articles restent modifiables)
+   ============================================================ */
+const allLocked=()=>{let n=0;for(const f of S.floors)for(const z of f.zones){n++;if(!z.locked)return false}return n>0};
+function updLock(){const l=allLocked(),b=$("bLock");b.textContent=l?"🔒 Tout déverrouiller":"🔓 Tout verrouiller";b.classList.toggle("on",l)}
+function toggleLock(){
+  const v=!allLocked();checkpoint();for(const f of S.floors)for(const z of f.zones)z.locked=v;save();refreshUI();draw();
+  toast(v?"Plan verrouillé sur tous les étages. Les bacs et les articles restent modifiables.":"Plan déverrouillé.");
+}
+function lockSel(v){checkpoint();for(const id of sel)zoneById(id).z.locked=v;save();refreshUI();draw()}
+
 /* --- recherche --- */
 function findIt(v){
   const t=v.trim().toLowerCase();if(!t)return;let r=rackIndex().find(z=>z.id.toLowerCase()===t),it=null;
@@ -1220,7 +1297,7 @@ $("drop").addEventListener("drop",e=>{e.preventDefault();$("drop").style.display
 
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function field(label,id,val,type="text",extra=""){return "<div class='row'><label>"+label+"</label><input id='"+id+"' type='"+type+"' value='"+esc(val)+"' "+extra+"></div>"}
-function refreshUI(){buildInsp();updUndo()}
+function refreshUI(){CIDX=null;buildInsp();updUndo();updLock()}
 function refreshAll(){buildFloors();refreshUI();draw()}
 function buildFloors(){
   const s=$("floorSel");s.innerHTML="";for(const f of S.floors){const o=document.createElement("option");o.value=f.id;o.textContent=f.name;o.selected=f.id===S.activeFloorId;s.appendChild(o)}
@@ -1242,7 +1319,9 @@ function buildInsp(){
     el.innerHTML="<h3>"+sel.size+" éléments</h3><div class='tools'>"+
       [["left","⇤ Gauche"],["cx","↔ Centre"],["right","Droite ⇥"],["top","⤒ Haut"],["cy","↕ Milieu"],["bottom","Bas ⤓"],["dx","Répartir H"],["dy","Répartir V"]].map(a=>"<button class='btn' data-a='"+a[0]+"'>"+a[1]+"</button>").join("")+
       "</div><div class='tools'><button class='btn' id='iDup'>Dupliquer</button><button class='btn' id='iDel' style='border-color:var(--bad)'>Supprimer</button></div>"+
-      ([...sel].some(id=>zoneById(id).z.type==="rack")?"<div class='tools'><button class='btn pri' id='iNum'>Renuméroter la sélection</button></div>":"");
+      ([...sel].some(id=>zoneById(id).z.type==="rack")?"<div class='tools'><button class='btn pri' id='iNum'>Renuméroter la sélection</button></div>":"")+
+      "<div class='tools'><button class='btn' id='iLk'>🔒 Verrouiller</button><button class='btn' id='iUl'>Déverrouiller</button></div>";
+    $("iLk").onclick=()=>lockSel(true);$("iUl").onclick=()=>lockSel(false);
     if($("iNum"))$("iNum").onclick=openNumber;
     el.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>alignSel(b.dataset.a));$("iDup").onclick=duplicateSel;$("iDel").onclick=deleteSel;return;
   }
@@ -1251,7 +1330,7 @@ function buildInsp(){
   const isR=z.type==="rack";
   let h="<h3>"+esc(kn)+"</h3>"+field("Nom","fLabel",z.label)+(isR?"":field("Identifiant","fId",z.id));
   if(isR){const nb=binsOf(z).length,ni=itemsOf(z.id).length;
-    h+="<div class='hint'>"+ni+" article(s) · "+nb+" bac(s). Renommer le rack met à jour l'emplacement de ses articles.</div><div class='tools'><button class='btn pri' id='iNext' title='Touche N'>＋ "+esc(nextName(splitName(z.id).p))+" à la suite</button><button class='btn' id='iBins'>Gérer les bacs</button></div>"}
+    h+="<div class='hint'>"+ni+" article(s) · "+nb+" bac(s). Renommer le rack met à jour l'emplacement de ses articles.</div><div class='tools'><button class='btn pri' id='iNext' title='Touche N'>＋ "+esc(nextName(splitName(z.id).p))+" à la suite</button><button class='btn' id='iBins'>Gérer les bacs</button></div>"+contentHTML(z)+(ni?"<h3>Propriétés</h3>":"")}
   h+="<div class='row'><label>Position X (m)</label><input id='fX' type='number' step='0.05' value='"+fm(z.x)+"'></div><div class='row'><label>Position Y (m)</label><input id='fY' type='number' step='0.05' value='"+fm(z.y)+"'></div>";
   h+="<div class='row'><label>Largeur (m)</label><input id='fW' type='number' step='0.05' value='"+fm(z.w)+"'></div><div class='row'><label>Profondeur (m)</label><input id='fH' type='number' step='0.05' value='"+fm(z.h)+"'></div>";
   h+="<div class='row'><label>Rotation (°)</label><input id='fR' type='number' step='15' value='"+z.rot+"'></div>";
@@ -1288,6 +1367,8 @@ function buildInsp(){
   $("iSwap").onclick=()=>upd(q=>{const c=center(q);[q.w,q.h]=[q.h,q.w];q.x=c.x-q.w/2;q.y=c.y-q.h/2});
   $("iDup").onclick=duplicateSel;$("iDel").onclick=deleteSel;
   if($("iUni"))$("iUni").onclick=uniform;
+  if(z.locked)el.querySelectorAll("input,select,button").forEach(q=>{if(!["fLock","iNext","iBins","iDup"].includes(q.id)&&!q.classList.contains("cb"))q.disabled=true});
+  el.querySelectorAll(".cb").forEach(q=>q.onclick=()=>openBins(z.id,q.dataset.b));
 }
 function refreshInspValues(){
   if(sel.size!==1||!$("fX"))return;const z=zoneById([...sel][0]);if(!z)return;const u=S.unitCm/100;
@@ -1373,7 +1454,7 @@ $("tDims").onclick=e=>{opt.dims=!opt.dims;e.target.classList.toggle("on",opt.dim
 $("gridSel").innerHTML=[1,2,5,10,20].map(g=>"<option value='"+g+"'>Grille "+g+" u</option>").join("");$("gridSel").value=opt.gridSize;
 $("gridSel").onchange=e=>{opt.gridSize=+e.target.value;save();draw()};
 $("zIn").onclick=()=>zoomBy(1.25);$("zOut").onclick=()=>zoomBy(0.8);$("zFit").onclick=()=>{fit();draw()};
-$("bSerie").onclick=openSerie;$("bNum").onclick=openNumber;
+$("bLock").onclick=toggleLock;$("bList").onclick=openList;$("bSerie").onclick=openSerie;$("bNum").onclick=openNumber;
 $("bBins").onclick=()=>{const o=sel.size===1?zoneById([...sel][0]).z:null;const r=o&&o.type==="rack"?o:floor().zones.find(z=>z.type==="rack");if(!r){toast("Ajoutez d'abord un rack.");return}openBins(r.id)};
 $("mL").onclick=()=>$("left").classList.toggle("open");$("mR").onclick=()=>$("right").classList.toggle("open");
 $("wrap").addEventListener("pointerdown",()=>{$("left").classList.remove("open");$("right").classList.remove("open")},true);
@@ -1389,7 +1470,7 @@ function renderPNG(scale=2){
   const f=floor(),d=dims(f);
   const k=3,cw=Math.round(d.w*k+80),ch=Math.round(d.h*k+90),c=document.createElement("canvas");c.width=cw*1;c.height=ch*1;
   const x=c.getContext("2d");x.fillStyle="#ffffff";x.fillRect(0,0,cw,ch);
-  const sv={k:view.k,ox:view.ox,oy:view.oy};view.k=k;view.ox=40;view.oy=50;draw(x,true);view.k=sv.k;view.ox=sv.ox;view.oy=sv.oy;return c;
+  const sv={k:view.k,ox:view.ox,oy:view.oy};view.k=k;view.ox=40;view.oy=50;x.noBadge=true;draw(x,true);view.k=sv.k;view.ox=sv.ox;view.oy=sv.oy;return c;
 }
 function svgPlan(){
   const f=floor(),d=dims(f),k=4,pad=30;let s="";
