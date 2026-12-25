@@ -8,9 +8,13 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Choisir les outils Apple les plus récents (Liquid Glass)
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -viE "beta|rc" | sort -V | tail -1)
+          sudo xcode-select -s "$X/Contents/Developer"; xcodebuild -version
       - name: Tester les bacs et le rangement
         run: swiftc -o /tmp/bins ios-native/MetifabNative/{BinMove,Models,Memo}.swift tools/bin-test/main.swift && /tmp/bins
       - name: Tester la connexion PC
