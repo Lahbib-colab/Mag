@@ -12,7 +12,7 @@ struct MetifabNativeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            Group { if ProcessInfo.processInfo.environment["CAP"] != nil { SettingsView() } else { RootView() } }
                 .environmentObject(store)
                 .environmentObject(nav)
                 .environmentObject(settings)

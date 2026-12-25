@@ -73,11 +73,12 @@ struct SettingsView: View {
     @EnvironmentObject var link: PCLink
     @EnvironmentObject var printer: NiimbotPrinter
     @Environment(\.dismiss) var dismiss
-    @State private var query = ""
+    @State private var path: [SettingsPage] = (ProcessInfo.processInfo.environment["CAP_PAGE"].flatMap { SettingsPage(rawValue: $0) }).map { [$0] } ?? []
+    @State private var query = ProcessInfo.processInfo.environment["CAP_QUERY"] ?? ""
     @State private var showNiimbot = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Form {
                 if query.trimmingCharacters(in: .whitespaces).isEmpty { sections } else { results }
             }
