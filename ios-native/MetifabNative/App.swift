@@ -7,6 +7,8 @@ struct MetifabNativeApp: App {
     @StateObject private var settings = Settings()
     @StateObject private var odoo = Odoo()
     @StateObject private var printer = NiimbotPrinter()
+    @StateObject private var link = PCLink()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +18,8 @@ struct MetifabNativeApp: App {
                 .environmentObject(settings)
                 .environmentObject(odoo)
                 .environmentObject(printer)
+                .environmentObject(link)
+                .onChange(of: phase) { _, p in if p != .inactive { link.scene(active: p == .active) } }
                 .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accent)
         }

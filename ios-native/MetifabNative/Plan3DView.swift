@@ -229,7 +229,7 @@ struct Plan3DView: View {
     private func addElement(_ k: FurnitureKind, wall chosen: WallSeg? = nil) {
         guard let f = store.activeFloor else { return }
         let prefix = k.type == "rack" ? "R" : k.name.prefix(3).uppercased().folding(options: .diacriticInsensitive, locale: .current)
-        let id = store.newZoneId(prefix: prefix)
+        let id = k.type == "rack" ? store.nextRackName() : store.newZoneId(prefix: prefix)
         let sc = 10 / max(1, settings.unitCm)
         var w = Double(k.w) * sc, h = Double(k.h) * sc
         if k.type == "stairs" { let n = (settings.ceilingM * 100 / 17).rounded(.up); w = 140 / settings.unitCm; h = (n * 28 / settings.unitCm).rounded() }

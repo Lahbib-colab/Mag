@@ -72,6 +72,7 @@ dialog.big[open]{display:flex;flex-direction:column}
 <body>
 <header>
   <h1>Metifab <span>· Éditeur de plan</span></h1>
+  <span id="linkS" class="btn" style="display:none;cursor:default"></span>
   <button class="btn mob" id="mL">☰ Éléments</button>
   <button class="btn pri" id="bOpen">⇩ Importer…</button>
   <button class="btn" id="bSample">Exemple</button>
@@ -186,8 +187,88 @@ function undo(){if(!undoSt.length)return;redoSt.push(snap());restore(undoSt.pop(
 function redo(){if(!redoSt.length)return;undoSt.push(snap());restore(redoSt.pop());updUndo();save()}
 function updUndo(){$("bUndo").disabled=!undoSt.length;$("bRedo").disabled=!redoSt.length}
 
-function save(){try{localStorage.setItem("metifab-web-plan",JSON.stringify({raw:S.raw,floors:S.floors,a:S.activeFloorId,unitCm:S.unitCm,opt}))}catch(e){}}
+function save(){if(LINK){saveOpt();linkTouch();return}try{localStorage.setItem("metifab-web-plan",JSON.stringify({raw:S.raw,floors:S.floors,a:S.activeFloorId,unitCm:S.unitCm,opt}))}catch(e){}}
 function load(){try{const o=JSON.parse(localStorage.getItem("metifab-web-plan")||"null");if(o&&o.floors&&o.floors.length){S.raw=o.raw||S.raw;S.floors=o.floors;S.activeFloorId=o.a;S.unitCm=o.unitCm||10;Object.assign(opt,o.opt||{});return true}}catch(e){}return false}
+
+/* ============================================================
+   Liaison directe avec l'iPhone : la page est servie par l'app (Réglages > Éditer le plan depuis un PC)
+   ============================================================ */
+const LINK=!!window.METIFAB_LINK;
+let lk={code:"",rev:null,dirty:false,busy:false,sent:"",t:0,ask:false};
+function saveOpt(){try{localStorage.setItem("metifab-opt",JSON.stringify(opt))}catch(e){}}
+function linkStatus(t,c){const e=$("linkS");e.style.display="inline-block";e.textContent="● "+t;e.style.color=c}
+const linkBody=()=>{const o=JSON.parse(backupJSON());delete o.activeFloorId;return JSON.stringify(o)};
+async function linkCall(path,o={}){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),20000);
+  try{const r=await fetch(path,{method:o.body?"POST":"GET",body:o.body,cache:"no-store",signal:c.signal,headers:Object.assign({"X-Metifab-Code":lk.code},o.base?{"X-Base-Rev":o.base}:{})});
+    let j={};try{j=await r.json()}catch(e){}return {s:r.status,j}}
+  catch(e){return {s:0,j:{}}}finally{clearTimeout(t)}
+}
+function linkStart(){
+  try{Object.assign(opt,JSON.parse(localStorage.getItem("metifab-opt")||"{}"));lk.code=sessionStorage.getItem("metifab-code")||""}catch(e){}
+  S.floors=[normFloor({id:"_",name:"…",zones:[]})];S.activeFloorId="_";buildFloors();linkStatus("Connexion…","var(--warn)");
+  if(lk.code)linkLoad(true);else linkCode();setInterval(linkPoll,2000);
+}
+function linkCode(msg){
+  lk.ask=true;lk.rev=null;$("dlgT").textContent="Connexion à l'iPhone";const o=$("dlgO");
+  o.innerHTML="<p class='hint' style='margin:0'>Saisissez le code à 6 chiffres affiché dans l'app Metifab.</p><input type='text' id='lkC' inputmode='numeric' maxlength='6' autocomplete='off' style='font-size:26px;letter-spacing:8px;text-align:center'><p class='err' id='lkE' style='margin:0'></p><button class='btn pri' id='lkG'>Se connecter</button>";
+  $("lkE").textContent=msg||"";const go=()=>{lk.code=$("lkC").value.replace(/\D/g,"");if(lk.code.length!==6){$("lkE").textContent="Le code comporte 6 chiffres.";return}linkLoad(true)};
+  $("lkG").onclick=go;$("lkC").onkeydown=e=>{if(e.key==="Enter")go()};$("dlgC").style.display="none";$("dlg").oncancel=e=>e.preventDefault();if(!$("dlg").open)$("dlg").showModal();$("lkC").focus();
+}
+function linkDialogEnd(){lk.ask=false;$("dlgC").style.display="";$("dlg").oncancel=null;if($("dlg").open)$("dlg").close()}
+function linkApply(j,first){
+  S.raw=Object.assign({},j.data);delete S.raw.floors;delete S.raw.activeFloorId;S.floors=j.data.floors.map(normFloor);S.unitCm=j.unitCm||10;
+  if(!S.floors.some(f=>f.id===S.activeFloorId)){S.activeFloorId=S.floors.some(f=>f.id===j.data.activeFloorId)?j.data.activeFloorId:S.floors[0].id;first=true}
+  lk.rev=j.rev;lk.dirty=false;lk.sent=linkBody();undoSt=[];redoSt=[];sel=new Set([...sel].filter(id=>zoneById(id)));if(first)fit();refreshAll();
+}
+async function linkLoad(first){
+  const r=await linkCall("/api/plan");
+  if(r.s===200){try{sessionStorage.setItem("metifab-code",lk.code)}catch(e){}if(lk.ask)linkDialogEnd();linkApply(r.j,first);linkStatus("iPhone connecté","var(--ok)");return true}
+  if(r.s===401)linkCode(first&&!lk.ask?"":"Code incorrect. Vérifiez celui affiché sur l'iPhone.");
+  else if(lk.ask)$("lkE").textContent="iPhone injoignable. L'app doit rester ouverte à l'écran.";
+  else linkStatus("iPhone déconnecté","var(--bad)");
+  return false;
+}
+function linkTouch(){if(!lk.rev)return;lk.dirty=true;clearTimeout(lk.t);lk.t=setTimeout(linkPush,600)}
+async function linkPush(){
+  if(lk.busy||lk.ask||!lk.dirty)return;if(drag){lk.t=setTimeout(linkPush,400);return}
+  const b=linkBody();if(b===lk.sent){lk.dirty=false;return}
+  lk.busy=true;linkStatus("Envoi…","var(--warn)");const r=await linkCall("/api/plan",{body:b,base:lk.rev});lk.busy=false;
+  if(r.s===200){lk.rev=r.j.rev;lk.sent=b;lk.dirty=linkBody()!==b;linkStatus("iPhone à jour","var(--ok)");if(lk.dirty)linkTouch()}
+  else if(r.s===409)linkConflict();
+  else if(r.s===401)linkCode("Le code a changé sur l'iPhone.");
+  else if(r.s===0)linkStatus("iPhone déconnecté : modifications en attente","var(--bad)");
+  else{linkStatus("Non envoyé","var(--bad)");toast(r.j.error||"Envoi refusé par l'iPhone.")}
+}
+/* Modifié des deux côtés : on demande, rien n'est écrasé en silence. */
+function linkConflict(){
+  lk.ask=true;linkStatus("À vérifier","var(--warn)");$("dlgT").textContent="Le plan a aussi changé sur l'iPhone";const o=$("dlgO");o.innerHTML="<p class='hint' style='margin:0'>Quel plan garder ? Les quantités et les articles de l'iPhone sont conservés dans les deux cas.</p>";
+  const add=(t,fn)=>{const b=document.createElement("button");b.className="btn";b.textContent=t;b.onclick=async()=>{linkDialogEnd();await fn()};o.appendChild(b)};
+  add("Garder le plan du PC",async()=>{const r=await linkCall("/api/plan");if(r.s!==200){linkStatus("iPhone déconnecté : modifications en attente","var(--bad)");return}
+    const mine=JSON.parse(backupJSON()),m=keepArticles(mine,r.j.data);S.raw=m;delete S.raw.floors;lk.rev=r.j.rev;lk.sent="";lk.dirty=true;refreshAll();await linkPush()});
+  add("Garder le plan de l'iPhone",()=>linkLoad(false));
+  $("dlgC").style.display="none";$("dlg").oncancel=e=>e.preventDefault();if($("dlg").open)$("dlg").close();$("dlg").showModal();
+}
+async function linkPoll(){
+  if(lk.busy||lk.ask||!lk.code)return;
+  if(!lk.rev){linkLoad(true);return}
+  if(lk.dirty){linkPush();return}
+  const r=await linkCall("/api/rev");if(lk.busy||lk.ask)return;
+  if(r.s===401){linkCode("Le code a changé sur l'iPhone.");return}
+  if(r.s!==200){linkStatus("iPhone déconnecté","var(--bad)");return}
+  const typing=/^(input|select|textarea)$/i.test(document.activeElement?.tagName||"")&&document.activeElement.id!=="find";
+  if(r.j.rev!==lk.rev&&!lk.dirty&&!drag&&!typing&&!$("dlg").open&&!$("big").open)await linkLoad(false);else linkStatus(r.j.rev===lk.rev?"iPhone à jour":"Changement sur l'iPhone…",r.j.rev===lk.rev?"var(--ok)":"var(--warn)");
+}
+/* Plan venant de `o`, articles venant de `base` (iPhone) : seuls l'emplacement et le bac suivent le nouveau plan. */
+function keepArticles(o,base){
+  const key=i=>String(i.code||"").trim().toLowerCase(),real=i=>key(i)&&key(i)!=="—",src=Array.isArray(o.items)?o.items:[],out=JSON.parse(JSON.stringify(base.items||[])),used=new Set();
+  for(const it of out){const m=src.find(x=>!used.has(x)&&(real(it)?key(x)===key(it):x.id===it.id&&!real(x)));if(m){used.add(m);it.loc=m.loc;if(m.binId)it.binId=m.binId;else delete it.binId}}
+  let n=Math.max(num(o.idCounter,1),num(base.idCounter,1),1,...out.map(i=>num(i.id)+1));
+  for(const x of src)if(!used.has(x)){const c=Object.assign({},x);if(out.some(i=>i.id===c.id))c.id=n;n=Math.max(n,num(c.id)+1);out.push(c)}
+  const bins=Array.isArray(o.bins)?o.bins:[],ids=new Set(bins.map(b=>b.id));for(const i of out)if(i.binId&&!ids.has(i.binId))delete i.binId;
+  const bk=new Map();for(const e of [...(Array.isArray(base.bank)?base.bank:[]),...(Array.isArray(o.bank)?o.bank:[])])if(e&&e.code)bk.set(key(e),e);
+  return Object.assign({},base,o,{items:out,bins,binRacks:o.binRacks||[],bank:[...bk.values()],idCounter:n});
+}
 
 function sampleData(){
   const zones=[{id:"_rdc-room",label:"Pièce",type:"room",x:6,y:6,w:338,h:288,isPerimeter:true}];
@@ -200,6 +281,7 @@ function sampleData(){
     activeFloorId:"rdc",items:[],idCounter:1};
 }
 function applyData(o){
+  if(LINK)o=keepArticles(o,S.raw);
   let fl=Array.isArray(o.floors)?o.floors:[];
   if(!fl.length&&Array.isArray(o.mapZones)&&o.mapZones.length)fl=[{id:"sous-sol",name:"Sous-sol",zones:o.mapZones}];
   if(!fl.length)throw new Error("Aucun plan trouvé dans ce fichier.");
@@ -1280,8 +1362,8 @@ function importMenu(){
 $("bOpen").onclick=importMenu;
 function dropFile(f){const n=f.name.toLowerCase();if(f.type.startsWith('image/'))setBg(f);else if(/\.(csv|txt)$/.test(n))readText(f,t=>{try{importCSV(t)}catch(e){toast(e.message)}});else readFile(f)}
 function readFile(file){const r=new FileReader();r.onload=()=>{try{applyData(JSON.parse(r.result));toast("Sauvegarde chargée : "+S.floors.length+" étage(s).")}catch(err){toast("Fichier illisible : "+err.message)}};r.readAsText(file)}
-$("bSample").onclick=()=>{if(S.floors.length&&!confirm("Remplacer le plan actuel par l'exemple ?"))return;applyData(sampleData())};
-$("bNew").onclick=()=>{if(!confirm("Créer un plan vide ? (le plan actuel sera remplacé)"))return;
+$("bSample").onclick=()=>{if(S.floors.length&&!confirm("Remplacer le plan actuel"+(LINK?" de l'iPhone":"")+" par l'exemple ?"))return;applyData(sampleData())};
+$("bNew").onclick=()=>{if(!confirm("Créer un plan vide ? (le plan actuel"+(LINK?" de l'iPhone":"")+" sera remplacé)"))return;
   applyData({floors:[{id:"rdc",name:"Rez-de-chaussée",width:410,height:420,zones:[{id:"_rdc-room",label:"Pièce",type:"room",x:6,y:6,w:398,h:408,isPerimeter:true}]}],activeFloorId:"rdc",items:[],idCounter:1})};
 $("bUndo").onclick=undo;$("bRedo").onclick=redo;
 $("tSnap").onclick=e=>{opt.snap=!opt.snap;e.target.classList.toggle("on",opt.snap);save()};
@@ -1336,6 +1418,7 @@ function svgPlan(){
 $("exportSel").onchange=e=>{
   const v=e.target.value;e.target.value="";if(!v)return;const f=floor();
   if(v==="json")download("sauvegarde-metifab.json",new Blob([backupJSON()],{type:"application/json"}));
+  if(v==="copy"&&!navigator.clipboard){toast("Copie impossible ici : utilisez « Sauvegarde JSON ».");return}
   if(v==="copy"){navigator.clipboard.writeText(backupJSON()).then(()=>toast("JSON copié dans le presse-papiers."),()=>toast("Copie impossible : utilisez l'export fichier."))}
   if(v==="png")renderPNG().toBlob(b=>download("plan-"+f.id+".png",b),"image/png");
   if(v==="svg")download("plan-"+f.id+".svg",new Blob([svgPlan()],{type:"image/svg+xml"}));
@@ -1347,11 +1430,11 @@ new ResizeObserver(resize).observe($("wrap"));
 
 /* ---- démarrage ---- */
 buildPalette();
-if(!load())applyData(sampleData());else{buildFloors();fit()}
+if(LINK)linkStart();else if(!load())applyData(sampleData());else{buildFloors();fit()}
 ["tSnap","tObj","tGrid","tDims"].forEach((id,i)=>$(id).classList.toggle("on",[opt.snap,opt.obj,opt.grid,opt.dims][i]));
 $("gridSel").value=opt.gridSize;
 resize();refreshUI();updUndo();
-window.addEventListener("beforeunload",save);
+window.addEventListener("beforeunload",e=>{if(LINK){if(lk.dirty){e.preventDefault();e.returnValue=""}}else save()});
 </script>
 </body>
 </html>

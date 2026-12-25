@@ -9,6 +9,8 @@ targets:
     platform: iOS
     sources:
       - path: MetifabNative
+      - path: ../docs/plan-editor.html
+        buildPhase: resources
     info:
       path: Config/Info.plist
       properties:
@@ -16,12 +18,12 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        NSLocalNetworkUsageDescription: "Se connecter à votre serveur Odoo sur le réseau local."
+        NSLocalNetworkUsageDescription: "Se connecter à votre serveur Odoo et éditer le plan depuis un PC sur le réseau local."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.metifab.native
-        MARKETING_VERSION: "3.9.0"
-        CURRENT_PROJECT_VERSION: "50"
+        MARKETING_VERSION: "3.10.0"
+        CURRENT_PROJECT_VERSION: "51"
         SWIFT_VERSION: "5.9"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES

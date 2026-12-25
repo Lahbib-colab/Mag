@@ -30,6 +30,7 @@ Workflow : `Build iOS native IPA` → artefact `MetifabNative-<version>-build<nu
 
 - **Utilisation locale** : télécharger le fichier et l'ouvrir dans Chrome, Edge ou Firefox.
 - **En ligne** : <https://lahbib-colab.github.io/Mag/docs/plan-editor.html>
+- **En direct avec l'iPhone (Wi-Fi ou USB)** : dans l'app, Réglages > Éditer le plan depuis un PC. L'iPhone sert l'éditeur sur le réseau local ; ouvrir l'adresse affichée dans le navigateur du PC et saisir le code. Le plan se synchronise dans les deux sens, sans passer par Internet. L'app doit rester ouverte. La liaison n'est pas chiffrée (HTTP local) : à utiliser sur un réseau de confiance.
 - **Import** (bouton « Importer… » ou glisser-déposer) : sauvegarde JSON (remplacer ou ajouter ses étages), JSON collé, adresse URL, éléments depuis un CSV (`id;label;type;x;y;w;h;rot` en mètres), image de fond à décalquer.
 - **Import / export** : l'import lit `sauvegarde-metifab.json` (export de l'app ou de la PWA). « Exporter > Sauvegarde JSON » produit le même format, à réimporter dans l'app. Le plan, les bacs et l'emplacement des articles sont modifiés ; tout le reste du fichier est conservé tel quel. Exports PNG, SVG et impression PDF aussi.
 - **Fonctions** : étages, pièces, racks (même dimension, accolés, plaqués aux murs, allées égales), portes, fenêtres, quais et monte-charge accrochés aux murs, cotes, aimantation, annuler/rétablir, enregistrement automatique dans le navigateur.

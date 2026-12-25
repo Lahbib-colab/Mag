@@ -755,7 +755,7 @@ struct Plan2DView: View {
     private func addZone(type: String, label: String, w: Double, h: Double, wall: WallSeg? = nil) {
         guard let f = store.activeFloor else { return }
         let prefix: String = type == "rack" ? "R" : label.prefix(3).uppercased().folding(options: .diacriticInsensitive, locale: .current)
-        let id = store.newZoneId(prefix: prefix)
+        let id = type == "rack" ? store.nextRackName() : store.newZoneId(prefix: prefix)
         let k = 10 / max(1, settings.unitCm)               // les tailles du catalogue sont en unités de 10 cm
         var w = w * k, h = h * k
         if type == "stairs" {                              // marche ≤ 17 cm, giron 28 cm, largeur 1,40 m

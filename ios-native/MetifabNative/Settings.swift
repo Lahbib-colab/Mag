@@ -75,6 +75,9 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
+                    NavigationLink { PCLinkView() } label: { Label("Éditer le plan depuis un PC", systemImage: "desktopcomputer") }
+                } footer: { Text("En direct par Wi-Fi ou par câble, sans fichier à transférer.") }
+                Section {
                     NavigationLink { OdooSettingsView() } label: { Label("Connexion Odoo", systemImage: "link") }
                 } header: { Text("Stock réel") } footer: { Text("Lit le stock Odoo et consomme les articles (sortie, ordre de fabrication, inventaire).") }
                 Section {

@@ -8,13 +8,15 @@ struct ZoneMatch {
 }
 
 final class Store: ObservableObject {
-    @Published var items: [Item] = [] { didSet { scheduleSave() } }
-    @Published var floors: [Floor] = [] { didSet { scheduleSave() } }
+    /// Change à chaque modification du contenu (synchronisation avec l'éditeur PC).
+    private(set) var contentRev = 0
+    @Published var items: [Item] = [] { didSet { contentRev += 1; scheduleSave() } }
+    @Published var floors: [Floor] = [] { didSet { contentRev += 1; scheduleSave() } }
     @Published var activeFloorId: String = "" { didSet { scheduleSave() } }
-    @Published var bank: [String: BankEntry] = [:] { didSet { scheduleSave() } }
-    @Published var bins: [Bin] = [] { didSet { scheduleSave() } }
+    @Published var bank: [String: BankEntry] = [:] { didSet { contentRev += 1; scheduleSave() } }
+    @Published var bins: [Bin] = [] { didSet { contentRev += 1; scheduleSave() } }
     /// Racks dont les bacs sont gérés à la main (sinon : 5 bacs automatiques par étagère).
-    @Published var binRacks: Set<String> = [] { didSet { scheduleSave() } }
+    @Published var binRacks: Set<String> = [] { didSet { contentRev += 1; scheduleSave() } }
     static let binSlots = 5, binMaxStack = 3
     private var idCounter = 1
     private var saveWork: DispatchWorkItem?
@@ -60,6 +62,15 @@ final class Store: ObservableObject {
         bins = f.bins; binRacks = Set(f.binRacks)
         if !f.bank.isEmpty { bank = Dictionary(f.bank.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b }) }
         activeFloorId = floors.contains(where: { $0.id == f.activeFloorId }) ? (f.activeFloorId ?? floors[0].id) : (floors.first?.id ?? "")
+    }
+
+    /// Plan reçu de l'éditeur PC : tout le contenu est remplacé, l'étage affiché ne change pas.
+    func applyRemote(_ f: StoreFile) {
+        var g = f
+        g.activeFloorId = activeFloorId
+        if f.bank.isEmpty { bank = [:] }
+        undoStack.removeAll(); redoStack.removeAll(); canUndo = false; canRedo = false
+        apply(g)
     }
 
     private func scheduleSave() {
@@ -372,6 +383,17 @@ final class Store: ObservableObject {
         checkpoint()
         guard let fi = floors.firstIndex(where: { $0.id == floorId }) else { return }
         floors[fi].zones.removeAll { $0.id == id }
+    }
+    /// Rack suivant de la dernière lettre utilisée : A01, A02… ; B01 est suivi de B02.
+    func nextRackName() -> String {
+        let last = floors.flatMap { $0.zones }.last { $0.isRack && $0.id.last?.isNumber == true }?.id ?? ""
+        var p = last
+        while let c = p.last, c.isNumber { p.removeLast() }
+        if p.isEmpty { p = "A" }
+        let nums = allRacks.compactMap { r -> Int? in r.zone.id.hasPrefix(p) ? Int(r.zone.id.dropFirst(p.count)) : nil }
+        var n = (nums.max() ?? 0) + 1
+        while rackIdExists(p + String(format: "%02d", n)) { n += 1 }
+        return p + String(format: "%02d", n)
     }
     func newZoneId(prefix: String) -> String {
         var n = 1
