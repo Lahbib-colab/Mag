@@ -1054,8 +1054,8 @@ struct SceneBuilder {
     private static var labelCache: [String: UIImage] = [:]
 
     /// Étiquette du bac : « CODE ARTICLE », code-barres Code 128 lisible, code en gros.
-    static func labelImage(_ code: String, extra: Int = 0) -> UIImage {
-        let key = "\(code)|\(extra)"
+    static func labelImage(_ code: String, extra: Int = 0, loc: String = "") -> UIImage {
+        let key = "\(code)|\(extra)|\(loc)"
         if let i = labelCache[key] { return i }
         let w: CGFloat = 640, h = (w * CGFloat(CrateData.labelH / CrateData.labelW)).rounded()
         var bars: UIImage?
@@ -1067,6 +1067,19 @@ struct SceneBuilder {
         let img = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: fmt).image { ctx in
             let g = ctx.cgContext
             UIColor(white: 0.97, alpha: 1).setFill(); g.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            if !loc.isEmpty {      // en itinéraire : code en haut, emplacement en blanc sur bandeau bleu
+                func fit(_ t: String, _ r: CGRect, _ color: UIColor, _ weight: UIFont.Weight) {
+                    let at: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: r.height * 0.92, weight: weight), .foregroundColor: color]
+                    let z = (t as NSString).size(withAttributes: at), k = min(1, r.width / max(1, z.width))
+                    g.saveGState(); g.translateBy(x: r.midX - z.width * k / 2, y: r.midY - z.height / 2); g.scaleBy(x: k, y: 1)
+                    (t as NSString).draw(at: .zero, withAttributes: at)
+                    g.restoreGState()
+                }
+                routeBlue.setFill(); g.fill(CGRect(x: 0, y: h * 0.54, width: w, height: h * 0.46))
+                fit(code, CGRect(x: 20, y: h * 0.03, width: w - 40, height: h * 0.49), .black, .bold)
+                fit(loc + (extra > 0 ? "  +\(extra)" : ""), CGRect(x: 20, y: h * 0.56, width: w - 40, height: h * 0.42), .white, .heavy)
+                return
+            }
             let orange = UIColor(red: 0.85, green: 0.35, blue: 0.0, alpha: 1)
             let small: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: h * 0.15, weight: extra > 0 ? .heavy : .medium), .foregroundColor: extra > 0 ? orange : UIColor.black]
             ((extra > 0 ? "+\(extra) ARTICLE\(extra > 1 ? "S" : "")" : "CODE ARTICLE") as NSString).draw(at: CGPoint(x: 24, y: h * 0.10), withAttributes: small)
@@ -1108,16 +1121,38 @@ struct SceneBuilder {
         return g
     }
 
-    /// Pastille orange de localisation au-dessus du bac ciblé.
-    static func tagImage(_ text: String) -> UIImage {
-        let size = CGSize(width: 480, height: 138)
+    /// Pastille bleue de localisation au-dessus du bac ciblé.
+    static func tagImage(_ code: String, loc: String) -> UIImage {
+        let size = CGSize(width: 480, height: 216)
         return UIGraphicsImageRenderer(size: size).image { _ in
-            UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1).setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 44).fill()
-            let ps = NSMutableParagraphStyle(); ps.alignment = .center
-            let attrs: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 72, weight: .heavy), .foregroundColor: UIColor.white, .paragraphStyle: ps]
-            (text as NSString).draw(in: CGRect(x: 10, y: 24, width: size.width - 20, height: 90), withAttributes: attrs)
+            routeBlue.setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 48).fill()
+            func line(_ t: String, _ y: CGFloat, _ fs: CGFloat, _ w: UIFont.Weight) {
+                var f = fs
+                while f > 24, (t as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: f, weight: w)]).width > size.width - 40 { f -= 2 }
+                let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: f, weight: w), .foregroundColor: UIColor.white]
+                let z = (t as NSString).size(withAttributes: a)
+                (t as NSString).draw(at: CGPoint(x: (size.width - z.width) / 2, y: y - z.height / 2), withAttributes: a)
+            }
+            if loc.isEmpty { line(code, 108, 84, .heavy) } else { line(loc, 66, 88, .heavy); line(code, 156, 60, .semibold) }
         }
+    }
+    static let routeBlue = UIColor(red: 0.04, green: 0.40, blue: 1.0, alpha: 1)
+
+    /// Liseré bleu : les 12 arêtes autour du bac visé, qui garde sa couleur.
+    private func addOutline(to parent: SCNNode, center: SCNVector3, size: (w: CGFloat, h: CGFloat, d: CGFloat), thick t: CGFloat) {
+        let m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = SceneBuilder.routeBlue
+        let o = SCNNode(); o.position = center
+        func edge(_ w: CGFloat, _ h: CGFloat, _ d: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) {
+            let b = SCNBox(width: w, height: h, length: d, chamferRadius: t * 0.3); b.materials = [m]
+            let n = SCNNode(geometry: b); n.position = v3(x, y, z); n.castsShadow = false; o.addChildNode(n)
+        }
+        for a in [CGFloat(-0.5), 0.5] { for b in [CGFloat(-0.5), 0.5] {
+            edge(size.w + t, t, t, 0, a * size.h, b * size.d)
+            edge(t, size.h + t, t, a * size.w, 0, b * size.d)
+            edge(t, t, size.d + t, a * size.w, b * size.h, 0)
+        } }
+        parent.addChildNode(o)
     }
 
     private func put(_ n: SCNNode, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat, to p: SCNNode) { n.position = v3(x, y, z); p.addChildNode(n) }
@@ -1403,9 +1438,8 @@ struct SceneBuilder {
             var perLevel: [Int: [CartonSpec]] = [:]
             for s in cartons[z.id] ?? [] { perLevel[min(s.level, n - 1), default: []].append(s) }
             let binG = crateGeometry(pbr(UIColor(red: 0.42, green: 0.435, blue: 0.455, alpha: 1), metal: 0, rough: 0.62))
-            let hotM = pbr(UIColor(red: 1, green: 0.6, blue: 0.15, alpha: 1), metal: 0, rough: 0.5, emissive: hl)
-            hotM.emission.intensity = 0.55
-            let hotG = crateGeometry(hotM)
+            // Itinéraire ou destination affichés : les étiquettes montrent aussi l'emplacement
+            let guiding = highlight != nil || !legs.isEmpty
             let slot = (L - 2 * post - 0.4) / 5      // 1800 mm : 5 bacs de 300 mm côte à côte
             // Bac 400×300 : le petit côté (poignée + étiquette) fait face à l'allée
             let bw = slot * 0.94, bd = min(bw * 4 / 3, D - 2 * beamT - 0.4)
@@ -1432,13 +1466,14 @@ struct SceneBuilder {
                     let sp = cell.sp
                     let isHi = sp?.hl ?? false
                     let sx = bw / CGFloat(CrateData.width), sy = bh / CGFloat(CrateData.height), sz = bd / CGFloat(CrateData.depth)
-                    let crate = SCNNode(geometry: isHi ? hotG : binG)
+                    let crate = SCNNode(geometry: binG)
                     crate.scale = v3(sx, sy, sz)
                     crate.position = v3(x, baseY, zc)
                     bc.addChildNode(crate)
                     if let sp = sp {
                         let lm = SCNMaterial(); lm.lightingModel = .physicallyBased
-                        lm.diffuse.contents = SceneBuilder.labelImage(sp.code, extra: sp.extra)
+                        lm.diffuse.contents = SceneBuilder.labelImage(sp.code, extra: sp.extra, loc: guiding ? sp.loc : "")
+                        if guiding { lm.lightingModel = .constant }      // lisible même à l'ombre
                         lm.roughness.contents = 0.8; lm.metalness.contents = 0.0
                         lm.diffuse.mipFilter = .linear; lm.diffuse.maxAnisotropy = 8
                         for sd in (sides.back ? [sgn, -sgn] : [sgn]) {
@@ -1452,20 +1487,16 @@ struct SceneBuilder {
                     }
                     guard let sp = sp else { continue }
                     if isHi {
-                        let halo = box(bw * 1.1, bh * 1.25, bd * 1.06, pbr(hl, rough: 0.5, emissive: hl, alpha: 0.28), chamfer: 0.3)
-                        halo.position = v3(x, baseY + bh / 2, zc)
-                        if let hm = halo.geometry?.firstMaterial { hm.writesToDepthBuffer = false
-                            halo.runAction(.repeatForever(.customAction(duration: 1.2) { _, t in hm.transparency = 0.35 + 0.35 * CGFloat(0.5 + 0.5 * sin(Double(t) / 1.2 * 2 * .pi)) })) }
-                        bc.addChildNode(halo)
-                        let tagImg = SceneBuilder.tagImage(sp.loc.isEmpty ? sp.code : sp.loc)
+                        addOutline(to: bc, center: v3(x, baseY + bh / 2 + 0.04, zc), size: (bw + 0.14, bh + 0.14, bd + 0.14), thick: max(0.1, bw * 0.04))
+                        let tagImg = SceneBuilder.tagImage(sp.code, loc: sp.loc)
                         let tagW = min(16, L * 0.45)
-                        let tp = SCNPlane(width: tagW, height: tagW * 0.2875)
+                        let tp = SCNPlane(width: tagW, height: tagW * 0.45)
                         let tm = SCNMaterial(); tm.lightingModel = .constant; tm.diffuse.contents = tagImg
                         tm.readsFromDepthBuffer = false; tm.writesToDepthBuffer = false
                         tp.materials = [tm]
                         let tn = SCNNode(geometry: tp)
                         tn.renderingOrder = 300
-                        tn.position = v3(x, baseY + bh + tagW * 0.24, zc + sgn * (bd / 2 + 2))
+                        tn.position = v3(x, baseY + bh + tagW * 0.32, zc + sgn * (bd / 2 + 2))
                         tn.constraints = [SCNBillboardConstraint()]
                         bc.addChildNode(tn)
                     }
