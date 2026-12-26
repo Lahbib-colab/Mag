@@ -53,6 +53,8 @@ struct Plan2DView: View {
     @State private var showRoom = false
     @State private var roomSizeId: String?
     @AppStorage("planShowDims") private var showDims = true
+    @Environment(\.verticalSizeClass) private var vSize
+    private var land: Bool { vSize == .compact }
     @Environment(\.colorScheme) private var scheme
 
     private static let addable: [(String, String, Double, Double)] = [
@@ -62,15 +64,18 @@ struct Plan2DView: View {
 
     var body: some View {
         Group {
-            VStack(spacing: 8) {
-                FloorPicker()
+            // Paysage : outils d'édition à droite du plan, étages posés sur le plan
+            let stack = land ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: 8))
+            stack {
+                if !land { FloorPicker() }
                 if let floor = store.activeFloor {
                     mapArea(floor)
+                        .overlay(alignment: .topLeading) { if land { FloorPicker().frame(maxWidth: 340).padding(.top, 10) } }
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "map", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
                 }
-                if editMode { editBar }
-                legend
+                if editMode { editBar.frame(maxWidth: land ? 330 : .infinity) }
+                if !land { legend }
             }
             .navigationTitle(editMode ? "Édition du plan" : "Plan 2D")
             .navigationBarTitleDisplayMode(.inline)
