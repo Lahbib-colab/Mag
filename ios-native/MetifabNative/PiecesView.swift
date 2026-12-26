@@ -75,7 +75,7 @@ struct PiecesView: View {
             Button("Tout marquer récupéré") { store.markAll(visible.map { $0.id }, done: true); Haptics.success() }
         }
         .confirmationDialog("Supprimer cette pièce ?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Supprimer", role: .destructive) { if let d = deleting { store.delete(d) }; deleting = nil }
+            Button("Supprimer", role: .destructive) { if let d = deleting { store.deleteAfterDismiss(d) }; deleting = nil }
         } message: { Text("L'emplacement reste mémorisé pour un futur scan.") }
         .onAppear { voice.onFinal = { process($0) } }
         .onChange(of: voice.transcript) { _, t in if voice.listening { code = t } }
