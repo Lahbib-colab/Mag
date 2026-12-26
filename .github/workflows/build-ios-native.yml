@@ -17,6 +17,8 @@ jobs:
           sudo xcode-select -s "$X/Contents/Developer"; xcodebuild -version
       - name: Tester les bacs et le rangement
         run: swiftc -o /tmp/bins ios-native/MetifabNative/{BinMove,Models,Memo}.swift tools/bin-test/main.swift && /tmp/bins
+      - name: Tester les itinéraires
+        run: swiftc -O -o /tmp/route ios-native/MetifabNative/{Models,Furniture,Openings,Router}.swift tools/route-test/main.swift && /tmp/route
       - name: Tester le recalage AR
         run: swiftc -o /tmp/ar ios-native/MetifabNative/ARPlanMath.swift tools/ar-test/main.swift && /tmp/ar
       - name: Tester la connexion PC
