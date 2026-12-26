@@ -23,17 +23,11 @@ jobs:
           shot(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; xcrun simctl ui $UD appearance $1; SIMCTL_CHILD_CAP=1 SIMCTL_CHILD_CAP_PAGE=$3 SIMCTL_CHILD_CAP_QUERY="$4" xcrun simctl launch $UD $ID >/dev/null; sleep ${5:-5}; xcrun simctl io $UD screenshot /tmp/$2.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$2.png --out /tmp/$2.jpg >/dev/null; echo "@@$2 $(base64 -i /tmp/$2.jpg | tr -d '\n')"; }
           tab(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; SIMCTL_CHILD_CAP_TAB=$2 SIMCTL_CHILD_CAP_3D=$3 xcrun simctl launch $UD $ID >/dev/null; sleep ${4:-7}; xcrun simctl io $UD screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "@@$1 $(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
           xcrun simctl ui $UD appearance dark
-          tab idle 3 0 15
           export SIMCTL_CHILD_CAP_ROUTE=1
-          tab route 3 0 15
-          SIMCTL_CHILD_CAP_2D=focus tab focus 3 0 15
-          SIMCTL_CHILD_CAP_2D=edit tab edit 3 0 15
-          SIMCTL_CHILD_CAP_AR=go SIMCTL_CHILD_CAP_2D=ar tab ar 3 0 20
-          SIMCTL_CHILD_CAP_AR=go SIMCTL_CHILD_CAP_2D=arclose tab arclose 3 0 25
-          xcrun simctl ui $UD appearance light
-          tab light 3 0 15
-          xcrun simctl ui $UD appearance dark
-          SIMCTL_CHILD_CAP_CAM=over tab d3 3 1 30
+          SIMCTL_CHILD_CAP_2D=focus tab focus 3 0 18
+          SIMCTL_CHILD_CAP_2D=zoom tab zoom 3 0 18
+          SIMCTL_CHILD_CAP_2D=edit tab edit 3 0 18
+          SIMCTL_CHILD_CAP_AR=go SIMCTL_CHILD_CAP_2D=arclose tab arclose 3 0 45
           export SIMCTL_CHILD_CAP_LAND=1
           tab lroute 3 0 20
           SIMCTL_CHILD_CAP_2D=edit tab ledit 3 0 20
