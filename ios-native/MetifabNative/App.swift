@@ -35,11 +35,11 @@ extension MetifabNativeApp {
         } } }
         guard let o = e["CAP_OBJ"] else { return }
         let sets: [String: [(String, Double, Double, Double)]] = [
-            "1": [("carton", 2, 14, 0), ("cartonopen", 11, 14, 0), ("cartonstack", 20, 12, 0), ("pallet", 2, 23, 0), ("palletload", 18, 24, 0), ("drum", 34, 14, 0), ("drum", 34, 21, 0)],
-            "2": [("palletjack", 3, 14, 0), ("forklift", 13, 6, 0), ("cart", 29, 16, 0)]]
-        var zs = [Zone(id: "_p", type: "room", x: 0, y: 0, w: 42, h: 36)]
+            "jack": [("palletjack", 4, 2, 0)], "bcart": [("bincart", 2, 5, 0)], "cab": [("opencabinet", 2, 2, 0)],
+            "strap": [("strapped", 1, 2, 0), ("flatpack", 15, 2, 0)], "step": [("stepladder", 4, 3, 0)]]
+        var zs = [Zone(id: "_p", type: "floorzone", x: 0, y: 0, w: 1, h: 1)]
         for (i, z) in (sets[o] ?? []).enumerated() { let k = Furniture.kind(z.0)!; zs.append(Zone(id: "o\(i)", label: k.name, type: z.0, x: z.1, y: z.2, w: k.w, h: k.h, rot: z.3)) }
-        store.floors = [Floor(id: "cap", name: "Objets", zones: zs, width: 42, height: 36)]; store.activeFloorId = "cap"
+        store.floors = [Floor(id: "cap", name: "Objets", zones: zs, width: o == "strap" ? 28 : 18, height: 18)]; store.activeFloorId = "cap"
     }
 }
 enum AppTab: Int { case home, scan, locations, plan, route, plan2D, plan3D }

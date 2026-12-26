@@ -1188,7 +1188,7 @@ struct SceneContainer: UIViewRepresentable {
             scene.rootNode.addChildNode(camNode)
             self.cam = camNode
             if resetCamera || dist < 1 {
-                target = floorCenter; yaw = .pi / 4; pitch = 0.61548; dist = floorSpan * 1.25 * fit
+                target = floorCenter; target.y = 4; yaw = ProcessInfo.processInfo.environment["CAP_YAW"] == "1" ? 3.6 : 0.6; pitch = 0.42; dist = floorSpan * 0.8 * fit
             }
             v.scene = scene
             v.pointOfView = camNode
