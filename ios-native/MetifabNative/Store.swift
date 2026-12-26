@@ -88,9 +88,12 @@ final class Store: ObservableObject {
     }
 
     private func apply(_ f: StoreFile) {
-        items = f.items
+        // Deux articles au même numéro (anciennes sauvegardes) : supprimer l'un effaçait l'autre et déréglait les listes
+        var list = f.items, seen = Set<Int>(), next = max(f.idCounter, (f.items.map { $0.id }.max() ?? 0) + 1)
+        for i in list.indices where !seen.insert(list[i].id).inserted { list[i].id = next; seen.insert(next); next += 1 }
+        items = list
         floors = f.floors
-        idCounter = max(f.idCounter, (f.items.map { $0.id }.max() ?? 0) + 1)
+        idCounter = next
         bins = f.bins; binRacks = Set(f.binRacks)
         if !f.bank.isEmpty { bank = Dictionary(f.bank.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b }) }
         activeFloorId = floors.contains(where: { $0.id == f.activeFloorId }) ? (f.activeFloorId ?? floors[0].id) : (floors.first?.id ?? "")
@@ -331,6 +334,10 @@ final class Store: ObservableObject {
         for i in items.indices where set.contains(items[i].id) { items[i].done = done }
     }
     func clearDone() { keepInMemory(items.filter { $0.done }); items.removeAll { $0.done } }
+    /// Supprime une fois la fenêtre de confirmation refermée : la ligne qui la porte ne disparaît pas sous elle.
+    func deleteAfterDismiss(_ item: Item) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in withAnimation { self?.delete(item) } }
+    }
     func delete(_ item: Item) { keepInMemory([item]); items.removeAll { $0.id == item.id } }
     func toggleDone(_ item: Item) {
         if let i = items.firstIndex(where: { $0.id == item.id }) { items[i].done.toggle() }
