@@ -213,7 +213,7 @@ struct NavPanel: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(steps.isEmpty ? title : steps[i].text).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                Text(steps.isEmpty ? "Destination" : "\(title) · \(i + 1)/\(steps.count) · reste \(dist(steps[i...].reduce(0) { $0 + $1.meters }))")
+                Text(steps.isEmpty ? "Destination" : "\(i + 1)/\(steps.count) · reste \(dist(steps[i...].reduce(0) { $0 + $1.meters })) · \(title)")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 4)
