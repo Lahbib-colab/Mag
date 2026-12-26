@@ -29,7 +29,7 @@ struct BinManagerView: View {
                     Text("Maintenez un bac puis glissez-le : la case où il sera posé s'allume. Sur un bac, il prend sa place et décale les voisins ; au-dessus d'un bac, il se superpose. L'emplacement des articles suit. Le bouton + de chaque étagère ajoute un bac, un carton ou une palette, et permet de supprimer l'étagère.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
                     memoBanner(z)
-                    ForEach(z.levels.reversed()) { lv in if z.isUsable(lv.id) { shelf(z, lv) } else { removedShelf(z, lv) } }
+                    ForEach(ProcessInfo.processInfo.environment["CAP_BINS"] == "1" ? z.levels : z.levels.reversed()) { lv in if z.isUsable(lv.id) { shelf(z, lv) } else { removedShelf(z, lv) } }
                     looseItems(z)
                 }
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
