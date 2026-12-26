@@ -24,5 +24,4 @@ jobs:
           tab(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; SIMCTL_CHILD_CAP_TAB=$2 SIMCTL_CHILD_CAP_3D=$3 xcrun simctl launch $UD $ID >/dev/null; sleep ${4:-7}; xcrun simctl io $UD screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "@@$1 $(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
           xcrun simctl ui $UD appearance dark
           export SIMCTL_CHILD_CAP_ROUTE=1
-          for o in jack bcart cab strap step; do SIMCTL_CHILD_CAP_OBJ=$o tab $o 3 1 35; done
-          SIMCTL_CHILD_CAP_OBJ=jack SIMCTL_CHILD_CAP_YAW=1 tab jack2 3 1 35
+          unset SIMCTL_CHILD_CAP_ROUTE; for o in bcart cab pal cart face; do SIMCTL_CHILD_CAP_OBJ=$o tab $o 3 1 35; done

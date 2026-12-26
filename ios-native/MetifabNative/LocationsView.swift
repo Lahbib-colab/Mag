@@ -75,24 +75,25 @@ struct LocationsView: View {
             Section {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Rechercher un rack", text: $search).autocorrectionDisabled()
+                    TextField("Rechercher un rack, une armoire…", text: $search).autocorrectionDisabled()
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12).background(Theme.card, in: Capsule()).overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.6))
             }.listRowBackground(Color.clear).listRowSeparator(.hidden)
             MissingRacksSection()
             let filled = store.rackContents.mapValues { $0.values.reduce(0) { $0 + $1.count } }
             ForEach(store.floors) { f in
-                let racks = f.zones.filter { $0.isRack && (search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) || $0.label.localizedCaseInsensitiveContains(search)) }
-                if !racks.isEmpty {
-                    Section(f.name) {
+                let found = f.zones.filter { $0.isStorage && (search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) || $0.label.localizedCaseInsensitiveContains(search)) }
+                ForEach([true, false], id: \.self) { isRack in
+                    let racks = found.filter { $0.isRack == isRack }
+                    if !racks.isEmpty { Section(isRack ? f.name : "\(f.name) · armoires, chariots, palettes") {
                         ForEach(racks) { z in
                             NavigationLink { RackDetailView(zoneId: z.id) } label: {
                                 let c = store.counts(forRack: z.id)
                                 HStack {
-                                    Badge(icon: "square.stack.3d.up", color: Theme.rackColor(todo: c.todo, done: c.done, low: c.low), size: 36)
+                                    Badge(icon: z.storageIcon, color: Theme.rackColor(todo: c.todo, done: c.done, low: c.low), size: 36)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(z.label).font(.headline)
-                                        Text("\(z.levels.count) niveaux · \(filled[z.id] ?? 0) article(s)").font(.caption).foregroundStyle(.secondary)
+                                        Text("\(z.levels.count) niveau\(z.levels.count > 1 ? "x" : "") · \(filled[z.id] ?? 0) article(s)").font(.caption).foregroundStyle(.secondary)
                                     }
                                     Spacer()
                                     if c.todo > 0 { Text("\(c.todo)").font(.caption.bold()).foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 4).background(Theme.accent.gradient, in: Capsule()) }
@@ -101,7 +102,7 @@ struct LocationsView: View {
                             }
                         }
                         .premiumRow()
-                    }
+                    } }
                 }
             }
         }
@@ -205,9 +206,9 @@ struct RackDetailView: View {
                     LabeledContent("Dimensions", value: "\(Int(z.w)) × \(Int(z.h))")
                     Button { nav.legs = []; nav.show(zone: z, on: .plan2D, store: store, floorId: found.floor.id) } label: { Label("Voir sur le plan 2D", systemImage: "map") }
                     Button { nav.legs = []; nav.show(zone: z, on: .plan3D, store: store, floorId: found.floor.id) } label: { Label("Voir en 3D", systemImage: "cube") }
-                    Button { route(to: z, floor: found.floor) } label: { Label("Itinéraire jusqu'à ce rack", systemImage: "arrow.triangle.turn.up.right.diamond") }
-                    NavigationLink { BinManagerView(zoneId: z.id) } label: { Label("Gérer bacs, cartons, palette et étagères", systemImage: "tray.2") }
-                    Button { qrText = z.id } label: { Label("QR code du rack", systemImage: "qrcode") }
+                    Button { route(to: z, floor: found.floor) } label: { Label("Itinéraire jusqu'ici", systemImage: "arrow.triangle.turn.up.right.diamond") }
+                    NavigationLink { BinManagerView(zoneId: z.id) } label: { Label(z.isRack ? "Gérer bacs, cartons, palette et étagères" : "Gérer les bacs et cartons", systemImage: "tray.2") }
+                    Button { qrText = z.id } label: { Label("QR code", systemImage: "qrcode") }
                 }
                 .listRowBackground(Theme.card)
                 let inside = store.rackContents[z.id] ?? [:]
@@ -251,7 +252,7 @@ struct RackDetailView: View {
             .sheet(item: $addLevel) { lv in ItemEditor(item: nil, presetLoc: lv.label) }
             .sheet(item: Binding(get: { qrText.map { QRItem(text: $0) } }, set: { qrText = $0?.text })) { QRSheet(text: $0.text) }
         } else {
-            ContentUnavailableView("Rack introuvable", systemImage: "questionmark.folder")
+            ContentUnavailableView("Emplacement introuvable", systemImage: "questionmark.folder")
         }
     }
 
@@ -376,6 +377,7 @@ struct RackEditor: View {
     @State private var w = "6"
     @State private var h = "18"
     @State private var levelsText = "A,B,C,D,E"
+    @State private var rot = 0.0
     @State private var floor = ""
     @State private var loaded = false
     @State private var error: String?
@@ -387,9 +389,10 @@ struct RackEditor: View {
     }
 
     var body: some View {
-        SheetScaffold(title: rack == nil ? "Nouveau rack" : "Modifier le rack", canSave: !id.isEmpty, onSave: save) {
+        SheetScaffold(title: rack == nil ? "Nouveau rack" : "Modifier · \(rack?.storageWord ?? "")", canSave: !id.isEmpty, onSave: save) {
             FormCard(title: "Identité", icon: "square.grid.3x3.fill") {
-                FieldRow(label: "Identifiant", text: $id, placeholder: "Ex. A01", caps: true, mono: true, disabled: rack != nil)
+                FieldRow(label: "Identifiant", text: $id, placeholder: "Ex. A01", caps: true, mono: true, disabled: rack?.isRack == true)
+                if rack?.isRack == false { Text("Ce code est l'emplacement : « \(id.uppercased())\(previewLevels.first?.id ?? "A") ». Si vous le changez, les articles déjà rangés suivent.").font(.caption).foregroundStyle(.secondary) }
                 if rack == nil {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Étage").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -397,7 +400,7 @@ struct RackEditor: View {
                     }
                 }
             }
-            FormCard(title: "Niveaux", icon: "square.stack.3d.up.fill", tint: Theme.highlight) {
+            if rack?.isFlatbed != true { FormCard(title: "Niveaux", icon: "square.stack.3d.up.fill", tint: Theme.highlight) {
                 HStack(alignment: .top, spacing: 14) {
                     RackElevationView(rack: Zone(id: id.isEmpty ? "?" : id.uppercased(), x: 0, y: 0, w: 10, h: 10, levels: previewLevels), levelId: nil, pulse: false)
                         .frame(width: 86, height: min(170, CGFloat(max(3, previewLevels.count)) * 28 + 12))
@@ -406,17 +409,18 @@ struct RackEditor: View {
                         Text("\(previewLevels.count) niveau(x) — codes \(previewLevels.first?.label ?? "")…\(previewLevels.last?.label ?? "")").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-            }
+            } }
             FormCard(title: "Position sur le plan", icon: "ruler", tint: Theme.route) {
                 HStack(spacing: 10) { FieldRow(label: "X", text: $x, keyboard: .decimalPad); FieldRow(label: "Y", text: $y, keyboard: .decimalPad) }
                 HStack(spacing: 10) { FieldRow(label: "Largeur", text: $w, keyboard: .decimalPad); FieldRow(label: "Hauteur", text: $h, keyboard: .decimalPad) }
+                if rack?.isRack == false { Picker("Rotation", selection: $rot) { ForEach([0.0, 90, 180, 270], id: \.self) { Text("\(Int($0))°").tag($0) } }.pickerStyle(.segmented) }
             }
             if let e = error { Label(e, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.red) }
             if let r = rack {
                 Button(role: .destructive) { confirmDelete = true } label: {
-                    Label("Supprimer le rack", systemImage: "trash").frame(maxWidth: .infinity).padding(.vertical, 12)
+                    Label("Supprimer", systemImage: "trash").frame(maxWidth: .infinity).padding(.vertical, 12)
                 }.buttonStyle(.bordered).tint(.red)
-                .confirmationDialog("Supprimer ce rack ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                .confirmationDialog("Supprimer cet élément ?", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Supprimer", role: .destructive) { store.deleteZone(r.id, floorId: floorId); dismiss() }
                 }
             }
@@ -427,6 +431,7 @@ struct RackEditor: View {
             if let r = rack {
                 id = r.id; x = fmt(r.x); y = fmt(r.y); w = fmt(r.w); h = fmt(r.h)
                 levelsText = r.levels.map { $0.id }.joined(separator: ",")
+                rot = [0.0, 90, 180, 270].min { abs($0 - r.rot) < abs($1 - r.rot) } ?? 0
             }
         }
     }
@@ -440,7 +445,15 @@ struct RackEditor: View {
         let opened = Set((rack?.levels ?? []).filter { $0.open }.map { $0.id })
         let levels = lv.map { Level(id: $0, label: ident + $0, open: opened.contains($0)) }
         if var r = rack {
-            r.x = num(x, r.x); r.y = num(y, r.y); r.w = max(3, num(w, r.w)); r.h = max(3, num(h, r.h)); r.levels = levels
+            if ident != r.id {      // armoire, chariot ou palette : nouveau code
+                if ident.uppercased() != r.id.uppercased(), store.rackIdExists(ident) { error = "Cet identifiant existe déjà."; return }
+                if ident.isEmpty || !ident.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) { error = "Lettres, chiffres et tirets uniquement."; return }
+                store.renameStorage(r.id, to: ident)
+                guard let n = store.zone(ident)?.zone else { return }
+                r = n
+            }
+            if !r.isRack { r.rot = rot }
+            r.x = num(x, r.x); r.y = num(y, r.y); r.w = max(3, num(w, r.w)); r.h = max(3, num(h, r.h)); if !levels.isEmpty { r.levels = levels }
             store.updateZone(r, floorId: floorId)
         } else {
             if store.rackIdExists(ident) { error = "Cet identifiant existe déjà."; return }

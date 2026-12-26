@@ -200,10 +200,22 @@ final class Store: ObservableObject {
         floors.flatMap { f in f.zones.filter { $0.isRack }.map { (zone: $0, floor: f) } }
     }
 
+    /// Tout ce qui porte des emplacements : racks, armoires ouvertes, chariots, palettes.
+    var allStorage: [(zone: Zone, floor: Floor)] {
+        floors.flatMap { f in f.zones.filter { $0.isStorage }.map { (zone: $0, floor: f) } }
+    }
+    func renameStorage(_ old: String, to new: String) {
+        let f = Memo.rename(snapshot(), from: old, to: new)
+        undoStack.removeAll(); redoStack.removeAll(); canUndo = false; canRedo = false      // l'ancien code n'existe plus
+        floors = f.floors
+        applyContent(f)
+        updateRacks()
+    }
+
     /// Équivalent de matchZone() / matchLevel() de la PWA : « A01B » → rack A01, niveau B.
     func match(_ loc: String) -> ZoneMatch? {
         if let known = hits[loc] { return known }
-        let l = locator ?? RackLocator(allRacks.map { $0.zone })
+        let l = locator ?? RackLocator(allStorage.map { $0.zone })
         locator = l
         var m: ZoneMatch?
         if let h = l.find(loc), let r = zone(h.rack.id) { m = ZoneMatch(zone: r.zone, floor: r.floor, level: h.level) }
@@ -359,7 +371,7 @@ final class Store: ObservableObject {
             var created: [Bin] = []
             for (i, it) in list.enumerated() {
                 if i < Store.binSlots {
-                    let b = Bin(id: UUID().uuidString, rackId: z.id, levelId: lv.id, slot: i, stack: 0, name: it.designation.isEmpty ? "Bac \(i + 1)" : String(it.designation.prefix(24)))
+                    let b = Bin(id: UUID().uuidString, rackId: z.id, levelId: lv.id, slot: i, stack: 0, name: it.designation.isEmpty ? "Bac \(i + 1)" : String(it.designation.prefix(24)), kind: z.isFlatbed ? "carton" : nil)
                     created.append(b)
                 }
                 if let k = items.firstIndex(where: { $0.id == it.id }) { items[k].binId = created[i % Store.binSlots].id }
@@ -435,7 +447,7 @@ final class Store: ObservableObject {
     /// Démonte ou remet une étagère. Une étagère du haut doit être vide ; en bas, le contenu descend simplement au sol.
     @discardableResult
     func setShelf(rack: String, levelId: String, open: Bool) -> Bool {
-        guard let f = zone(rack), let i = f.zone.levels.firstIndex(where: { $0.id == levelId }) else { return false }
+        guard let f = zone(rack), f.zone.isRack, let i = f.zone.levels.firstIndex(where: { $0.id == levelId }) else { return false }
         if open, i > 0, !entries(rack: rack, levelId: levelId).isEmpty { return false }
         materializeBins(rack: f.zone)
         checkpoint()
@@ -448,7 +460,7 @@ final class Store: ObservableObject {
     /// Pose une palette sur un niveau, à droite de celles déjà là (3 au plus). S'il y avait des bacs, leur contenu passe sur la palette. Au niveau du bas, elle est posée au sol.
     @discardableResult
     func placePallet(rack: String, levelId: String) -> Bin? {
-        guard let f = zone(rack), let i = f.zone.levels.firstIndex(where: { $0.id == levelId }) else { return nil }
+        guard let f = zone(rack), f.zone.isRack, let i = f.zone.levels.firstIndex(where: { $0.id == levelId }) else { return nil }
         let row = pallets(rack: rack, levelId: levelId)
         if row.count >= BinMove.maxPallets { return nil }
         if !row.isEmpty {

@@ -22,7 +22,7 @@ struct RackLocator {
     private let byNumber: [String: Zone]
 
     init(_ zones: [Zone]) {
-        racks = zones.filter { $0.isRack }.map { ($0.id.uppercased(), $0) }.sorted { $0.id.count > $1.id.count }
+        racks = zones.filter { $0.isStorage }.map { ($0.id.uppercased(), $0) }.sorted { $0.id.count > $1.id.count }
         var m: [String: Zone] = [:]
         for r in racks { if let p = RackLocator.parse(r.id), p.shelf == nil { m["\(p.prefix)#\(p.number)"] = r.zone } }
         byNumber = m
@@ -44,7 +44,8 @@ struct RackLocator {
         return nil
     }
     private static func level(_ z: Zone, _ rest: String) -> Level? {
-        rest.isEmpty ? nil : z.levels.sorted { $0.id.count > $1.id.count }.first { rest.hasPrefix($0.id.uppercased()) }
+        if rest.isEmpty { return z.isFlatbed ? z.levels.first : nil }      // chariot ou palette : un seul niveau, la lettre est facultative
+        return z.levels.sorted { $0.id.count > $1.id.count }.first { rest.hasPrefix($0.id.uppercased()) }
     }
 
     /// Lettres + numéro + étagère facultative (une lettre) ; nil pour tout autre format.
@@ -108,16 +109,16 @@ enum Memo {
         let groups = Dictionary(grouping: list) { $0.rack.id + "\u{1}" + $0.level.id }
         for g in groups.keys.sorted() {
             let todo = groups[g]!.sorted { $0.entry.code.localizedStandardCompare($1.entry.code) == .orderedAscending }
-            let rack = todo[0].rack.id, lv = todo[0].level
+            let rack = todo[0].rack.id, lv = todo[0].level, flat = todo[0].rack.isFlatbed
             for p in todo {
                 let here = f.bins.filter { $0.rackId == rack && $0.levelId == lv.id }.sorted { ($0.stack, $0.slot) < ($1.stack, $1.slot) }
                 let used = Set(here.map { $0.stack * 10 + $0.slot })
                 let cells = (0..<BinMove.maxStack).flatMap { st in (0..<BinMove.slots).map { (st, $0) } }
                 let id: String
-                if let b = here.first(where: { load[$0.id, default: 0] == 0 && $0.name.hasPrefix("Bac ") }) { id = b.id }        // bac vide sans nom choisi
+                if let b = here.first(where: { load[$0.id, default: 0] == 0 && ($0.name.hasPrefix("Bac ") || (flat && $0.name.hasPrefix("Carton "))) }) { id = b.id }        // bac vide sans nom choisi
                 else if !here.contains(where: { $0.isPallet }), let c = cells.first(where: { !used.contains($0.0 * 10 + $0.1) }) {
                     id = newId()
-                    f.bins.append(Bin(id: id, rackId: rack, levelId: lv.id, slot: c.1, stack: c.0, name: String(p.entry.title.prefix(24))))
+                    f.bins.append(Bin(id: id, rackId: rack, levelId: lv.id, slot: c.1, stack: c.0, name: String(p.entry.title.prefix(24)), kind: flat ? "carton" : nil))
                 } else { id = here.min { load[$0.id, default: 0] < load[$1.id, default: 0] }!.id }
                 load[id, default: 0] += 1
                 target[p.entry.id] = (id, lv.label)
@@ -146,7 +147,7 @@ enum Memo {
         for e in entries(items: f.items, bank: f.bank) {
             guard let p = RackLocator.parse(e.loc) else { continue }
             if let h = loc.find(e.loc) {
-                if h.level == nil, let s = p.shelf, h.rest == s { old[h.rack.id, default: []].insert(s) }
+                if h.level == nil, let s = p.shelf, h.rest == s, h.rack.isRack || h.rack.type == "opencabinet" { old[h.rack.id, default: []].insert(s) }
             } else {
                 let k = "\(p.prefix)#\(p.number)"
                 var v = new[k] ?? (p.prefix + (p.digits.count < 2 ? "0" + p.digits : p.digits), [])
@@ -157,6 +158,25 @@ enum Memo {
         let a = new.values.map { Missing(id: $0.id, shelves: $0.shelves.sorted(), isNew: true) }
         let b = old.map { Missing(id: $0.key, shelves: $0.value.sorted(), isNew: false) }
         return (a + b).sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
+    }
+
+    /// Change le code d'un élément de stockage : étagères, bacs, articles et codes mémorisés suivent.
+    static func rename(_ file: StoreFile, from old: String, to new: String) -> StoreFile {
+        var f = file
+        let loc = RackLocator(f.floors.flatMap { $0.zones })
+        func moved(_ l: String) -> String? { loc.find(l).flatMap { $0.rack.id == old ? new + ($0.level?.id ?? $0.rest) : nil } }
+        for i in f.items.indices { if let l = moved(f.items[i].loc) { f.items[i].loc = l } }
+        for i in f.bank.indices { if let l = moved(f.bank[i].loc) { f.bank[i].loc = l } }
+        for i in f.bins.indices where f.bins[i].rackId == old { f.bins[i].rackId = new }
+        f.binRacks = f.binRacks.map { $0 == old ? new : $0 }
+        for i in f.floors.indices {
+            if f.floors[i].entranceZoneId == old { f.floors[i].entranceZoneId = new }
+            for k in f.floors[i].zones.indices where f.floors[i].zones[k].id == old {
+                f.floors[i].zones[k].id = new; f.floors[i].zones[k].label = new
+                for l in f.floors[i].zones[k].levels.indices { f.floors[i].zones[k].levels[l].label = new + f.floors[i].zones[k].levels[l].id }
+            }
+        }
+        return f
     }
 
     static func foot(_ z: Zone) -> CGRect {
@@ -170,7 +190,7 @@ enum Memo {
         guard !f.floors.isEmpty else { return f }
         for m in missing(f) {
             if !m.isNew {
-                for i in f.floors.indices { for k in f.floors[i].zones.indices where f.floors[i].zones[k].isRack && f.floors[i].zones[k].id == m.id {
+                for i in f.floors.indices { for k in f.floors[i].zones.indices where f.floors[i].zones[k].isStorage && f.floors[i].zones[k].id == m.id {
                     for s in m.shelves { f.floors[i].zones[k].levels.append(Level(id: s, label: m.id + s)) }
                     f.floors[i].zones[k].levels.sort { $0.id < $1.id }
                 } }

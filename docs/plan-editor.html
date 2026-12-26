@@ -173,13 +173,16 @@ const num = (v,d=0)=>{const n=parseFloat(String(v).replace(",","."));return isFi
 const round1 = v => Math.round(v*10)/10;
 
 function normZone(z){
-  return {id:String(z.id??("Z"+Math.random().toString(36).slice(2,6))), label:String(z.label??z.id??""), type:String(z.type||"rack"),
+  const r={id:String(z.id??("Z"+Math.random().toString(36).slice(2,6))), label:String(z.label??z.id??""), type:String(z.type||"rack"),
     x:num(z.x),y:num(z.y),w:num(z.w,20),h:num(z.h,20),rot:num(z.rot),
     levels:Array.isArray(z.levels)?z.levels.map(l=>({id:String(l.id),label:String(l.label??l.id),...(l.open===true?{open:true}:{})})):[],
     height3d:z.height3d==null||z.height3d===""?null:num(z.height3d), connectsToFloorId:z.connectsToFloorId||null,
     isPerimeter:!!z.isPerimeter, locked:!!z.locked, flipH:!!z.flipH, flipV:!!z.flipV};
+  if(!r.levels.length&&isSt(r))r.levels=defaultLevels(r.id,r.type);return r;
 }
-function defaultLevels(id){return ["A","B","C","D","E"].map(l=>({id:l,label:id+l}))}
+/* Éléments qui portent des emplacements, comme l'app (Models.swift) */
+const STORE={rack:"ABCDE",opencabinet:"ABCDE",bincart:"ABC",cart:"A",pallet:"A"},isSt=z=>!!STORE[z.type],flat=z=>z.type==="cart"||z.type==="pallet";
+function defaultLevels(id,type="rack"){return [...(STORE[type]||"")].map(l=>({id:l,label:id+l}))}
 function normFloor(f){
   return {id:String(f.id), name:String(f.name??f.id), zones:(f.zones||[]).map(normZone), width:num(f.width,410), height:num(f.height,420), entranceZoneId:f.entranceZoneId||null};
 }
@@ -582,7 +585,7 @@ function drawZone(c,z,k,ox,oy,selected){
     const sh=Math.min(w,h),lo=Math.max(w,h);c.save();c.translate(x+w/2,y+h/2);if(h>w)c.rotate(-Math.PI/2);
     c.fillStyle="#fff";c.font="700 "+Math.max(7,Math.min(13,sh*.8,lo*.36))+"px system-ui";c.textAlign="center";c.textBaseline="middle";c.fillText(z.label,0,.5,lo-2);c.restore();
   }
-  if(z.type==="rack"&&!c.noBadge){const n=(contents().get(z.id)||{n:0}).n;if(n&&Math.max(w,h)>26){
+  if(isSt(z)&&!c.noBadge){const n=(contents().get(z.id)||{n:0}).n;if(n&&Math.max(w,h)>26){
       const r=Math.max(6,Math.min(10,3.2*k)),bx=x+w-r*.2,by=y+r*.2;c.save();c.translate(bx,by);if(z.rot)c.rotate(-z.rot*Math.PI/180);c.fillStyle="#3ecf8e";c.beginPath();c.arc(0,0,r,0,7);c.fill();c.fillStyle="#04130c";c.font="700 "+(r*1.15)+"px system-ui";c.textAlign="center";c.textBaseline="middle";c.fillText(n>99?"99+":n,0,.5);c.restore()}}
   if(z.locked&&!c.noBadge&&!allLocked()){c.fillStyle="rgba(255,255,255,.8)";c.font="11px system-ui";c.textAlign="right";c.textBaseline="top";c.fillText("🔒",x+w-2,y+2)}
   if(selected){c.strokeStyle="#5ba4ff";c.lineWidth=2;c.setLineDash([5,3]);rr(c,x-2,y-2,w+4,h+4,3);c.stroke();c.setLineDash([])}
@@ -796,7 +799,7 @@ window.addEventListener("keydown",e=>{
   if($("big").open)return;
   const oneR=sel.size===1?zoneById([...sel][0]).z:null;
   if(!mod&&oneR&&oneR.type==="rack"&&(e.key==="n"||e.key==="N")){e.preventDefault();addNextRack(oneR);return}
-  if(!mod&&oneR&&oneR.type==="rack"&&(e.key==="b"||e.key==="B")){e.preventDefault();openBins(oneR.id);return}
+  if(!mod&&oneR&&isSt(oneR)&&(e.key==="b"||e.key==="B")){e.preventDefault();openBins(oneR.id);return}
   if(e.key==="+"||e.key==="="){zoomBy(1.25);return}
   if(e.key==="-"){zoomBy(0.8);return}
   if(e.key==="0"){fit();draw();return}
@@ -816,11 +819,11 @@ function mutateSel(fn){if(!sel.size)return;checkpoint();for(const id of sel){con
 function deleteSel(){if(!sel.size)return;
   if([...sel].some(id=>zoneById(id).z.locked)){const free=[...sel].filter(id=>!zoneById(id).z.locked);toast(free.length?"Les éléments verrouillés ne sont pas supprimés.":"Élément verrouillé : déverrouillez-le pour le supprimer.",3500);if(!free.length)return;sel=new Set(free)}
   checkpoint();const f=floor();
-  const gone=f.zones.filter(z=>sel.has(z.id)&&z.type==="rack"),n=gone.reduce((t,z)=>t+itemsOf(z.id).length,0);
+  const gone=f.zones.filter(z=>sel.has(z.id)&&isSt(z)),n=gone.reduce((t,z)=>t+itemsOf(z.id).length,0);
   for(const z of gone)dropBins(b=>b.rackId===z.id);
   if(S.raw.binRacks)S.raw.binRacks=S.raw.binRacks.filter(id=>!gone.some(z=>z.id===id));
   f.zones=f.zones.filter(z=>!sel.has(z.id));sel.clear();save();refreshUI();draw();
-  if(n)toast(n+" article(s) étaient rangés dans ces racks : ils n'ont plus de place sur le plan. Ctrl+Z pour annuler.",7000)}
+  if(n)toast(n+" article(s) étaient rangés ici : ils n'ont plus de place sur le plan. Ctrl+Z pour annuler.",7000)}
 function duplicateSel(){
   if(!sel.size)return;
   const rs=[...sel].map(id=>zoneById(id).z);
@@ -829,7 +832,7 @@ function duplicateSel(){
   checkpoint();const f=floor(),ids=[];
   for(const id of sel){
     const z=clone(zoneById(id).z);z.id=z.type==="rack"?nextName(splitName(z.id).p):newId(z.id.replace(/\d+$/,"")||"Z");z.label=z.type==="rack"?z.id:z.label;
-    if(z.type==="rack")z.levels=defaultLevels(z.id);
+    if(isSt(z)){z.levels=z.type==="rack"?defaultLevels(z.id):z.levels.map(l=>({id:l.id,label:z.id+l.id}));z.label=z.id}
     const g=opt.snap?opt.gridSize:10;z.x+=g*2;z.y+=g*2;
     if(OPENINGS.has(z.type)){const w=hostFor(zoneById(id).z,wallsOf(f));if(w){const c=center(zoneById(id).z);Object.assign(z,attach(z,w,alongOf(c,w)+Math.max(z.w,z.h),0,f))}}
     f.zones.push(z);ids.push(z.id);
@@ -838,7 +841,7 @@ function duplicateSel(){
 }
 function pasteClip(){
   if(!clip.length)return;checkpoint();const f=floor(),ids=[];
-  for(const c of clip){const z=clone(c);z.id=z.type==="rack"?nextName(splitName(z.id).p):newId(z.id.replace(/\d+$/,"")||"Z");if(z.type==="rack"){z.label=z.id;z.levels=defaultLevels(z.id)}z.x+=10;z.y+=10;f.zones.push(z);ids.push(z.id)}
+  for(const c of clip){const z=clone(c);z.id=z.type==="rack"?nextName(splitName(z.id).p):newId(z.id.replace(/\d+$/,"")||"Z");if(isSt(z)){z.label=z.id;z.levels=z.type==="rack"?defaultLevels(z.id):z.levels.map(l=>({id:l.id,label:z.id+l.id}))}z.x+=10;z.y+=10;f.zones.push(z);ids.push(z.id)}
   sel=new Set(ids);save();refreshUI();draw();
 }
 function addKind(type,at){
@@ -850,7 +853,7 @@ function addKind(type,at){
   const id=type==="rack"?nextName(pre):newId(k.name.slice(0,3).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g,""));
   const d=dims(f),g=opt.snap?opt.gridSize:1;
   const cx=at?at.x:d.w/2,cy=at?at.y:d.h/2;
-  let z=normZone({id,label:type==="rack"?id:k.name,type,x:Math.round((cx-w/2)/g)*g,y:Math.round((cy-h/2)/g)*g,w,h,levels:type==="rack"?defaultLevels(id):[]});
+  let z=normZone({id,label:STORE[type]?id:k.name,type,x:Math.round((cx-w/2)/g)*g,y:Math.round((cy-h/2)/g)*g,w,h,levels:defaultLevels(id,type)});
   const place=wall=>{
     checkpoint();
     if(wall){const c=at?at:{x:wall.x+wall.w/2,y:wall.y+wall.h/2};z=attach(z,wall,alongOf(c,wall),opt.snap?opt.gridSize/2:0,f)}
@@ -962,9 +965,9 @@ function allEntries(){const c=new Set(items().map(ckey));return items().concat(b
 const stock=allEntries;
 function keepBank(i){if(i.id==null||!coded(i))return;const e=bankArr().find(e=>ckey(e)===ckey(i)),v={code:String(i.code).trim(),designation:i.designation||"",loc:i.loc==="—"?"":i.loc};if(i.binId!=null)v.binId=i.binId;if(e){delete e.binId;Object.assign(e,v)}else bankArr().push(v)}
 /* Même règle que l'app : l'emplacement « F02D » désigne le rack F02 (identifiant le plus long d'abord), étagère D. */
-function rackIndex(){return S.floors.flatMap(f=>f.zones.filter(z=>z.type==="rack")).sort((a,b)=>b.id.length-a.id.length)}
+function rackIndex(){return S.floors.flatMap(f=>f.zones.filter(isSt)).sort((a,b)=>b.id.length-a.id.length)}
 const parseLoc=l=>{const m=/^(\p{L}{1,4})(\d{1,3})([A-Z]?)$/u.exec(String(l??"").trim().toUpperCase());return m?{p:m[1],n:+m[2],d:m[2],s:m[3]}:null};
-const levelOf=(z,rest)=>rest?z.levels.slice().sort((a,b)=>b.id.length-a.id.length).find(l=>rest.startsWith(l.id.toUpperCase()))||null:null;
+const levelOf=(z,rest)=>rest?z.levels.slice().sort((a,b)=>b.id.length-a.id.length).find(l=>rest.startsWith(l.id.toUpperCase()))||null:flat(z)?z.levels[0]||null:null;
 function matchLoc(loc,idx=rackIndex()){
   const s=String(loc??"").trim().toUpperCase();if(!s||s==="—")return null;
   for(const z of idx)if(s.startsWith(z.id.toUpperCase())){const rest=s.slice(z.id.length),level=levelOf(z,rest);
@@ -990,12 +993,12 @@ function renameRacks(map){
   const ix=rackIndex(),mv=o=>{const m=matchLoc(o.loc,ix);return m&&map.has(m.z.id)?map.get(m.z.id)+m.rest:null};
   const bank=bankArr(),cb=S.raw.codeBank&&typeof S.raw.codeBank==="object"?Object.values(S.raw.codeBank):[];
   const todo=[...new Set([...items(),...bank,...cb])].filter(o=>o&&o.loc!=null).map(o=>[o,mv(o)]).filter(t=>t[1]!=null);
-  const zs=S.floors.flatMap(f=>f.zones.filter(z=>z.type==="rack"&&map.has(z.id)));
+  const zs=S.floors.flatMap(f=>f.zones.filter(z=>isSt(z)&&map.has(z.id)));
   for(const [o,l] of todo)o.loc=l;
   for(const b of S.raw.bins||[])if(map.has(b.rackId))b.rackId=map.get(b.rackId);
   if(S.raw.binRacks)S.raw.binRacks=S.raw.binRacks.map(i=>map.get(i)||i);
   for(const f of S.floors)if(map.has(f.entranceZoneId))f.entranceZoneId=map.get(f.entranceZoneId);
-  for(const z of zs){const o=z.id,n=map.get(o);for(const l of z.levels)l.label=l.label.toUpperCase().startsWith(o.toUpperCase())?n+l.label.slice(o.length):n+l.id;z.id=n;z.label=n;opt.prefix=splitName(n).p}
+  for(const z of zs){const o=z.id,n=map.get(o);for(const l of z.levels)l.label=l.label.toUpperCase().startsWith(o.toUpperCase())?n+l.label.slice(o.length):n+l.id;z.id=n;z.label=n;if(z.type==="rack")opt.prefix=splitName(n).p}
   arrangeMemo(null,true);
 }
 
@@ -1137,7 +1140,7 @@ const uid=()=>crypto.randomUUID?crypto.randomUUID().toUpperCase():"B"+Date.now()
 function virtualBins(z){
   const out=[],its=itemsOf(z.id),ix=rackIndex();
   for(const lv of z.levels)its.filter(i=>{const m=matchLoc(i.loc,ix);return m&&m.level&&m.level.id===lv.id}).forEach((it,i)=>{
-    if(i<SLOTS)out.push({id:"v-"+z.id+"-"+lv.id+"-"+i,rackId:z.id,levelId:lv.id,slot:i,stack:0,name:(it.designation||"Bac "+(i+1)).slice(0,24),_it:[]});
+    if(i<SLOTS)out.push({id:"v-"+z.id+"-"+lv.id+"-"+i,rackId:z.id,levelId:lv.id,slot:i,stack:0,name:(it.designation||"Bac "+(i+1)).slice(0,24),...(flat(z)?{kind:"carton"}:{}),_it:[]});
     out.find(b=>b.levelId===lv.id&&b.slot===i%SLOTS)._it.push(it.id)});
   return out;
 }
@@ -1154,7 +1157,7 @@ function syncLoc(b){const q=zoneById(b.rackId);if(q)for(const i of [...items(),.
 /* Palettes : jusqu'à 3 côte à côte (rang = slot), jamais avec des bacs. Étagère démontée (open) : en bas on pose au sol, plus haut la place revient au niveau du dessous. */
 const palletOn=(rack,lv)=>allBins().find(b=>b.rackId===rack&&b.levelId===lv&&b.kind==="pallet")||null;
 const PAL=3,palsOn=(rack,lv)=>allBins().filter(b=>b.rackId===rack&&b.levelId===lv&&b.kind==="pallet").sort((a,b)=>a.slot-b.slot);
-const roomFor=(b,rack,lv)=>{if(b.kind!=="pallet")return freeCell(rack,lv);const q=zoneById(rack),t=allBins().filter(x=>x.id!==b.id&&x.rackId===rack&&x.levelId===lv);return q&&usable(q.z,lv)&&t.length<PAL&&t.every(x=>x.kind==="pallet")?{slot:t.length,stack:0}:null};
+const roomFor=(b,rack,lv)=>{if(b.kind!=="pallet")return freeCell(rack,lv);const q=zoneById(rack),t=allBins().filter(x=>x.id!==b.id&&x.rackId===rack&&x.levelId===lv);return q&&q.z.type==="rack"&&usable(q.z,lv)&&t.length<PAL&&t.every(x=>x.kind==="pallet")?{slot:t.length,stack:0}:null};
 const usable=(z,l)=>{const i=z.levels.findIndex(x=>x.id===l);return i===0||(i>0&&!z.levels[i].open)};
 const word=b=>b.kind==="pallet"?"Palette":b.kind==="carton"?"Carton":"Bac";
 function freeCell(rack,lv){const q=zoneById(rack);if(palletOn(rack,lv)||(q&&!usable(q.z,lv)))return null;for(let st=0;st<STACKS;st++)for(let sl=0;sl<SLOTS;sl++)if(!allBins().some(b=>b.rackId===rack&&b.levelId===lv&&b.slot===sl&&b.stack===st))return {slot:sl,stack:st};return null}
@@ -1175,7 +1178,7 @@ function moveBin(id,rack,lv,slot,stack){
 }
 function settleBins(rack,lv){palsOn(rack,lv).forEach((b,i)=>{b.slot=i;b.stack=0});for(let s=0;s<SLOTS;s++)allBins().filter(b=>b.rackId===rack&&b.levelId===lv&&b.slot===s).sort((a,b)=>a.stack-b.stack).forEach((b,i)=>{b.stack=i})}
 function editBins(fn){const z=zoneById(binUI.rack).z;checkpoint();const map=ensureBins(z)||{};fn(z,id=>map[id]||id);save();renderBins();refreshUI();draw()}
-function newBin(z,lv,slot,stack){const b={id:uid(),rackId:z.id,levelId:lv,slot,stack,name:"Bac "+(slot+1)+(stack?"·"+(stack+1):"")};allBins().push(b);settleBins(z.id,lv);return b}
+function newBin(z,lv,slot,stack){const b={id:uid(),rackId:z.id,levelId:lv,slot,stack,name:(flat(z)?"Carton ":"Bac ")+(slot+1)+(stack?"·"+(stack+1):""),...(flat(z)?{kind:"carton"}:{})};allBins().push(b);settleBins(z.id,lv);return b}
 function putPallet(z,l){
   const row=palsOn(z.id,l);if(row.length>=PAL)return row[row.length-1];
   if(row.length){let n=1;while(row.some(b=>b.name==="Palette "+n))n++;const p={id:uid(),rackId:z.id,levelId:l,slot:row.length,stack:0,name:"Palette "+n,kind:"pallet"};allBins().push(p);return p}
@@ -1192,17 +1195,17 @@ function openBins(id,bin=null){binUI={rack:id,bin,moving:false};renderBins();if(
 $("big").addEventListener("close",()=>{if(!$("big").open)binUI.rack=null});
 function renderBins(){
   const q=zoneById(binUI.rack);if(!q){$("big").close();return}const z=q.z,bs=binsOf(z),cur=bs.find(b=>b.id===binUI.bin)||null;if(!cur)binUI.moving=false;
-  const racks=S.floors.flatMap(f=>f.zones.filter(r=>r.type==="rack")).sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true})),ri=racks.findIndex(r=>r.id===z.id);
+  const racks=S.floors.flatMap(f=>f.zones.filter(isSt)).sort((a,b)=>(b.type==="rack")-(a.type==="rack")||a.id.localeCompare(b.id,"fr",{numeric:true})),ri=racks.findIndex(r=>r.id===z.id);
   const top=$("big").querySelector(".db")?.scrollTop||0;
-  let h="<div class='dh'><b>Bacs du rack</b><button class='btn' id='bP' title='Rack précédent'>‹</button><select id='bR'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select><button class='btn' id='bN' title='Rack suivant'>›</button><button class='btn' id='bFill'>Remplir de bacs vides</button><button class='btn' id='bClr'>Retirer les bacs vides</button><button class='btn' id='bU' title='Ctrl+Z'"+(undoSt.length?"":" disabled")+">↶ Annuler</button><button class='btn' data-x>Fermer</button></div><div class='db'><div>";
+  let h="<div class='dh'><b>"+(flat(z)?"Cartons":"Bacs")+"</b><button class='btn' id='bP' title='Rack précédent'>‹</button><select id='bR'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select><button class='btn' id='bN' title='Rack suivant'>›</button><button class='btn' id='bFill'>Remplir de bacs vides</button><button class='btn' id='bClr'>Retirer les bacs vides</button><button class='btn' id='bU' title='Ctrl+Z'"+(undoSt.length?"":" disabled")+">↶ Annuler</button><button class='btn' data-x>Fermer</button></div><div class='db'><div>";
   const memo=pendingMemo(z.id).list.length;
-  if(memo)h+="<div class='cb' style='cursor:default;display:flex;align-items:center;gap:10px;margin-bottom:14px'><span style='flex:1'>"+memo+" article(s) de ce rack à ranger dans un bac</span><button class='btn pri' id='bMemo'>Ranger</button></div>";
+  if(memo)h+="<div class='cb' style='cursor:default;display:flex;align-items:center;gap:10px;margin-bottom:14px'><span style='flex:1'>"+memo+" article(s) à ranger ici</span><button class='btn pri' id='bMemo'>Ranger</button></div>";
   if(binUI.moving)h+="<p class='hint' style='color:var(--warn)'>Cliquez la case de destination de « "+esc(cur.name)+" ».</p>";
   for(const lv of z.levels.slice().reverse()){
     const ground=lv===z.levels[0],bt=(a,t)=>"<button class='btn' style='padding:3px 9px;font-size:12px' data-act='"+a+"' data-lv='"+esc(lv.id)+"'>"+t+"</button>";
     if(!usable(z,lv.id)){h+="<div class='lv'><span style='opacity:.5;padding:0;align-self:center'>"+esc(lv.id)+"</span><div class='hint' style='border:1px dashed var(--line);border-radius:6px;padding:6px 10px;display:flex;justify-content:space-between;align-items:center'>étagère supprimée"+bt("on","Remettre")+"</div></div>";continue}
     const pals=palsOn(z.id,lv.id),pal=pals[0];
-    h+="<div style='display:flex;gap:6px;justify-content:flex-end;margin-bottom:4px'>"+(pal?(pals.length<PAL?bt("pal","+ Palette à côté"):""):bt("carton","+ Carton")+bt("pal",ground?"+ Palette au sol":"+ Palette"))+(lv.open?bt("on","Remettre l'étagère"):bt("off","Supprimer l'étagère"))+"</div>";
+    h+="<div style='display:flex;gap:6px;justify-content:flex-end;margin-bottom:4px'>"+(pal?(pals.length<PAL?bt("pal","+ Palette à côté"):""):bt("carton","+ Carton")+(z.type==="rack"?bt("pal",ground?"+ Palette au sol":"+ Palette"):""))+(z.type!=="rack"?"":lv.open?bt("on","Remettre l'étagère"):bt("off","Supprimer l'étagère"))+"</div>";
     if(pal){h+="<div class='lv'><span>"+esc(lv.id)+"</span><div class='shelf' data-l='"+esc(lv.id)+"' style='grid-template-columns:repeat("+Math.max(2,pals.length)+",1fr)"+(lv.open?";border-bottom-color:#7a7f88":"")+"'>"+pals.map((p,i)=>{const its=inBin(p);return "<button class='cell crate"+(p.id===binUI.bin?" sel":"")+"' style='background:#a37d4f;border-color:#c29663;border-bottom:7px solid #8a6a3f' draggable='true' data-b='"+esc(p.id)+"' data-l='"+esc(lv.id)+"' data-s='"+i+"' data-t='0' title='"+esc(its.map(i=>artName(i)+" · "+(i.designation||"")).join("\n"))+"'><small>"+esc(p.name)+"</small><em>"+(its.length?its.slice(0,3).map(i=>esc(artName(i))).join(" · ")+(its.length>3?" +"+(its.length-3):""):"vide")+"</em></button>"}).join("")+"</div></div>";continue}
     const lb=bs.filter(b=>b.levelId===lv.id),n=Math.min(STACKS,Math.max(1,Math.max(-1,...lb.map(b=>b.stack))+2));
     h+="<div class='lv'><span>"+esc(lv.id)+"</span><div class='shelf' data-l='"+esc(lv.id)+"'>";
@@ -1217,7 +1220,7 @@ function renderBins(){
   if(!cur)h+="<h3>Aucun bac choisi</h3><p class='hint'>Cliquez un bac pour voir ses articles, ou une case ＋ pour en ajouter un. « + Palette au sol » enlève l'étagère du bas et pose une palette avec son emplacement ; « + Palette à côté » en ajoute jusqu'à 3. Glissez un bac vers une autre case, il se pose à l'endroit visé et décale les voisins : l'emplacement de ses articles suit.</p>";
   else{const its=inBin(cur);
     h+="<h3>"+word(cur)+" · "+esc(levelLabel(z,cur.levelId))+(cur.kind==="pallet"?" · place ":" · colonne ")+(cur.slot+1)+(cur.stack?" · hauteur "+(cur.stack+1):"")+"</h3>"+field("Nom","bNm",cur.name)+(cur.kind==="pallet"?"":"<div class='row'><label>Type</label><select id='bK'><option value=''>Bac</option><option value='carton'"+(cur.kind==="carton"?" selected":"")+">Carton</option></select></div>")+
-     "<div class='row'><label>Vers le rack</label><select id='bTo'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select></div>"+
+     "<div class='row'><label>Vers</label><select id='bTo'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select></div>"+
      "<div class='tools'><button class='btn"+(binUI.moving?" on":"")+"' id='bMv'>Déplacer</button><button class='btn' id='bDel' style='border-color:var(--bad)'>Supprimer</button></div>"+
      "<h3>Articles ("+its.length+")</h3>"+(its.map(i=>"<div class='it'><div><b>"+esc(i.code)+"</b><br>"+esc(i.designation)+"</div>"+(i.id==null?"<span class='hint'>"+qte(i)+"</span>":"<input type='number' min='0' step='any' aria-label='Quantité' data-q='"+esc(kid(i))+"' value='"+esc(i.qty??1)+"'>")+"<button class='btn' style='padding:3px 0' title='Sortir du bac' data-out='"+esc(kid(i))+"'>✕</button></div>").join("")||"<p class='hint'>Bac vide.</p>")+
      "<h3>Ajouter un article</h3>"+field("Code","aC","")+field("Désignation","aD","")+field("Quantité","aQ","1","number","min='0' step='any'")+"<button class='btn pri' id='aGo'>Ajouter au bac</button>"+
@@ -1281,10 +1284,10 @@ function contentHTML(z){
   return h;
 }
 function showTip(s,z){
-  const t=$("tip"),c=z&&z.type==="rack"&&!drag?contents().get(z.id):null;if(!c){t.style.display="none";return}
+  const t=$("tip"),c=z&&isSt(z)&&!drag?contents().get(z.id):null;if(!c){t.style.display="none";return}
   let left=12,h="<b>"+esc(z.id)+"</b> · "+c.n+" article"+(c.n>1?"s":"");
   for(const l of shelves(z))for(const g of c.lv.get(l)||[])for(const i of g.its)if(left-->0)h+="<div class='ct'><i>"+esc(l||"–")+"</i><code>"+esc(artName(i))+"</code> "+esc(i.designation||"")+" "+qte(i)+"</div>";
-  if(left<0)h+="<div class='hint'>+ "+(-left)+" autres : cliquez le rack</div>";
+  if(left<0)h+="<div class='hint'>+ "+(-left)+" autres : cliquez l'élément</div>";
   if(t.dataset.h!==h){t.innerHTML=h;t.dataset.h=h}t.style.display="block";const W=$("wrap").getBoundingClientRect();
   t.style.left=Math.max(4,s.x+16+t.offsetWidth>W.width?s.x-t.offsetWidth-12:s.x+16)+"px";t.style.top=Math.max(4,Math.min(s.y+12,W.height-t.offsetHeight-6))+"px";
 }
@@ -1304,8 +1307,8 @@ function arrangeMemo(rackId,auto){
   for(const x of p.list){const k=x.z.id+"\u0001"+x.l.id;if(!g.has(k))g.set(k,[]);g.get(k).push(x)}
   for(const k of [...g.keys()].sort()){const L=g.get(k).sort((a,b)=>String(a.e.code).localeCompare(String(b.e.code),"fr",{numeric:true})),z=L[0].z,lv=L[0].l;
     for(const x of L){const here=allBins().filter(b=>b.rackId===z.id&&b.levelId===lv.id).sort((a,b)=>a.stack-b.stack||a.slot-b.slot);
-      let b=here.find(b=>!load.get(b.id)&&/^Bac /.test(b.name));
-      if(!b){const c=freeCell(z.id,lv.id);if(c){b={id:uid(),rackId:z.id,levelId:lv.id,slot:c.slot,stack:c.stack,name:String(x.e.designation||x.e.code).slice(0,24)};allBins().push(b)}
+      let b=here.find(b=>!load.get(b.id)&&(flat(z)?/^(Bac|Carton) /:/^Bac /).test(b.name));
+      if(!b){const c=freeCell(z.id,lv.id);if(c){b={id:uid(),rackId:z.id,levelId:lv.id,slot:c.slot,stack:c.stack,name:String(x.e.designation||x.e.code).slice(0,24),...(flat(z)?{kind:"carton"}:{})};allBins().push(b)}
         else b=here.reduce((m,b)=>(load.get(b.id)||0)<(load.get(m.id)||0)?b:m)}
       load.set(b.id,(load.get(b.id)||0)+1);x.e.binId=b.id;x.e.loc=lv.label;keepBank(x.e)}
     if(z.levels.indexOf(lv)>0)delete lv.open;S.raw.binRacks=S.raw.binRacks||[];if(!S.raw.binRacks.includes(z.id))S.raw.binRacks.push(z.id)}
@@ -1317,7 +1320,7 @@ function arrangeMemo(rackId,auto){
 function missingRacks(){
   const ix=rackIndex(),nw=new Map(),old=new Map();
   for(const e of allEntries()){const p=parseLoc(e.loc);if(!p)continue;const m=matchLoc(e.loc,ix);
-    if(m){if(!m.level&&p.s&&m.rest===p.s){if(!old.has(m.z.id))old.set(m.z.id,new Set());old.get(m.z.id).add(p.s)}}
+    if(m){if(!m.level&&p.s&&m.rest===p.s&&(m.z.type==="rack"||m.z.type==="opencabinet")){if(!old.has(m.z.id))old.set(m.z.id,new Set());old.get(m.z.id).add(p.s)}}
     else{const k=p.p+"#"+p.n;if(!nw.has(k))nw.set(k,{id:p.p+(p.d.length<2?"0"+p.d:p.d),s:new Set()});if(p.s)nw.get(k).s.add(p.s)}}
   return [...[...nw.values()].map(v=>({id:v.id,s:[...v.s].sort(),nw:true})),...[...old].map(([id,s])=>({id,s:[...s].sort(),nw:false}))].sort((a,b)=>a.id.localeCompare(b.id,"fr",{numeric:true}));
 }
@@ -1434,10 +1437,10 @@ function buildInsp(){
   }
   const {z}=zoneById([...sel][0]);
   const kn=(KIND[z.type]||{}).name||z.type;
-  const isR=z.type==="rack";
-  let h="<h3>"+esc(kn)+"</h3>"+field("Nom","fLabel",z.label)+(isR?"":field("Identifiant","fId",z.id));
+  const isR=isSt(z),rk=z.type==="rack";
+  let h="<h3>"+esc(kn)+"</h3>"+field(isR&&!rk?"Emplacement":"Nom","fLabel",isR?z.id:z.label)+(isR?"":field("Identifiant","fId",z.id));
   if(isR){const nb=binsOf(z).length,ni=itemsOf(z.id).length;
-    h+="<div class='hint'>"+ni+" article(s) · "+nb+" bac(s). Renommer le rack met à jour l'emplacement de ses articles.</div><div class='tools'><button class='btn pri' id='iNext' title='Touche N'>＋ "+esc(nextName(splitName(z.id).p))+" à la suite</button><button class='btn' id='iBins'>Gérer les bacs</button></div>"+contentHTML(z)+(ni?"<h3>Propriétés</h3>":"")}
+    h+="<div class='hint'>"+ni+" article(s) · "+nb+" bac(s). Le renommer met à jour l'emplacement de ses articles.</div><div class='tools'>"+(rk?"<button class='btn pri' id='iNext' title='Touche N'>＋ "+esc(nextName(splitName(z.id).p))+" à la suite</button>":"")+"<button class='btn' id='iBins'>"+(flat(z)?"Gérer les cartons":"Gérer les bacs")+"</button></div>"+contentHTML(z)+(ni?"<h3>Propriétés</h3>":"")}
   h+="<div class='row'><label>Position X (m)</label><input id='fX' type='number' step='0.05' value='"+fm(z.x)+"'></div><div class='row'><label>Position Y (m)</label><input id='fY' type='number' step='0.05' value='"+fm(z.y)+"'></div>";
   h+="<div class='row'><label>Largeur (m)</label><input id='fW' type='number' step='0.05' value='"+fm(z.w)+"'></div><div class='row'><label>Profondeur (m)</label><input id='fH' type='number' step='0.05' value='"+fm(z.h)+"'></div>";
   h+="<div class='row'><label>Rotation (°)</label><input id='fR' type='number' step='15' value='"+z.rot+"'></div>";
@@ -1448,7 +1451,7 @@ function buildInsp(){
   }
   if(z.type==="stairs"||z.type==="lift")h+="<div class='row'><label>Mène à l'étage</label><select id='fConn'><option value=''>—</option>"+S.floors.filter(x=>x.id!==f.id).map(x=>"<option value='"+esc(x.id)+"'"+(z.connectsToFloorId===x.id?" selected":"")+">"+esc(x.name)+"</option>").join("")+"</select></div>";
   if(isDoor(z.type)||z.type==="dockdoor"||z.type==="stairs"||z.type==="lift")h+="<label class='chk'><input type='checkbox' id='fEnt'"+(f.entranceZoneId===z.id?" checked":"")+"> Point de départ des itinéraires</label>";
-  if(z.type==="rack")h+="<div class='row'><label>Niveaux</label><input id='fLv' type='text' value='"+esc(z.levels.map(l=>l.id).join(","))+"' title='ex. A,B,C,D,E'></div>";
+  if(isR&&!flat(z))h+="<div class='row'><label>Niveaux</label><input id='fLv' type='text' value='"+esc(z.levels.map(l=>l.id).join(","))+"' title='ex. A,B,C,D,E'></div>";
   h+="<label class='chk'><input type='checkbox' id='fLock'"+(z.locked?" checked":"")+"> Verrouillé</label>";
   h+="<div class='tools'><button class='btn' id='iRotL'>⟲ 90°</button><button class='btn' id='iRotR'>⟳ 90°</button><button class='btn' id='iSwap'>↔ L/P</button><button class='btn' id='iDup'>Dupliquer</button><button class='btn' id='iDel' style='border-color:var(--bad)'>Supprimer</button></div>";
   if(z.type==="rack")h+="<div class='tools'><button class='btn' id='iUni'>Appliquer cette taille à tous</button></div>";
@@ -1457,7 +1460,7 @@ function buildInsp(){
   $("fLabel").onchange=e=>{if(!isR){upd(q=>q.label=e.target.value);return}
     const v=cleanName(e.target.value),er=renameError(new Map([[z.id,v]]));if(er){toast(er);buildInsp();return}
     if(v===z.id&&v===z.label)return;checkpoint();renameRacks(new Map([[z.id,v]]));sel=new Set([v]);save();refreshUI();draw()};
-  if(isR){$("iNext").onclick=()=>addNextRack(zoneById(z.id).z);$("iBins").onclick=()=>openBins(z.id)}
+  if(isR){if(rk)$("iNext").onclick=()=>addNextRack(zoneById(z.id).z);$("iBins").onclick=()=>openBins(z.id)}
   if($("fId"))$("fId").onchange=e=>{const v=e.target.value.trim();if(!v||(v.toUpperCase()!==z.id.toUpperCase()&&idExists(v))){toast("Identifiant vide ou déjà utilisé.");buildInsp();return}
     checkpoint();for(const fl of S.floors){if(fl.entranceZoneId===z.id)fl.entranceZoneId=v}const q=zoneById(z.id).z;q.id=v;sel=new Set([v]);save();refreshUI();draw()};
   const toU=v=>Math.round(num(v)/u*10)/10;
@@ -1505,7 +1508,7 @@ function mergeData(o){
   checkpoint();const fmap={},zmap={};
   for(const f of add){let id=f.id;while(S.floors.some(x=>x.id===id)||Object.values(fmap).includes(id))id+="-2";fmap[f.id]=id}
   const used=new Set(S.floors.flatMap(f=>f.zones.map(z=>z.id.toUpperCase())));
-  for(const f of add)for(const z of f.zones){let id=z.id;while(used.has(id.toUpperCase()))id+="-2";used.add(id.toUpperCase());if(id!==z.id){zmap[z.id]=id;z.id=id;if(z.type==="rack")z.levels=defaultLevels(id)}}
+  for(const f of add)for(const z of f.zones){let id=z.id;while(used.has(id.toUpperCase()))id+="-2";used.add(id.toUpperCase());if(id!==z.id){zmap[z.id]=id;z.id=id;if(isSt(z))z.levels=defaultLevels(id,z.type)}}
   for(const f of add){f.id=fmap[f.id]||f.id;f.entranceZoneId=f.entranceZoneId?(zmap[f.entranceZoneId]||f.entranceZoneId):null;
     for(const z of f.zones)if(z.connectsToFloorId&&fmap[z.connectsToFloorId])z.connectsToFloorId=fmap[z.connectsToFloorId];S.floors.push(f)}
   S.activeFloorId=add[0].id;sel.clear();fit();save();refreshAll();toast(add.length+" étage(s) ajouté(s) : "+add.map(f=>f.name).join(", "));
@@ -1520,7 +1523,7 @@ function importCSV(txt){
     const type=(g("type")||"rack").toLowerCase();if(!KIND[type]){skipped++;continue}
     let id=g("id")||(type==="rack"?nextName(opt.prefix||"A"):newId("Z"));if(idExists(id)){skipped++;continue}
     const k=KIND[type],sc=10/S.unitCm;
-    const z=normZone({id,label:g("label")||id,type,x:num(g("x"))/u,y:num(g("y"))/u,w:g("w")?num(g("w"))/u:(k.w||20)*sc,h:g("h")?num(g("h"))/u:(k.h||20)*sc,rot:num(g("rot")),levels:type==="rack"?defaultLevels(id):[]});
+    const z=normZone({id,label:g("label")||id,type,x:num(g("x"))/u,y:num(g("y"))/u,w:g("w")?num(g("w"))/u:(k.w||20)*sc,h:g("h")?num(g("h"))/u:(k.h||20)*sc,rot:num(g("rot")),levels:defaultLevels(id,type)});
     f.zones.push(z);n++;
   }
   save();refreshAll();toast(n+" élément(s) importé(s) depuis le CSV"+(skipped?" ("+skipped+" ignoré(s) : type inconnu ou identifiant existant)":"")+".\nColonnes : id;label;type;x;y;w;h;rot — positions et dimensions en mètres.");
@@ -1562,7 +1565,7 @@ $("gridSel").innerHTML=[1,2,5,10,20].map(g=>"<option value='"+g+"'>Grille "+g+" 
 $("gridSel").onchange=e=>{opt.gridSize=+e.target.value;save();draw()};
 $("zIn").onclick=()=>zoomBy(1.25);$("zOut").onclick=()=>zoomBy(0.8);$("zFit").onclick=()=>{fit();draw()};
 $("bLock").onclick=toggleLock;$("bList").onclick=openList;$("bSerie").onclick=openSerie;$("bNum").onclick=openNumber;
-$("bBins").onclick=()=>{const o=sel.size===1?zoneById([...sel][0]).z:null;const r=o&&o.type==="rack"?o:floor().zones.find(z=>z.type==="rack");if(!r){toast("Ajoutez d'abord un rack.");return}openBins(r.id)};
+$("bBins").onclick=()=>{const o=sel.size===1?zoneById([...sel][0]).z:null;const r=o&&isSt(o)?o:floor().zones.find(z=>z.type==="rack");if(!r){toast("Ajoutez d'abord un rack.");return}openBins(r.id)};
 $("mL").onclick=()=>$("left").classList.toggle("open");$("mR").onclick=()=>$("right").classList.toggle("open");
 $("wrap").addEventListener("pointerdown",()=>{$("left").classList.remove("open");$("right").classList.remove("open")},true);
 $("find").onkeydown=e=>{if(e.key==="Enter")findIt(e.target.value)};

@@ -35,11 +35,16 @@ extension MetifabNativeApp {
         } } }
         guard let o = e["CAP_OBJ"] else { return }
         let sets: [String: [(String, Double, Double, Double)]] = [
-            "jack": [("palletjack", 4, 2, 0)], "bcart": [("bincart", 2, 5, 0)], "cab": [("opencabinet", 2, 2, 0)],
-            "strap": [("strapped", 1, 2, 0), ("flatpack", 15, 2, 0)], "step": [("stepladder", 4, 3, 0)]]
+            "bcart": [("bincart", 2, 8, 0)], "cab": [("opencabinet", 2, 2, 0)], "pal": [("pallet", 3, 5, 0)], "cart": [("cart", 6, 4, 0)], "face": [("opencabinet", 2, 2, 0)]]
         var zs = [Zone(id: "_p", type: "floorzone", x: 0, y: 0, w: 1, h: 1)]
         for (i, z) in (sets[o] ?? []).enumerated() { let k = Furniture.kind(z.0)!; zs.append(Zone(id: "o\(i)", label: k.name, type: z.0, x: z.1, y: z.2, w: k.w, h: k.h, rot: z.3)) }
-        store.floors = [Floor(id: "cap", name: "Objets", zones: zs, width: o == "strap" ? 28 : 18, height: 18)]; store.activeFloorId = "cap"
+        store.floors = [Floor(id: "cap", name: "Objets", zones: zs, width: 18, height: 18)]; store.activeFloorId = "cap"
+        let id = "ARM1"; store.floors[0].zones[1].id = id; store.floors[0].zones[1].label = id
+        store.floors[0].zones[1].levels = store.floors[0].zones[1].levels.map { Level(id: $0.id, label: id + $0.id) }
+        store.items = []; store.bins = []; store.binRacks = []
+        let lv = store.floors[0].zones[1].levels
+        for i in 0..<(lv.count == 1 ? 8 : 11) { store.addItem(designation: "Article \(i)", code: "VIS-\(100 + i)", loc: id + lv[(i * 2 / 3) % lv.count].id) }
+        if o == "face" { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if let m = store.match(store.items[1].loc) { nav.show(zone: m.zone, label: "\(store.items[1].loc) · \(store.items[1].designation)", levelId: m.level?.id, on: .plan3D, store: store, floorId: "cap") } } }
     }
 }
 enum AppTab: Int { case home, scan, locations, plan, route, plan2D, plan3D }

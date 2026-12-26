@@ -149,7 +149,7 @@ struct LocationPicker: View {
     @State private var rackId = ""
 
     private var racks: [Zone] {
-        (store.floor(floorId)?.zones ?? []).filter { $0.isRack }.sorted { $0.id < $1.id }
+        (store.floor(floorId)?.zones ?? []).filter { $0.isStorage }.sorted { ($0.isRack ? 0 : 1, $0.id) < ($1.isRack ? 0 : 1, $1.id) }
     }
     private var rack: Zone? { racks.first(where: { $0.id == rackId }) }
 
@@ -161,7 +161,7 @@ struct LocationPicker: View {
                 }
             }
             if racks.isEmpty {
-                Text("Aucun rack sur cet étage — saisissez l'emplacement à la main.").font(.footnote).foregroundStyle(.secondary)
+                Text("Aucun rack, armoire, chariot ni palette sur cet étage — saisissez l'emplacement à la main.").font(.footnote).foregroundStyle(.secondary)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack { ForEach(racks) { r in Chip(text: r.label, selected: r.id == rackId, tint: Theme.accent) { rackId = r.id; if let f = r.levels.first { loc = f.label } } } }

@@ -112,7 +112,7 @@ struct Plan2DView: View {
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(item: $editingZone) { e in
                 if let f = store.zone(e.text) {
-                    if f.zone.isRack { RackEditor(rack: f.zone, floorId: f.floor.id) } else { ZoneEditor(zoneId: e.text) }
+                    if f.zone.isStorage { RackEditor(rack: f.zone, floorId: f.floor.id) } else { ZoneEditor(zoneId: e.text) }
                 }
             }
         }
@@ -703,7 +703,7 @@ struct Plan2DView: View {
         c.id = nextId(z.id)
         c.label = c.id
         c.locked = false
-        if z.isRack { c.levels = z.levels.map { var l = $0; l.label = c.id + $0.id; return l } }
+        if z.isStorage { c.levels = z.levels.map { var l = $0; l.label = c.id + $0.id; return l } }
         return c
     }
 
@@ -756,6 +756,14 @@ struct Plan2DView: View {
         let dims = "\(String(format: "%g", settings.metres(z.w))) × \(String(format: "%g", settings.metres(z.h))) m" + (z.locked ? "  🔒" : "")
         let tp = CGPoint(x: origin.x + (z.x + z.w / 2) * fit, y: origin.y + (z.y + z.h) * fit + 16 * inv)
         ctx.draw(Text(dims).font(.system(size: 10 * inv, weight: .semibold)).foregroundStyle(Color.primary), at: tp)
+    }
+
+    static func drawBadge(_ c: inout GraphicsContext, _ n: Int, _ rect: CGRect, _ fit: CGFloat) {
+        let r = max(5, 7 * fit)
+        let b = CGRect(x: rect.maxX - r, y: rect.minY - r * 0.4, width: r * 1.6, height: r * 1.6)
+        c.fill(Path(ellipseIn: b), with: .color(Theme.accent))
+        c.stroke(Path(ellipseIn: b), with: .color(.white.opacity(0.7)), lineWidth: 0.8)
+        c.draw(Text("\(n)").font(.system(size: max(6, r)).bold()).foregroundStyle(.white), at: CGPoint(x: b.midX, y: b.midY))
     }
 
     private static func drawTarget(_ ctx: inout GraphicsContext, name: String, zone z: Zone, at p: CGPoint, fit: CGFloat, inv: CGFloat, below: Bool) {
@@ -950,7 +958,7 @@ struct Plan2DView: View {
         let animateRoute = settings.animateRoute
         let routeT0 = nav.routeStartedAt.timeIntervalSinceReferenceDate
         let showDims = self.showDims && editMode
-        let counts: [String: (todo: Int, done: Int, low: Int)] = Dictionary(floor.zones.filter { $0.isRack }.map { ($0.id, store.counts(forRack: $0.id)) }, uniquingKeysWith: { a, _ in a })
+        let counts: [String: (todo: Int, done: Int, low: Int)] = Dictionary(floor.zones.filter { $0.isStorage }.map { ($0.id, store.counts(forRack: $0.id)) }, uniquingKeysWith: { a, _ in a })
         let showGrid = settings.showGrid || editMode
         let gridSize = settings.gridSize
         let showLabels = settings.showLabels, showBadges = settings.showBadges
@@ -1095,14 +1103,10 @@ struct Plan2DView: View {
                     if showLabels {
                         c.draw(Text(z.label).font(.system(size: max(7, min(13, rect.width * 0.34)), weight: .bold)).foregroundStyle(.white), at: CGPoint(x: rect.midX, y: rect.midY))
                     }
-                    if showBadges, let k = counts[z.id], k.todo > 0 {
-                        let r = max(5, 7 * fit)
-                        let b = CGRect(x: rect.maxX - r, y: rect.minY - r * 0.4, width: r * 1.6, height: r * 1.6)
-                        c.fill(Path(ellipseIn: b), with: .color(Theme.accent))
-                        c.stroke(Path(ellipseIn: b), with: .color(.white.opacity(0.7)), lineWidth: 0.8)
-                        c.draw(Text("\(k.todo)").font(.system(size: max(6, r)).bold()).foregroundStyle(.white), at: CGPoint(x: b.midX, y: b.midY))
-                    }
-                } else if !z.isRack && z.type != "wall" && z.type != "window" && showLabels && rect.width > 22 && rect.height > 10 {
+                    if showBadges, let k = counts[z.id], k.todo > 0 { Self.drawBadge(&c, k.todo, rect, fit) }
+                }
+                if z.isStorage, !z.isRack, showBadges, let k = counts[z.id], k.todo > 0 { Self.drawBadge(&c, k.todo, rect, fit) }
+                if !z.isRack && z.type != "wall" && z.type != "window" && showLabels && rect.width > 22 && rect.height > 10 {
                     let icon = Furniture.kind(z.type) != nil && !["stairs", "lift", "door", "doubledoor", "dockdoor", "floorzone"].contains(z.type) && min(rect.width, rect.height) > 14
                     let s = min(24, min(rect.width, rect.height) * 0.5)
                     if !icon || rect.height > s + 14 {
@@ -1291,12 +1295,12 @@ struct ZoneSheet: View {
                         Button { startHere(z, found.floor) } label: { Label("Partir d'ici", systemImage: "figure.stand") }
                         if nav.startOverride != nil { Button { nav.startOverride = nil } label: { Label("Revenir à l'entrée comme départ", systemImage: "arrow.uturn.backward") } }
                     }
-                    if z.isRack {
+                    if z.isStorage {
                         Section {
                             Button { route(z, found.floor) } label: { Label("Itinéraire jusqu'ici", systemImage: "arrow.triangle.turn.up.right.diamond") }
                             Button { nav.show(zone: z, on: .plan3D, store: store, floorId: found.floor.id); dismiss() } label: { Label("Voir en 3D", systemImage: "cube") }
                             NavigationLink { RackDetailView(zoneId: z.id) } label: { Label("Gérer le contenu", systemImage: "square.grid.3x3") }
-                        NavigationLink { BinManagerView(zoneId: z.id) } label: { Label("Gérer les bacs", systemImage: "tray.2") }
+                        NavigationLink { BinManagerView(zoneId: z.id) } label: { Label("Gérer les bacs et cartons", systemImage: "tray.2") }
                         }
                         let inside = (store.rackContents[z.id] ?? [:]).sorted { $0.key < $1.key }.flatMap { $0.value }
                         Section("Contenu (\(inside.count))") {
@@ -1316,7 +1320,7 @@ struct ZoneSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        NavigationLink { if z.isRack { RackEditor(rack: z, floorId: found.floor.id) } else { ZoneEditor(zoneId: z.id) } } label: { Text("Modifier") }
+                        NavigationLink { if z.isStorage { RackEditor(rack: z, floorId: found.floor.id) } else { ZoneEditor(zoneId: z.id) } } label: { Text("Modifier") }
                     }
                     ToolbarItem(placement: .topBarTrailing) { Button("Fermer") { dismiss() } }
                 }

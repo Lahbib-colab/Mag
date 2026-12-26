@@ -38,13 +38,88 @@ extension SceneBuilder {
         if brake { let b = box(r * 0.7, 0.08, r * 0.8, paint(0.75, 0.1, 0.08), chamfer: 0.02); b.eulerAngles.x = 0.35; put(b, x, h * 0.72, z + r * 0.95, to: p) }
     }
 
-    /// Bac gris 400 × 300 (même modèle que dans les racks), étiquette vers +Z.
-    private func crate(_ g: SCNGeometry, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat, width w: CGFloat, depth d: CGFloat, to p: SCNNode) {
-        let n = SCNNode(geometry: g), k = w / CGFloat(CrateData.width)
-        n.scale = v3(k, k * 1.25, d / CGFloat(CrateData.depth)); put(n, x, y, z, to: p)
-        let label = SCNPlane(width: CGFloat(CrateData.labelW) * k * 0.95, height: CGFloat(CrateData.labelH) * k * 1.1)
-        label.materials = [pbr(UIColor(white: 0.95, alpha: 1), metal: 0, rough: 0.8)]
-        put(SCNNode(geometry: label), x, y + CGFloat(CrateData.labelY) * k * 1.25, z + CGFloat(CrateData.labelZ) * d / CGFloat(CrateData.depth) + 0.03, to: p)
+    // MARK: Contenu réel des armoires, chariots et palettes
+    /// Case de rangement dans le repère de l'élément ; `face` = côté où l'on lit l'étiquette (+1 : avant).
+    struct StowCell { var x: CGFloat; var z: CGFloat; var w: CGFloat; var d: CGFloat; var face: CGFloat = 1 }
+
+    static func shelfCells(width L: CGFloat, depth D: CGFloat) -> [StowCell] {
+        let s = L / CGFloat(BinMove.slots)
+        return (0..<BinMove.slots).map { StowCell(x: -L / 2 + s * (CGFloat($0) + 0.5), z: 0, w: s * 0.95, d: D) }
+    }
+    /// Plateau : colonnes 1 à 3 devant, 4 et 5 derrière.
+    static func deckCells(width L: CGFloat, depth D: CGFloat) -> [StowCell] {
+        let g: CGFloat = 0.15, a = L / 3, b = L / 2
+        return (0..<3).map { StowCell(x: -L / 2 + a * (CGFloat($0) + 0.5), z: D / 4, w: a - g, d: D / 2 - g) }
+            + (0..<2).map { StowCell(x: L / 2 - b * (CGFloat($0) + 0.5), z: -D / 4, w: b - g, d: D / 2 - g, face: -1) }
+    }
+
+    /// Pose bacs et cartons d'un niveau : étiquette avec code (et emplacement pendant un guidage), contour cyan sur celui à prendre.
+    private func stow(_ p: SCNNode, _ list: [CartonSpec], cells: [StowCell], base: CGFloat, clear: CGFloat, crates: SCNGeometry, cartonRatio: CGFloat = 0.8, alwaysCrates: Bool = false) {
+        guard opts.props else { return }
+        let guiding = highlight != nil || !legs.isEmpty
+        var placed: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
+        var loose = list.filter { $0.slot < 0 }
+        if let h = loose.firstIndex(where: { $0.hl }), h >= cells.count { loose.swapAt(h, 0) }
+        for (i, sp) in loose.prefix(cells.count).enumerated() { placed.append((i, 0, sp)) }
+        for sp in list where sp.slot >= 0 && sp.kind != "pallet" { placed.append((min(sp.slot, cells.count - 1), sp.stack, sp)) }
+        if alwaysCrates { for i in cells.indices where !placed.contains(where: { $0.slot == i }) { placed.append((i, 0, nil)) } }
+        let floors = CGFloat((placed.map { $0.stack }.max() ?? 0) + 1)
+        func height(_ c: StowCell, _ sp: CartonSpec?) -> CGFloat {
+            sp?.kind == "carton" ? min(c.w * cartonRatio, clear * 0.92 / floors) : min(min(c.w, c.d * 0.75) * 0.42, clear * 0.8 / floors)
+        }
+        for q in placed {
+            let c = cells[q.slot], isBox = q.sp?.kind == "carton", h = max(0.4, height(c, q.sp))
+            var y = base
+            for u in placed where u.slot == q.slot && u.stack < q.stack { y += max(0.4, height(c, u.sp)) }
+            // Bac 400 × 300 : le petit côté vers l'avant ; il garde ses proportions dans une case plus grande
+            let w = isBox ? c.w : min(c.w, c.d * 0.75), d = isBox ? min(c.d, c.w * 1.5) : min(c.d, w * 4 / 3)
+            let z = c.z + c.face * (c.d - d) / 2
+            let n = SCNNode(); n.eulerAngles.y = c.face < 0 ? .pi : 0; put(n, c.x, y, z, to: p)
+            let kx = w / CGFloat(CrateData.width), ky = h / CGFloat(CrateData.height), kz = d / CGFloat(CrateData.depth)
+            if isBox {
+                put(SCNNode(geometry: cartonGeometry(w, h, d, tone: Int((q.sp?.seed ?? 0).magnitude % 3), printed: false)), 0, h / 2, 0, to: n)
+            } else {
+                let g = SCNNode(geometry: crates); g.scale = v3(kx, ky, kz); n.addChildNode(g)
+            }
+            let lm = SCNMaterial(); lm.lightingModel = guiding && q.sp != nil ? .constant : .physicallyBased; lm.roughness.contents = 0.8
+            if let sp = q.sp { lm.diffuse.contents = SceneBuilder.labelImage(sp.code, extra: sp.extra, loc: guiding ? sp.loc : "") }
+            else { lm.diffuse.contents = UIColor(white: 0.9, alpha: 1) }
+            lm.diffuse.mipFilter = .linear; lm.diffuse.maxAnisotropy = 8
+            let lw = isBox ? min(w * 0.62, 3.2) : (CGFloat(CrateData.labelW) - 4) * kx
+            let label = SCNPlane(width: lw, height: isBox ? min(lw * 0.38, h * 0.7) : (CGFloat(CrateData.labelH) - 3) * ky); label.materials = [lm]
+            put(SCNNode(geometry: label), 0, isBox ? h * 0.48 : CGFloat(CrateData.labelY) * ky, (isBox ? d / 2 : CGFloat(CrateData.labelZ) * kz) + 0.03, to: n)
+            if q.sp?.hl == true { addOutline(to: n, x: 0, y: 0, z: 0, size: (w, h, d), faces: [1]) }
+        }
+    }
+
+    private var crateGrey: SCNGeometry { crateGeometry(pbr(UIColor(red: 0.42, green: 0.435, blue: 0.455, alpha: 1), metal: 0, rough: 0.62)) }
+
+    private func level(_ z: Zone, _ i: Int) -> [CartonSpec] { (cartons[z.id] ?? []).filter { min($0.level, max(1, z.levels.count) - 1) == i } }
+
+    /// Étagère visée quand aucun bac précis ne l'est : volume orange translucide.
+    private func glowLevel(_ z: Zone, _ i: Int, _ p: SCNNode, y: CGFloat, size: (w: CGFloat, h: CGFloat, d: CGFloat), z cz: CGFloat) {
+        guard highlight == z.id, z.levels.indices.contains(i), z.levels[i].id == highlightLevel, !(cartons[z.id]?.contains { $0.hl } ?? false) else { return }
+        let hl = UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1), m = pbr(hl, rough: 0.5, emissive: hl, alpha: 0.28)
+        m.isDoubleSided = true; m.writesToDepthBuffer = false
+        put(box(size.w, size.h, size.d, m, chamfer: 0.1), 0, y + size.h / 2, cz, to: p)
+    }
+
+    /// Cartons posés sur un chariot plateau ou une palette, dans le sens de la longueur.
+    func stowFlatbed(_ z: Zone, _ c: SCNNode, deck: CGFloat) {
+        let zw = CGFloat(z.w), zh = CGFloat(z.h), cart = z.type == "cart"
+        let n = SCNNode(); if zh > zw { n.eulerAngles = v3(0, .pi / 2, 0) }; c.addChildNode(n)
+        let L = max(zw, zh) * (cart ? 0.88 : 0.98), D = min(zw, zh) * (cart ? 0.9 : 0.98)
+        stow(n, level(z, 0), cells: SceneBuilder.deckCells(width: L, depth: D), base: deck, clear: 12, crates: crateGrey, cartonRatio: 0.75)
+    }
+
+    /// Angle de caméra face à l'élément. Sur un plateau, on se place du côté du carton visé.
+    func stowFacing(_ z: Zone) -> (yaw: Float, both: Bool) {
+        var y = -Float(z.rot) * .pi / 180
+        if z.isFlatbed {
+            if z.h > z.w { y += .pi / 2 }
+            if let t = cartons[z.id]?.first(where: { $0.hl }), t.slot >= 3 { y += .pi }
+        }
+        return (y, false)
     }
 
     // MARK: Transpalette manuel (fourches vers +Z)
@@ -149,10 +224,10 @@ extension SceneBuilder {
     }
 
     // MARK: Chariot à bacs
-    func binCart(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height H: CGFloat) {
+    func binCart(_ z: Zone, _ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height H: CGFloat) {
         let n = scaled(c, zw, H, zh, nominal: (14, 14, 6))
-        let blue = paint(0.09, 0.24, 0.48), grey = pbr(UIColor(red: 0.30, green: 0.31, blue: 0.33, alpha: 1), metal: 0, rough: 0.55)
-        let g = crateGeometry(grey), x0: CGFloat = 0.6      // la poignée occupe le côté gauche
+        let blue = paint(0.09, 0.24, 0.48)
+        let g = crateGrey, x0: CGFloat = 0.6      // la poignée occupe le côté gauche
         for sx in [-1, 1] as [CGFloat] { for sz in [-1, 1] as [CGFloat] {
             castor(x0 + sx * 5.7, sz * 2.1, height: 1.7, brake: sx < 0 && sz > 0, to: n)
             beam(v3(x0 + sx * 6.25, 1.7, sz * 2.6), v3(x0 + sx * 6.25, 13.4, sz * 2.6), 0.3, 0.3, blue, to: n)
@@ -160,27 +235,21 @@ extension SceneBuilder {
         } }
         for sx in [-1, 1] as [CGFloat] { for y in [2.0, 13.1] as [CGFloat] { beam(v3(x0 + sx * 6.25, y, -2.6), v3(x0 + sx * 6.25, y, 2.6), 0.24, 0.3, blue, to: n) } }
         beam(v3(x0 - 6.25, 13.1, -2.6), v3(x0 + 6.25, 13.1, -2.6), 0.24, 0.3, blue, to: n)
-        // trois plateaux légèrement inclinés vers l'opérateur, quatre bacs chacun
-        let cards = (0..<3).map { cartonGeometry(1.1, 0.8, 1.4, tone: $0, printed: false) }
-        for (k, y) in ([2.2, 6.1, 10.0] as [CGFloat]).enumerated() {
-            let t = SCNNode(); t.position = v3(x0, y, 0); t.eulerAngles.x = k == 0 ? 0 : 0.13; n.addChildNode(t)
+        // plateaux légèrement inclinés vers l'opérateur ; les bacs font partie du chariot, même vides
+        let levels = max(1, z.levels.count), pitch = 11.7 / CGFloat(levels)
+        for k in 0..<levels {
+            let t = SCNNode(); t.position = v3(x0, 2.2 + CGFloat(k) * pitch, 0); t.eulerAngles.x = k == 0 ? 0 : 0.13; n.addChildNode(t)
             put(box(12.3, 0.12, 5.2, zinc, chamfer: 0.03), 0, 0, 0, to: t)
             put(box(12.3, 0.5, 0.1, zinc, chamfer: 0.03), 0, 0.2, 2.62, to: t); put(box(12.3, 0.5, 0.1, zinc, chamfer: 0.03), 0, 0.2, -2.62, to: t)
-            for i in 0..<4 {
-                let x = (CGFloat(i) - 1.5) * 3.04
-                crate(g, x, 0.07, 0, width: 2.95, depth: 4.7, to: t)
-                if (i + k) % 3 != 2 { for q in 0..<3 {      // quelques pièces emballées dans les bacs
-                    let b = SCNNode(geometry: cards[(i + q) % 3]); b.eulerAngles.y = Float(q) * 0.5 - 0.3
-                    put(b, x + (CGFloat(q % 2) - 0.5) * 1.15, 0.52, CGFloat(q) * 1.25 - 1.2, to: t)
-                } }
-            }
+            stow(t, level(z, k), cells: SceneBuilder.shelfCells(width: 12.1, depth: 5.0), base: 0.07, clear: pitch - 0.9, crates: g, alwaysCrates: true)
+            glowLevel(z, k, t, y: 0.1, size: (12.2, pitch - 1.0, 5.0), z: 0)
         }
         tube([v3(x0 - 6.3, 8.6, -2.2), v3(x0 - 7.2, 9.0, -2.2), v3(x0 - 7.35, 9.4, -1.9), v3(x0 - 7.35, 9.4, 1.9), v3(x0 - 7.2, 9.0, 2.2), v3(x0 - 6.3, 8.6, 2.2)], 0.15, zinc, to: n)
         rod(v3(x0 - 7.35, 9.4, -1.5), v3(x0 - 7.35, 9.4, 1.5), 0.2, rubber, to: n)
     }
 
     // MARK: Armoire de stockage, portes ouvertes (vers +Z)
-    func openCabinet(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height H: CGFloat) {
+    func openCabinet(_ z: Zone, _ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height H: CGFloat) {
         let n = scaled(c, zw, H, zh, nominal: (12.8, 20, 11))
         let body = paint(0.62, 0.65, 0.68, metal: 0.3, rough: 0.42), door = paint(0.11, 0.30, 0.52, metal: 0.25, rough: 0.38), inside = paint(0.78, 0.80, 0.82, metal: 0.3, rough: 0.5)
         let cz: CGFloat = -5.5 + 2.35, D: CGFloat = 4.6, W: CGFloat = 12      // caisson au fond, débattement des portes devant
@@ -188,28 +257,22 @@ extension SceneBuilder {
         put(box(W, 0.14, D, body, chamfer: 0.04), 0, 19.9, cz, to: n)
         put(box(W, 19.3, 0.1, inside, chamfer: 0.02), 0, 10.2, cz - D / 2 + 0.05, to: n)
         put(box(W - 0.3, 0.7, D - 0.4, rubber, chamfer: 0.05), 0, 0.35, cz - 0.1, to: n)
-        // contenu : bacs gris, bacs à bec, cartons, classeurs
-        let crateG = crateGeometry(pbr(UIColor(red: 0.30, green: 0.31, blue: 0.33, alpha: 1), metal: 0, rough: 0.55))
-        let beakColors = [paint(0.80, 0.10, 0.08, metal: 0, rough: 0.45), paint(0.95, 0.72, 0.05, metal: 0, rough: 0.45), paint(0.05, 0.32, 0.70, metal: 0, rough: 0.45)]
-        let beaks = beakColors.map { beakBin($0) }
-        for (k, y) in ([0.8, 4.7, 8.6, 12.5, 16.4] as [CGFloat]).enumerated() {
+        // étagères : une par niveau, garnies de leurs vrais bacs et cartons
+        let g = crateGrey, levels = max(1, z.levels.count), pitch = 19.1 / CGFloat(levels)
+        for k in 0..<levels {
+            let y = 0.8 + CGFloat(k) * pitch
             put(box(W - 0.26, 0.16, D - 0.35, inside, chamfer: 0.03), 0, y, cz + 0.02, to: n)
             put(box(W - 0.26, 0.3, 0.08, inside, chamfer: 0.02), 0, y - 0.06, cz + D / 2 - 0.18, to: n)
-            let top = y + 0.08
-            switch k {
-            case 0: for i in 0..<2 { let b = SCNNode(); cartonBox(b, 5.2, 3.8, height: 2.9, tone: i); put(b, (CGFloat(i) - 0.5) * 5.7, top, cz, to: n) }
-            case 1: for i in 0..<4 { crate(crateG, (CGFloat(i) - 1.5) * 2.88, top, cz, width: 2.8, depth: 4.0, to: n) }
-            case 2, 3:
-                for r in 0..<2 { for i in 0..<7 {
-                    let b = beaks[(i / 2 + r + k) % 3].clone(); put(b, (CGFloat(i) - 3) * 1.62, top + CGFloat(r) * 1.45, cz + 0.1, to: n)
-                } }
-            default:
-                for i in 0..<9 {
-                    let b = box(0.72, 2.7 + CGFloat(i % 2) * 0.12, 2.6, i % 3 == 0 ? beakColors[2] : rubber, chamfer: 0.05); put(b, -5.2 + CGFloat(i) * 0.76, top + 1.4, cz + 0.3, to: n)
-                    put(box(0.44, 0.9, 0.02, inside, chamfer: 0), -5.2 + CGFloat(i) * 0.76, top + 1.8, cz + 1.62, to: n)
-                }
-                let b = SCNNode(); cartonBox(b, 3.4, 3.4, height: 2.2, tone: 2); put(b, 3.6, top, cz, to: n)
-            }
+            let shelf = SCNNode(); put(shelf, 0, y + 0.08, cz, to: n)
+            stow(shelf, level(z, k), cells: SceneBuilder.shelfCells(width: W - 0.5, depth: D - 0.6), base: 0, clear: pitch - 0.35, crates: g)
+            glowLevel(z, k, shelf, y: 0.05, size: (W - 0.5, pitch - 0.5, D - 0.5), z: 0)
+        }
+        if opts.labels {      // nom de l'armoire sur le bandeau
+            let t = SCNText(string: z.label, extrusionDepth: 0.05); t.font = .boldSystemFont(ofSize: 2); t.flatness = 0.05; t.materials = [pbr(.white, rough: 0.5)]
+            let tn = SCNNode(geometry: t), (mn, mx) = tn.boundingBox, s = min(0.6, 11 / max(0.1, CGFloat(mx.x - mn.x)))
+            put(box(W, 1.5, 0.12, door, chamfer: 0.03), 0, 20.6, cz + D / 2 - 0.06, to: n)
+            tn.pivot = SCNMatrix4MakeTranslation((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, 0); tn.scale = v3(s, s, s)
+            put(tn, 0, 20.6, cz + D / 2 + 0.02, to: n)
         }
         // portes ouvertes à 95°, renforts, charnières, serrure et poignée
         for sx in [-1, 1] as [CGFloat] {
@@ -225,20 +288,6 @@ extension SceneBuilder {
                 let h = cylN(0.09, 1.2, chrome); put(h, -w + 0.5, 10.4, 0.36, to: hinge)
             }
         }
-    }
-
-    /// Bac à bec 160 × 240 mm, façade abaissée vers +Z.
-    private func beakBin(_ m: SCNMaterial) -> SCNNode {
-        let n = SCNNode(), w: CGFloat = 1.5, d: CGFloat = 3.4, h: CGFloat = 1.35
-        put(box(w, 0.08, d, m, chamfer: 0.01), 0, 0.04, 0, to: n); put(box(w, h, 0.08, m, chamfer: 0.01), 0, h / 2, -d / 2 + 0.04, to: n)
-        put(box(w, h * 0.5, 0.08, m, chamfer: 0.02), 0, h * 0.25, d / 2 - 0.04, to: n)
-        for sx in [-1, 1] as [CGFloat] {
-            let p = UIBezierPath(); p.move(to: CGPoint(x: -d / 2, y: 0)); p.addLine(to: CGPoint(x: -d / 2, y: h)); p.addLine(to: CGPoint(x: d * 0.18, y: h)); p.addLine(to: CGPoint(x: d / 2, y: h * 0.5)); p.addLine(to: CGPoint(x: d / 2, y: 0)); p.close()
-            let s = shape(p, depth: 0.07, chamfer: 0.01, m); s.eulerAngles.y = -.pi / 2; put(s, sx * (w / 2 - 0.04), 0, 0, to: n)
-        }
-        put(box(w * 0.7, 0.32, 0.02, pbr(UIColor(white: 0.95, alpha: 1), metal: 0, rough: 0.8), chamfer: 0), 0, h * 0.26, d / 2 + 0.01, to: n)
-        put(box(w * 0.8, 0.5, d * 0.7, pbr(UIColor(white: 0.55, alpha: 1), metal: 0.8, rough: 0.4), chamfer: 0.15), 0, 0.33, -0.1, to: n)      // pièces métalliques
-        return n.flattenedClone()
     }
 
     // MARK: Cartons cerclés
