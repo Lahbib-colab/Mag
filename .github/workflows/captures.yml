@@ -24,8 +24,6 @@ jobs:
           tab(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; SIMCTL_CHILD_CAP_TAB=$2 SIMCTL_CHILD_CAP_3D=$3 xcrun simctl launch $UD $ID >/dev/null; sleep ${4:-7}; xcrun simctl io $UD screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "@@$1 $(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
           xcrun simctl ui $UD appearance dark
           SIMCTL_CHILD_CAP_ROUTE=1 tab face 3 1 32
-          SIMCTL_CHILD_CAP_ROUTE=1 SIMCTL_CHILD_CAP_CAM=imm tab walk 3 1 14
-          SIMCTL_CHILD_CAP_ROUTE=1 SIMCTL_CHILD_CAP_CAM=imm tab arrive 3 1 50
-          SIMCTL_CHILD_CAP_ROUTE=1 SIMCTL_CHILD_CAP_CAM=over tab over 3 1 25
-          export SIMCTL_CHILD_CAP_LAND=1
-          SIMCTL_CHILD_CAP_ROUTE=1 tab lroute 3 1 32
+          SIMCTL_CHILD_CAP_ROUTE=1 SIMCTL_CHILD_CAP_LOC=A02A tab pal 3 1 28
+          SIMCTL_CHILD_CAP_ROUTE=1 SIMCTL_CHILD_CAP_LOC=A02A SIMCTL_CHILD_CAP_CAM=imm tab arrive 3 1 50
+          SIMCTL_CHILD_CAP_ROUTE=1 SIMCTL_CHILD_CAP_BINS=1 tab bins 3 0 12

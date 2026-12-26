@@ -12,14 +12,14 @@ struct MetifabNativeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group { if ProcessInfo.processInfo.environment["CAP"] == "1" { SettingsView() } else { RootView() } }
+            Group { if ProcessInfo.processInfo.environment["CAP"] == "1" { SettingsView() } else if ProcessInfo.processInfo.environment["CAP_BINS"] == "1" { NavigationStack { BinManagerView(zoneId: "A02") } } else { RootView() } }
                 .environmentObject(store)
                 .environmentObject(nav)
                 .environmentObject(settings)
                 .environmentObject(odoo)
                 .environmentObject(printer)
                 .environmentObject(link)
-                .onAppear { capHook(); if let t = ProcessInfo.processInfo.environment["CAP_TAB"], let n = Int(t), let a = AppTab(rawValue: n) { nav.current = a; if ProcessInfo.processInfo.environment["CAP_3D"] == "1" { nav.planMode = .d3 } }; if ProcessInfo.processInfo.environment["CAP_ROUTE"] == "1" { for (i, c) in ["6100027", "6100089", "6100291", "6100500", "6100600", "6100700"].enumerated() { store.addItem(designation: "Pièce \(c)", code: c, loc: i < 4 ? "A02C" : (i == 4 ? "A02D" : "A02B"), qty: 3) }; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if let m = store.match("A02C") { nav.route(to: m, label: "A02C · Pièce 6100089", store: store, tab: ProcessInfo.processInfo.environment["CAP_3D"] == "1" ? .plan3D : .plan2D) } } } }
+                .onAppear { capHook(); if let t = ProcessInfo.processInfo.environment["CAP_TAB"], let n = Int(t), let a = AppTab(rawValue: n) { nav.current = a; if ProcessInfo.processInfo.environment["CAP_3D"] == "1" { nav.planMode = .d3 } }; if ProcessInfo.processInfo.environment["CAP_ROUTE"] == "1" { for (i, c) in ["6100027", "6100089", "6100291", "6100500", "6100600", "6100700"].enumerated() { store.addItem(designation: "Pièce \(c)", code: c, loc: i < 4 ? "A02C" : (i == 4 ? "A02D" : "A02A"), qty: 3) }; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { store.setShelf(rack: "A02", levelId: "B", open: true); store.placePallet(rack: "A02", levelId: "A"); for b in store.bins(inRack: "A02") where b.levelId == "C" && b.slot % 2 == 0 { store.setKind(b.id, "carton") }; let L = ProcessInfo.processInfo.environment["CAP_LOC"] ?? "A02C"; if let m = store.match(L) { nav.route(to: m, label: L == "A02A" ? "A02A · Pièce 6100700" : "A02C · Pièce 6100089", store: store, tab: ProcessInfo.processInfo.environment["CAP_3D"] == "1" ? .plan3D : .plan2D) } } } }
                 .onChange(of: phase) { _, p in if p != .inactive { link.scene(active: p == .active) } }
                 .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accent)
