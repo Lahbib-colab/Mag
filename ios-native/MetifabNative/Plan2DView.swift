@@ -975,7 +975,9 @@ struct Plan2DView: View {
                         var img = c.resolve(Image(systemName: k.icon))
                         img.shading = .color(.white.opacity(0.9))
                         let s = min(24, min(rect.width, rect.height) * 0.5)
-                        c.draw(img, in: CGRect(x: rect.midX - s / 2, y: rect.midY - s / 2, width: s, height: s))
+                        let k2 = min(s / max(1, img.size.width), s / max(1, img.size.height)), iw = img.size.width * k2, ih = img.size.height * k2
+                        let up: CGFloat = showLabels && rect.width > 22 && rect.height > s + 14 ? 6 : 0      // place au nom, sous l'icône
+                        c.draw(img, in: CGRect(x: rect.midX - iw / 2, y: rect.midY - ih / 2 - up, width: iw, height: ih))
                     }
                 }
                 let strokeColor: Color = isSel ? (collide ? .red : Theme.accent) : (isHL ? Theme.highlight : Color.primary.opacity(0.22))
@@ -1017,7 +1019,16 @@ struct Plan2DView: View {
                         c.draw(Text("\(k.todo)").font(.system(size: max(6, r)).bold()).foregroundStyle(.white), at: CGPoint(x: b.midX, y: b.midY))
                     }
                 } else if !z.isRack && z.type != "wall" && z.type != "window" && showLabels && rect.width > 22 && rect.height > 10 {
-                    c.draw(Text(z.label).font(.system(size: 8, weight: .semibold)).foregroundStyle(.white.opacity(0.9)), at: CGPoint(x: rect.midX, y: rect.midY))
+                    let icon = Furniture.kind(z.type) != nil && !["stairs", "lift", "door", "doubledoor", "dockdoor", "floorzone"].contains(z.type) && min(rect.width, rect.height) > 14
+                    let s = min(24, min(rect.width, rect.height) * 0.5)
+                    if !icon || rect.height > s + 14 {
+                        // Nom réduit pour tenir dans l'élément ; masqué plutôt que superposé à l'icône s'il n'y a pas la place
+                        var fs: CGFloat = 8
+                        var t = c.resolve(Text(z.label).font(.system(size: fs, weight: .semibold)).foregroundStyle(.white.opacity(0.9)))
+                        let tw = t.measure(in: CGSize(width: 400, height: 40)).width
+                        if tw > rect.width - 3 { fs = 8 * (rect.width - 3) / tw; t = c.resolve(Text(z.label).font(.system(size: max(5, fs), weight: .semibold)).foregroundStyle(.white.opacity(0.9))) }
+                        if fs >= 5 { c.draw(t, at: CGPoint(x: rect.midX, y: icon ? rect.midY + s / 2 + 1 : rect.midY)) }
+                    }
                 }
             }
 
