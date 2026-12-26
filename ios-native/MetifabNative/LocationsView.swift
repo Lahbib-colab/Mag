@@ -336,7 +336,7 @@ struct ItemEditor: View {
                     Label("Supprimer la pièce", systemImage: "trash").frame(maxWidth: .infinity).padding(.vertical, 12)
                 }.buttonStyle(.bordered).tint(.red)
                 .confirmationDialog("Supprimer cette pièce ?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                    Button("Supprimer", role: .destructive) { store.delete(item); dismiss() }
+                    Button("Supprimer", role: .destructive) { dismiss(); store.deleteAfterDismiss(item) }
                 }
             }
         }

@@ -74,13 +74,14 @@ struct ItemSwipes: ViewModifier {
             .sheet(isPresented: $editing) { ItemEditor(item: item) }
             .sheet(isPresented: $consuming) { ConsumeSheet(itemId: itemId) }
             .confirmationDialog("Supprimer cette pièce ?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Supprimer", role: .destructive) { if let i = item { store.delete(i) } }
+                Button("Supprimer", role: .destructive) { if let i = item { store.deleteAfterDismiss(i) } }
             }
     }
 
     @ViewBuilder private func actions(_ raw: [String]) -> some View {
         ForEach(raw.compactMap { SwipeKind(rawValue: $0) }.filter { $0 != .none && available($0) }, id: \.self) { k in
-            Button(role: k == .delete ? .destructive : nil) { run(k) } label: { Label(k.short, systemImage: k.icon) }.tint(k.tint)
+            // Pas de rôle « destructif » : iOS retirerait la ligne avant la confirmation, et la liste ne correspondrait plus aux données (plantage).
+            Button { run(k) } label: { Label(k.short, systemImage: k.icon) }.tint(k.tint)
         }
     }
 

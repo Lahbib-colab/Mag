@@ -100,7 +100,7 @@ struct FloorsSheet: View {
                             }
                             Text("\(f.zones.filter { $0.isRack }.count) racks · \(f.zones.count) éléments").font(.caption).foregroundStyle(.secondary)
                         }
-                        .swipeActions { if store.floors.count > 1 { Button(role: .destructive) { pendingDelete = f } label: { Label("Supprimer", systemImage: "trash") } } }
+                        .swipeActions { if store.floors.count > 1 { Button { pendingDelete = f } label: { Label("Supprimer", systemImage: "trash") }.tint(.red) } }
                     }
                 }
                 Section("Nouvel étage") {
