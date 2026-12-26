@@ -206,7 +206,7 @@ struct PlanTabView: View {
     }
     var body: some View {
         NavigationStack {
-            // Paysage : le plan prend toute la hauteur, le guidage passe à droite.
+            // Paysage : le plan prend toute la place.
             let stack = land ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: nav.hideChrome ? 0 : 12))
             stack {
                 if !nav.hideChrome && !land { modePicker.frame(maxWidth: 240).padding(.top, 4) }
@@ -214,10 +214,7 @@ struct PlanTabView: View {
                     if nav.planMode == .d2 { Plan2DView() } else { Plan3DView() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !nav.hideChrome {
-                    if land { ViewThatFits(in: .vertical) { NavPanel(); ScrollView(showsIndicators: false) { NavPanel() } }.frame(maxWidth: nav.legs.isEmpty && nav.highlightZoneId == nil && !nav.tourActive ? 0 : 330) }
-                    else { NavPanel() }
-                }
+                if !nav.hideChrome && !land { NavPanel() }      // en paysage, le guidage est posé sur le plan
             }
             // Espace réservé explicitement sous la barre flottante : rien ne passe dessous.
             .padding(.bottom, nav.hideChrome || land ? 0 : nav.barHeight + 14)
