@@ -122,18 +122,32 @@ struct Plan3DView: View {
         return out
     }
 
+    // Découpé en étapes : au-delà, le compilateur renonce à vérifier l'expression.
     var body: some View {
-        Group {
-            GeometryReader { geo in
-                if let floor = store.activeFloor {
-                    if ar { arScreen(floor) } else {
-                        mapStage(floor, insets: sceneInsets(geo.safeAreaInsets))
-                    }
-                } else {
-                    ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+        withSheets
+            .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false; ar = false } }
+            .onChange(of: ar) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v } }
+            .alert("Aucun itinéraire", isPresented: $arNeedsRoute) { Button("OK", role: .cancel) {} } message: { Text("Lancez d'abord un itinéraire vers une pièce ou un rack : la réalité augmentée affichera son tracé.") }
+            .onChange(of: targetKey) { _, _ in face = true }
+            .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
+            .onChange(of: nav.current) { _, _ in if imm { imm = false }; if ar { ar = false } }
+            .onDisappear { if nav.immersive { nav.immersive = false } }
+            .task(id: hudStamp) { try? await Task.sleep(nanoseconds: 5_000_000_000); if !scrubbing && hudExpanded { withAnimation(.snappy) { hudExpanded = false } } }
+            .onChange(of: store.activeFloor?.id) { _, _ in imm = false }
+    }
+
+    private var withSheets: some View {
+        withToolbar
+            .sheet(item: Binding(get: { selected.map { QRItem(text: $0) } }, set: { selected = $0?.text })) { s in
+                ZoneSheet(zoneId: s.text).presentationDetents([.medium, .large])
             }
+            .sheet(isPresented: $showSettings) { SettingsView() }
+            .fullScreenCover(item: $photo) { PathTraceSheet(capture: $0) }
+            .sheet(item: $snapshotImage) { ActivitySheet(items: [$0.image]) }
+    }
+
+    private var withToolbar: some View {
+        stage
             .navigationTitle("Plan 3D")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -145,22 +159,18 @@ struct Plan3DView: View {
                     ToolbarItem(placement: .topBarLeading) { Button("Effacer") { nav.clearRoute() } }
                 }
             }
-            .sheet(item: Binding(get: { selected.map { QRItem(text: $0) } }, set: { selected = $0?.text })) { s in
-                ZoneSheet(zoneId: s.text).presentationDetents([.medium, .large])
+    }
+
+    private var stage: some View {
+        GeometryReader { geo in
+            if let floor = store.activeFloor {
+                if ar { arScreen(floor) } else {
+                    mapStage(floor, insets: sceneInsets(geo.safeAreaInsets))
+                }
+            } else {
+                ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .sheet(isPresented: $showSettings) { SettingsView() }
-            .fullScreenCover(item: $photo) { PathTraceSheet(capture: $0) }
-            .sheet(item: $snapshotImage) { ActivitySheet(items: [$0.image]) }
-            .onAppear { let k = ProcessInfo.processInfo.environment["CAP_CAM"]; if k != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { if k == "imm" { startImmersion() } else if k == "ar" { ar = true } else { face = false } } } }
-            .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false; ar = false } }
-            .onChange(of: ar) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v } }
-            .alert("Aucun itinéraire", isPresented: $arNeedsRoute) { Button("OK", role: .cancel) {} } message: { Text("Lancez d'abord un itinéraire vers une pièce ou un rack : la réalité augmentée affichera son tracé.") }
-            .onChange(of: targetKey) { _, _ in face = true }
-            .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
-            .onChange(of: nav.current) { _, _ in if imm { imm = false }; if ar { ar = false } }
-            .onDisappear { if nav.immersive { nav.immersive = false } }
-            .task(id: hudStamp) { try? await Task.sleep(nanoseconds: 5_000_000_000); if !scrubbing && hudExpanded { withAnimation(.snappy) { hudExpanded = false } } }
-            .onChange(of: store.activeFloor?.id) { _, _ in imm = false }
         }
     }
 
