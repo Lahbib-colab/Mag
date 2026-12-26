@@ -1256,6 +1256,8 @@ struct SceneBuilder {
     private static var labelCache: [String: UIImage] = [:]
 
     /// Étiquette du bac : « CODE ARTICLE », code-barres Code 128 lisible, code en gros.
+    /// Un seul contexte, sans carte graphique : dessiner les codes-barres ne fait plus attendre l'affichage.
+    private static let barcodeContext = CIContext(options: [.useSoftwareRenderer: true])
     static func labelImage(_ code: String, extra: Int = 0, loc: String = "") -> UIImage {
         let key = "\(code)|\(extra)|\(loc)"
         if let i = labelCache[key] { return i }
@@ -1263,7 +1265,7 @@ struct SceneBuilder {
         var bars: UIImage?
         if let data = code.data(using: .ascii), let f = CIFilter(name: "CICode128BarcodeGenerator") {
             f.setValue(data, forKey: "inputMessage"); f.setValue(0, forKey: "inputQuietSpace")
-            if let o = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 4, y: 4)), let cg = CIContext().createCGImage(o, from: o.extent) { bars = UIImage(cgImage: cg) }
+            if let o = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 4, y: 4)), let cg = barcodeContext.createCGImage(o, from: o.extent) { bars = UIImage(cgImage: cg) }
         }
         let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
         let img = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: fmt).image { ctx in
