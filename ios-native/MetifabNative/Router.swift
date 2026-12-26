@@ -95,8 +95,8 @@ enum Router {
         var walls: [(slab: Slab, gates: [Slab])] = []
 
         init(_ fl: Floor, ends: Set<String>, ignoreMobile: Bool) {
-            for z in fl.zones where z.type != "wall" && !(z.isConnector && ends.contains(z.id)) {
-                if Router.blocking.contains(z.type) || (!ignoreMobile && Router.mobile.contains(z.type)) { solids.append(Slab(z)) }
+            for z in fl.zones where z.type != "wall" && !(z.isConnector && ends.contains(z.id)) {      // la cible reste un obstacle : on s'arrête devant
+                if Router.blocking.contains(z.type) || ((!ignoreMobile || ends.contains(z.id)) && Router.mobile.contains(z.type)) { solids.append(Slab(z)) }
             }
             var gates: [(door: Slab, gate: Slab)] = []
             for z in fl.zones {
@@ -173,6 +173,11 @@ enum Router {
         let r = footprint(t)
         var faces: [(dx: Int, dy: Int)] = [(1, 0), (-1, 0), (0, 1), (0, -1)]
         if t.isRack { faces = r.height >= r.width ? [(1, 0), (-1, 0)] : [(0, 1), (0, -1)] }
+        let front = t.type == "opencabinet" || t.type == "bincart"      // face avant : portes ou bacs
+        if front {
+            let a = t.rot * .pi / 180, nx = -sin(a), ny = cos(a)
+            faces.sort { Double($0.dx) * nx + Double($0.dy) * ny < Double($1.dx) * nx + Double($1.dy) * ny }
+        }
         var gaps: [Double] = [6, 5, 4, 3]
         if t.isConnector { gaps += [2, 1, 0, -2, -4] }
         var out: [Approach] = []
@@ -187,6 +192,7 @@ enum Router {
                     break search
                 }
             }
+            if front && !out.isEmpty { return out }
         }
         return out
     }
@@ -234,7 +240,7 @@ enum Router {
 
     /// Points de départ possibles : la position elle-même, sinon l'allée devant le rack où l'on se trouve, sinon le sol libre voisin.
     private static func seeds(_ p: CGPoint, _ fl: Floor, _ target: Zone, _ f: Field, _ margin: Double) -> [CGPoint] {
-        if let rack = fl.zones.first(where: { $0.isRack && Slab($0).distance(Double(p.x), Double(p.y)) == 0 }) {
+        if let rack = fl.zones.first(where: { $0.isStorage && Slab($0).distance(Double(p.x), Double(p.y)) == 0 }) {
             let a = approaches(for: rack, in: f, margin: margin).map { $0.point }
             if !a.isEmpty { return a }
         }

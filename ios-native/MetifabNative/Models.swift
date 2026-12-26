@@ -62,6 +62,13 @@ struct Zone: Codable, Identifiable, Hashable {
 
     var center: CGPoint { CGPoint(x: x + w / 2, y: y + h / 2) }
     var isRack: Bool { type == "rack" }
+    /// Éléments qui reçoivent des articles et ont leurs propres emplacements : racks, armoires ouvertes, chariots, palettes.
+    static let storageLevels: [String: [String]] = ["rack": ["A", "B", "C", "D", "E"], "opencabinet": ["A", "B", "C", "D", "E"], "bincart": ["A", "B", "C"], "cart": ["A"], "pallet": ["A"]]
+    var isStorage: Bool { Zone.storageLevels[type] != nil }
+    /// Plateau nu (chariot, palette) : on y pose des cartons plutôt que des bacs, sur un seul niveau.
+    var isFlatbed: Bool { type == "cart" || type == "pallet" }
+    var storageWord: String { ["rack": "Rack", "opencabinet": "Armoire", "bincart": "Chariot", "cart": "Chariot", "pallet": "Palette"][type] ?? "Élément" }
+    var storageIcon: String { ["opencabinet": "cabinet", "bincart": "tray.full.fill", "cart": "cart.fill", "pallet": "square.stack.3d.up"][type] ?? "square.stack.3d.up" }
     /// Niveaux où l'on peut poser quelque chose : les étagères présentes et le sol.
     var usableLevels: [Level] { levels.enumerated().filter { $0.offset == 0 || !$0.element.open }.map { $0.element } }
     func isUsable(_ levelId: String) -> Bool { usableLevels.contains { $0.id == levelId } }
@@ -73,7 +80,7 @@ struct Zone: Codable, Identifiable, Hashable {
          rot: Double = 0, levels: [Level]? = nil, height3d: Double? = nil, connectsToFloorId: String? = nil, isPerimeter: Bool = false) {
         self.id = id; self.label = label ?? id; self.type = type
         self.x = x; self.y = y; self.w = w; self.h = h; self.rot = rot
-        self.levels = levels ?? (type == "rack" ? Zone.defaultLevels(id) : [])
+        self.levels = levels ?? Zone.defaultLevels(id, type: type)
         self.height3d = height3d; self.connectsToFloorId = connectsToFloorId; self.isPerimeter = isPerimeter
     }
 
@@ -88,7 +95,7 @@ struct Zone: Codable, Identifiable, Hashable {
         h = c.flexDouble(.h) ?? 20
         rot = c.flexDouble(.rot) ?? 0
         let lv = (try? c.decode([Level].self, forKey: .levels)) ?? []
-        levels = (type == "rack" && lv.isEmpty) ? Zone.defaultLevels(id) : lv
+        levels = lv.isEmpty ? Zone.defaultLevels(id, type: type) : lv
         height3d = c.flexDouble(.height3d)
         connectsToFloorId = c.flexString(.connectsToFloorId)
         isPerimeter = c.flexBool(.isPerimeter) ?? false
@@ -97,8 +104,8 @@ struct Zone: Codable, Identifiable, Hashable {
         flipV = c.flexBool(.flipV) ?? false
     }
 
-    static func defaultLevels(_ zoneId: String) -> [Level] {
-        ["A", "B", "C", "D", "E"].map { Level(id: $0, label: zoneId + $0) }
+    static func defaultLevels(_ zoneId: String, type: String = "rack") -> [Level] {
+        (storageLevels[type] ?? []).map { Level(id: $0, label: zoneId + $0) }
     }
 }
 

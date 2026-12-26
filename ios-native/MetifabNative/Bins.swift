@@ -26,7 +26,7 @@ struct BinManagerView: View {
             // Pas de List ici : elle capte le glisser pour toute la rangée et fausse la case visée.
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Maintenez un bac puis glissez-le : la case où il sera posé s'allume. Sur un bac, il prend sa place et décale les voisins ; au-dessus d'un bac, il se superpose. L'emplacement des articles suit. Le bouton + de chaque étagère ajoute un bac, un carton ou une palette, et permet de supprimer l'étagère.")
+                    Text(z.isRack ? "Maintenez un bac puis glissez-le : la case où il sera posé s'allume. Sur un bac, il prend sa place et décale les voisins ; au-dessus d'un bac, il se superpose. L'emplacement des articles suit. Le bouton + de chaque étagère ajoute un bac, un carton ou une palette, et permet de supprimer l'étagère." : z.isFlatbed ? "Touchez une case pour poser un carton : colonnes 1 à 3 devant, 4 et 5 derrière, sur 3 hauteurs. Maintenez un carton puis glissez-le pour le déplacer. L'emplacement est \(z.levels.first?.label ?? z.id)." : "Touchez une case pour ajouter un bac. Maintenez un bac puis glissez-le pour le déplacer : l'emplacement des articles suit.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
                     memoBanner(z)
                     ForEach(z.levels.reversed()) { lv in if z.isUsable(lv.id) { shelf(z, lv) } else { removedShelf(z, lv) } }
@@ -35,7 +35,7 @@ struct BinManagerView: View {
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
             }
             .background(AppBackground())
-            .navigationTitle("Bacs · \(z.label)")
+            .navigationTitle("\(z.isFlatbed ? "Cartons" : "Bacs") · \(z.label)")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { store.materializeBins(rack: z) }
             .task(id: store.contentRev) { contents = store.contentsByBin; memo = store.pendingMemo(rackId: z.id).placed }
@@ -66,7 +66,7 @@ struct BinManagerView: View {
             }
             .sheet(item: $editBin) { r in BinEditor(binId: r.id, onMove: { moving = r.id }) }
         } else {
-            ContentUnavailableView("Rack introuvable", systemImage: "questionmark.folder")
+            ContentUnavailableView("Emplacement introuvable", systemImage: "questionmark.folder")
         }
     }
 
@@ -113,7 +113,7 @@ struct BinManagerView: View {
         if memo > 0 || (arranged && store.canUndoArrange) {
             HStack(spacing: 12) {
                 Image(systemName: memo > 0 ? "bookmark.fill" : "checkmark.circle.fill").font(.title3).foregroundStyle(memo > 0 ? Color.purple : Color.green)
-                Text(memo > 0 ? "\(memo) article(s) de ce rack à ranger dans un bac" : "Articles rangés et enregistrés").font(.subheadline)
+                Text(memo > 0 ? "\(memo) article(s) à ranger ici" : "Articles rangés et enregistrés").font(.subheadline)
                 Spacer(minLength: 4)
                 if memo > 0 { Button("Ranger") { withAnimation { _ = store.arrangeMemo(rackId: z.id); arranged = true }; Haptics.success() }.buttonStyle(.borderedProminent) }
                 else { Button("Annuler") { withAnimation { store.undoArrange(); arranged = false } } }
@@ -211,10 +211,11 @@ struct BinManagerView: View {
                 Section("Ajouter en \(lv.label)") {
                     Button { add(z, lv, nil) } label: { Label("Bac", systemImage: "tray") }
                     Button { add(z, lv, "carton") } label: { Label("Carton", systemImage: "shippingbox") }
-                    Button { if store.entries(rack: z.id, levelId: lv.id).isEmpty { putPallet(z, lv) } else { palletFor = lv } } label: { Label(lv.id == z.levels.first?.id ? "Palette au sol" : "Palette", systemImage: "square.stack.3d.up") }
+                    if z.isRack { Button { if store.entries(rack: z.id, levelId: lv.id).isEmpty { putPallet(z, lv) } else { palletFor = lv } } label: { Label(lv.id == z.levels.first?.id ? "Palette au sol" : "Palette", systemImage: "square.stack.3d.up") } }
                 }
             }
-            if lv.open { Button { setShelf(z, lv, open: false) } label: { Label("Remettre l'étagère", systemImage: "arrow.uturn.backward") } }
+            if !z.isRack { EmptyView() }
+            else if lv.open { Button { setShelf(z, lv, open: false) } label: { Label("Remettre l'étagère", systemImage: "arrow.uturn.backward") } }
             else { Button(role: .destructive) { setShelf(z, lv, open: true) } label: { Label("Supprimer l'étagère", systemImage: "minus.rectangle") } }
         } label: { Label("Ajouter", systemImage: "plus.circle.fill").font(.footnote.weight(.semibold)).frame(minHeight: 30) }
     }
@@ -356,7 +357,7 @@ struct BinManagerView: View {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if let m = moving { drop(m, lv, sl, st); return }
-                        if let nb = store.addBin(rack: z.id, levelId: lv.id, slot: sl, stack: st) { Haptics.tap(); editBin = BinRef(id: nb.id) }
+                        if let nb = store.addBin(rack: z.id, levelId: lv.id, slot: sl, stack: st, kind: z.isFlatbed ? "carton" : nil) { Haptics.tap(); editBin = BinRef(id: nb.id) }
                     }
             }
         }

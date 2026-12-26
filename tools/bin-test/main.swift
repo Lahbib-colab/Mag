@@ -107,4 +107,17 @@ ok("\(pr.bank.filter { $0.binId == "P" }.count) \(pr.bins.count)", "2 2", "artic
 ok("\(pr.floors[0].zones[1].levels[0].open) \(pr.floors[0].zones[1].levels[1].open)", "true false", "etagere remise si un article la designe")
 let rt = try! JSONDecoder().decode(Level.self, from: JSONEncoder().encode(Level(id: "A", label: "F01A", open: true)))
 ok("\(rt.open)", "true", "etagere demontee sauvegardee")
+// Armoires, chariots et palettes : mêmes emplacements que les racks
+func st_(_ id: String, _ t: String, _ x: Double) -> Zone { Zone(id: id, type: t, x: x, y: 150, w: 12, h: 8) }
+let sp = sf([room, rk("F01", 50, 20), st_("ARM1", "opencabinet", 10), st_("CHA1", "cart", 30), st_("PAL1", "pallet", 60), st_("CHB1", "bincart", 80)], ["ARM1C", "CHA1", "PAL1A", "PAL1A", "CHB1B", "CHA1D", "F01A"])
+let spd = try! JSONDecoder().decode(StoreFile.self, from: JSONEncoder().encode(sp))
+ok(spd.floors[0].zones.dropFirst().map { "\($0.levels.count)" }.joined(), "55113", "niveaux par defaut")
+let sr = Memo.arrange(spd, auto: true)
+ok("\(sr.result.placed) \(sr.result.noShelf)", "6 1", "articles ranges partout, etage inconnu ignore")
+func inz(_ f: StoreFile, _ z: String) -> String { f.bins.filter { $0.rackId == z }.sorted { $0.slot < $1.slot }.map { "\($0.levelId)\($0.slot)\($0.kind ?? "bac")" }.joined(separator: " ") }
+ok(inz(sr.file, "ARM1"), "C0bac", "bac dans l'armoire"); ok(inz(sr.file, "PAL1"), "A0carton A1carton", "cartons sur la palette"); ok(inz(sr.file, "CHA1"), "A0carton", "carton sur le chariot")
+ok(Memo.missing(spd).map { $0.id }.joined(), "", "pas d'etage ajoute a un chariot")
+let rn = Memo.rename(sr.file, from: "ARM1", to: "J07")
+ok("\(rn.bank.filter { $0.loc == "J07C" }.count) \(inz(rn, "J07")) \(rn.floors[0].zones.first { $0.id == "J07" }?.levels.last?.label ?? "-") \(rn.binRacks.contains("J07"))", "1 C0bac J07E true", "renommer : articles, bacs et etageres suivent")
+ok("\(rn.bank.filter { $0.loc.hasPrefix("PAL1") }.count) \(Memo.arrange(rn, auto: true).result.placed)", "2 0", "les autres emplacements ne bougent pas")
 exit(bad == 0 ? 0 : 1)

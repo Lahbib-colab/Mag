@@ -67,7 +67,7 @@ struct RackElevationCard: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var nav: Nav
     var body: some View {
-        if let zid = nav.highlightZoneId, let f = store.zone(zid), f.zone.isRack, let lid = nav.highlightLevelId,
+        if let zid = nav.highlightZoneId, let f = store.zone(zid), f.zone.isStorage, let lid = nav.highlightLevelId,
            let lv = f.zone.levels.first(where: { $0.id == lid }) {
             let counts = Dictionary(grouping: store.items.filter { !$0.done }.compactMap { it -> String? in
                 guard let m = store.match(it.loc), m.zone.id == zid else { return nil }
@@ -80,7 +80,7 @@ struct RackElevationCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Étagère à viser", systemImage: "scope").font(.caption.weight(.semibold)).foregroundStyle(Theme.highlight)
                     Text(lv.label).font(.system(.title, design: .rounded, weight: .bold)).foregroundStyle(.primary)
-                    Text("Rack \(f.zone.label) · niveau \(idx + 1) sur \(f.zone.levels.count)")
+                    Text("\(f.zone.storageWord) \(f.zone.label) · niveau \(idx + 1) sur \(f.zone.levels.count)")
                         .font(.footnote).foregroundStyle(.secondary)
                     Text(heightHint(idx: idx, n: f.zone.levels.count)).font(.footnote.weight(.medium)).foregroundStyle(.primary.opacity(0.85))
                 }
@@ -241,7 +241,7 @@ struct NavPanel: View {
     }
 
     private var rackInfo: (zone: Zone, level: Level)? {
-        guard let zid = nav.highlightZoneId, let f = store.zone(zid), f.zone.isRack, let lid = nav.highlightLevelId,
+        guard let zid = nav.highlightZoneId, let f = store.zone(zid), f.zone.isStorage, let lid = nav.highlightLevelId,
               let lv = f.zone.levels.first(where: { $0.id == lid }) else { return nil }
         return (f.zone, lv)
     }
@@ -267,7 +267,7 @@ struct NavPanel: View {
             VStack(alignment: .leading, spacing: 12) {
                 header(stop: stop)
                 if !collapsed, let r = rackInfo {
-                    Text("Rack \(r.zone.label) · niveau \((r.zone.levels.firstIndex(where: { $0.id == r.level.id }) ?? 0) + 1)/\(r.zone.levels.count) · \(hint(r))")
+                    Text("\(r.zone.storageWord) \(r.zone.label) · niveau \((r.zone.levels.firstIndex(where: { $0.id == r.level.id }) ?? 0) + 1)/\(r.zone.levels.count) · \(hint(r))")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if !steps.isEmpty { stepRow(steps) }
@@ -287,10 +287,10 @@ struct NavPanel: View {
 
     private func hint(_ r: (zone: Zone, level: Level)) -> String {
         let n = r.zone.levels.count, idx = r.zone.levels.firstIndex(where: { $0.id == r.level.id }) ?? 0
-        if n <= 1 { return "étagère unique" }
+        if n <= 1 { return r.zone.isFlatbed ? "sur le plateau" : "étagère unique" }
         if idx == 0 { return "tout en bas" }
         if idx == n - 1 { return "tout en haut" }
-        return Double(idx) / Double(n - 1) < 0.5 ? "bas de rack" : "haut de rack"
+        return Double(idx) / Double(n - 1) < 0.5 ? "plutôt en bas" : "plutôt en haut"
     }
 
     private func header(stop: Router.Stop?) -> some View {

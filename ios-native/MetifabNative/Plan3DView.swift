@@ -63,7 +63,7 @@ struct Plan3DView: View {
     @State private var face = true          // cible en cours : rack isolé et cadré de face
     @Environment(\.verticalSizeClass) private var vSize
     private var land: Bool { vSize == .compact }
-    private var targetIsRack: Bool { nav.highlightZoneId.flatMap { id in store.activeFloor?.zones.first { $0.id == id } }?.isRack ?? false }
+    private var targetIsRack: Bool { nav.highlightZoneId.flatMap { id in store.activeFloor?.zones.first { $0.id == id } }?.isStorage ?? false }
     private var facing: Bool { face && targetIsRack && !edit3D }
     @State private var snapshotImage: SnapshotItem?
     @State private var photo: PTCapture?
@@ -99,7 +99,7 @@ struct Plan3DView: View {
     private func cartons(for floor: Floor) -> [String: [CartonSpec]] {
         var out: [String: [CartonSpec]] = [:]
         let contents = store.contentsByBin
-        for z in floor.zones where z.isRack && store.binRacks.contains(z.id) {   // bacs gérés à la main
+        for z in floor.zones where z.isStorage && store.binRacks.contains(z.id) {   // bacs gérés à la main
             var list: [CartonSpec] = []
             for b in store.bins(inRack: z.id) {
                 guard let li = z.levels.firstIndex(where: { $0.id == b.levelId }) else { continue }
@@ -500,7 +500,7 @@ struct Plan3DView: View {
             ControlCluster {
                 ClusterButton(icon: "arkit", label: "Réalité augmentée", tint: Theme.accent) { startAR(hasRoute: hasRoute) }
                 if hasRoute { ClusterDivider(); ClusterButton(icon: "figure.walk", label: "Immersion dans l'itinéraire", tint: Theme.route) { startImmersion() } }
-                if targetIsRack { ClusterDivider(); ClusterButton(icon: face ? "map" : "viewfinder", label: face ? "Vue d'ensemble" : "Face au rack", tint: Color.cyan) { face.toggle() } }
+                if targetIsRack { ClusterDivider(); ClusterButton(icon: face ? "map" : "viewfinder", label: face ? "Vue d'ensemble" : "Vue de face", tint: Color.cyan) { face.toggle() } }
             }
             if !facing { ControlCluster {
                 ClusterButton(icon: "rotate.left", label: "Pivoter à gauche de 90°") { command = CameraCommand(kind: .rotL) }
@@ -1053,7 +1053,7 @@ struct SceneContainer: UIViewRepresentable {
 
         /// Cadrage exactement de face : toute la largeur du rack, centrée sur l'étagère visée, hors des boutons.
         private func facePose() -> (t: SCNVector3, yaw: Float, dist: Float)? {
-            guard let id = faceId, let z = zones[id], z.isRack, let c = centers[id], let f = facings[id] else { return nil }
+            guard let id = faceId, let z = zones[id], z.isStorage, let c = centers[id], let f = facings[id] else { return nil }
             var ny = f.yaw
             if f.both, let l = lastLegs.last, l.points.count > 1 {      // deux allées : celle par où l'on arrive
                 let p = l.points[l.points.count - 2]
@@ -1131,7 +1131,7 @@ struct SceneContainer: UIViewRepresentable {
 
         func focus(zoneId: String) {
             guard let c = centers[zoneId] else { return }
-            animate(target: c, yaw: yaw, pitch: max(0.6, pitch), dist: min(dist, zones[zoneId].map { $0.isRack ? max(90, Float(max($0.w, $0.h)) * 3) : 170 } ?? 170))
+            animate(target: c, yaw: yaw, pitch: max(0.6, pitch), dist: min(dist, zones[zoneId].map { $0.isStorage ? max(90, Float(max($0.w, $0.h)) * 3) : 170 } ?? 170))
         }
 
         func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
@@ -1160,7 +1160,7 @@ struct SceneContainer: UIViewRepresentable {
             zones = Dictionary(floor.zones.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             centers = b.centers
             facings = [:]; heights = [:]
-            for z in floor.zones where z.isRack { facings[z.id] = b.facing(z); heights[z.id] = Float(b.zoneHeight(z)) }
+            for z in floor.zones where z.isStorage { facings[z.id] = b.facing(z); heights[z.id] = Float(b.zoneHeight(z)) }
             floorCenter = SCNVector3(Float(b.W / 2), 0, Float(b.D / 2))
             floorSpan = Float(max(b.W, b.D))
             animNode = SCNNode(); scene.rootNode.addChildNode(animNode)
@@ -1343,7 +1343,7 @@ struct SceneBuilder {
     }
 
     /// Contour cyan du bac visé : un trait fin qui épouse la façade et le rebord supérieur.
-    private func addOutline(to parent: SCNNode, x: CGFloat, y: CGFloat, z: CGFloat, size: (w: CGFloat, h: CGFloat, d: CGFloat), faces: [CGFloat]) {
+    func addOutline(to parent: SCNNode, x: CGFloat, y: CGFloat, z: CGFloat, size: (w: CGFloat, h: CGFloat, d: CGFloat), faces: [CGFloat]) {
         let m = SCNMaterial(); m.lightingModel = .constant; m.isDoubleSided = true
         m.diffuse.contents = UIColor(red: 0.0, green: 0.90, blue: 1.0, alpha: 1)
         let o = SCNNode(); o.position = v3(x, y, z)
@@ -1450,6 +1450,7 @@ struct SceneBuilder {
     func zoneHeight(_ z: Zone) -> CGFloat { (z.height3d.flatMap { $0 > 0 ? $0 : nil }).map { CGFloat($0) } ?? defaultHeight(z.type) }
     /// Direction de la face allée d'un rack (angle de caméra) ; `both` = accessible des deux côtés.
     func facing(_ z: Zone) -> (yaw: Float, both: Bool) {
+        if !z.isRack { return stowFacing(z) }
         var z2 = z, extra: CGFloat = 0
         if z.h > z.w {
             z2.w = z.h; z2.h = z.w; z2.x = z.x + z.w / 2 - z2.w / 2; z2.y = z.y + z.h / 2 - z2.h / 2; extra = .pi / 2
@@ -1494,7 +1495,7 @@ struct SceneBuilder {
         case "stairs": stairs(container, zw, zh, height: height, color: UIColor(Theme.color(for: "stairs")))
         case "lift": lift(container, zw, zh, height: height)
         case "bench": benchPro(container, zw, zh, height: height)
-        case "pallet": euroPallet(container, zw, zh)
+        case "pallet": euroPallet(container, zw, zh); stowFlatbed(z, container, deck: 1.44)
         case "palletload": palletLoad(container, zw, zh, height: height)
         case "cartonstack": cartonLayers(container, zw, zh, from: 0, height: height, jitter: 1, ragged: true)
         case "cartonopen": cartonOpen(container, zw, zh, height: height)
@@ -1502,9 +1503,9 @@ struct SceneBuilder {
         case "forklift": liftTruck(container, zw, zh, height: height)
         case "drum": drum(container, zw, zh, height: height)
         case "cabinet": cabinetPro(container, zw, zh, height: height)
-        case "cart": platformCart(container, zw, zh, height: height)
-        case "bincart": binCart(container, zw, zh, height: height)
-        case "opencabinet": openCabinet(container, zw, zh, height: height)
+        case "cart": platformCart(container, zw, zh, height: height); stowFlatbed(z, container, deck: 2.55 * height / 10)
+        case "bincart": binCart(z, container, zw, zh, height: height)
+        case "opencabinet": openCabinet(z, container, zw, zh, height: height)
         case "strapped": strappedCartons(container, zw, zh, height: height)
         case "flatpack": flatCartons(container, zw, zh, height: height)
         case "stepladder": stepLadder(container, zw, zh, height: height)
