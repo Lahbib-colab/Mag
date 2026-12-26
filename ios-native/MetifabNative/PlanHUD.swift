@@ -35,6 +35,18 @@ struct FloatingGuide<Idle: View>: View {
     }
 }
 
+/// Transmet un zoom et un décalage animés à un contenu qui se redessine, au lieu d'agrandir une image.
+struct ZoomPan<Content: View>: View, Animatable {
+    var scale: CGFloat
+    var offset: CGSize
+    @ViewBuilder var content: (CGFloat, CGSize) -> Content
+    var animatableData: AnimatablePair<CGFloat, CGSize.AnimatableData> {
+        get { AnimatablePair(scale, offset.animatableData) }
+        set { scale = newValue.first; offset.animatableData = newValue.second }
+    }
+    var body: some View { content(scale, offset) }
+}
+
 // MARK: - Cadrage du plan 2D
 /// Place le plan dans la partie de l'écran laissée libre par les commandes. Purement géométrique.
 struct PlanViewport: Equatable {

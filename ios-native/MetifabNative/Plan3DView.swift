@@ -83,7 +83,7 @@ struct Plan3DView: View {
     @State private var scrubbing = false
     @State private var hudStamp = UUID()
     @State private var ar: Bool                 // guidage en réalité augmentée
-    @Binding private var arFrom2D: Bool         // ouverte depuis le plan 2D
+    @Binding private var startInAR: Bool        // demandée depuis le plan 2D
     @State private var arNeedsRoute = false
 
     /// La pièce visée par l'itinéraire / « Voir » : son libellé commence par son emplacement.
@@ -122,20 +122,17 @@ struct Plan3DView: View {
         return out
     }
 
-    init(arFrom2D: Binding<Bool> = .constant(false)) {
-        _arFrom2D = arFrom2D
-        _ar = State(initialValue: arFrom2D.wrappedValue)
+    init(startInAR: Binding<Bool> = .constant(false)) {
+        _startInAR = startInAR
+        _ar = State(initialValue: startInAR.wrappedValue)
     }
 
     // Découpé en étapes : au-delà, le compilateur renonce à vérifier l'expression.
     var body: some View {
         withSheets
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false; ar = false } }
-            .onAppear { if ar { nav.immersive = true } }
-            .onChange(of: ar) { _, v in
-                withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }
-                if !v && arFrom2D { arFrom2D = false; nav.planMode = .d2 }
-            }
+            .onAppear { if startInAR { startInAR = false; nav.immersive = true } }
+            .onChange(of: ar) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v } }
             .alert("Aucun itinéraire", isPresented: $arNeedsRoute) { Button("OK", role: .cancel) {} } message: { Text("Lancez d'abord un itinéraire vers une pièce ou un rack : la réalité augmentée affichera son tracé.") }
             .onChange(of: targetKey) { _, _ in face = true }
             .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
