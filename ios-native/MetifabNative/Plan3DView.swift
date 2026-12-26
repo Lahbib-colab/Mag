@@ -39,13 +39,19 @@ struct CameraCommand: Equatable {
     var kind: Kind
 }
 
-struct CartonSpec: Hashable { var level: Int; var status: Int; var seed: Int; var code: String = ""; var loc: String = ""; var hl: Bool = false; var slot: Int = -1; var stack: Int = 0; var extra: Int = 0; var empty: Bool = false }
+struct CartonSpec: Hashable { var level: Int; var status: Int; var seed: Int; var code: String = ""; var loc: String = ""; var hl: Bool = false; var slot: Int = -1; var stack: Int = 0; var extra: Int = 0; var empty: Bool = false; var kind: String = "" }
 
 struct SceneOptions: Equatable {
     var shadows = true, props = true, bloom = true, labels = true
     var ambiance = 0
     var ceiling: CGFloat = 40
     var quality = 1          // 0 standard · 1 élevée (HDR, SSAO, ombres douces) · 2 photoréaliste
+}
+
+/// Vue SceneKit qui signale sa taille à chaque mise en page.
+final class PlanSCNView: SCNView {
+    var onSize: (CGSize) -> Void = { _ in }
+    override func layoutSubviews() { super.layoutSubviews(); onSize(bounds.size) }
 }
 
 struct Plan3DView: View {
@@ -99,10 +105,10 @@ struct Plan3DView: View {
                 let target = its.first(where: { isTarget($0, zone: z) })
                 let first = target ?? its.first
                 list.append(CartonSpec(level: li, status: status, seed: b.id.hashValue, code: first?.code ?? b.name, loc: first?.loc ?? "",
-                                       hl: target != nil, slot: b.slot, stack: b.stack, extra: max(0, its.count - 1), empty: its.isEmpty))
+                                       hl: target != nil, slot: b.slot, stack: b.stack, extra: max(0, its.count - 1), empty: its.isEmpty, kind: b.kind ?? ""))
             }
             // Pas de bac vide en 3D, sauf s'il en porte un plein (sinon celui du dessus flotterait)
-            out[z.id] = list.filter { a in !a.empty || list.contains { !$0.empty && $0.level == a.level && $0.slot == a.slot && $0.stack > a.stack } }
+            out[z.id] = list.filter { a in !a.empty || a.kind == "pallet" || list.contains { !$0.empty && $0.level == a.level && $0.slot == a.slot && $0.stack > a.stack } }
         }
         for it in store.items {
             guard let m = store.match(it.loc), m.floor.id == floor.id, !store.binRacks.contains(m.zone.id) else { continue }
@@ -433,20 +439,23 @@ struct Plan3DView: View {
     private func controls(hasRoute: Bool) -> some View {
         let stack = land ? AnyLayout(HStackLayout(alignment: .top, spacing: 10)) : AnyLayout(VStackLayout(alignment: .trailing, spacing: 12))
         return stack {
-            if hasRoute {
-                ControlCluster { ClusterButton(icon: "figure.walk", label: "Immersion dans l'itinéraire", tint: Theme.route) { startImmersion() } }
-            }
-            if targetIsRack {
-                ControlCluster { ClusterButton(icon: face ? "map" : "viewfinder", label: face ? "Vue d'ensemble" : "Face au rack", tint: Color.cyan) { face.toggle() } }
+            if hasRoute || targetIsRack {
+                ControlCluster {
+                    if hasRoute { ClusterButton(icon: "figure.walk", label: "Immersion dans l'itinéraire", tint: Theme.route) { startImmersion() } }
+                    if hasRoute && targetIsRack { ClusterDivider() }
+                    if targetIsRack { ClusterButton(icon: face ? "map" : "viewfinder", label: face ? "Vue d'ensemble" : "Face au rack", tint: Color.cyan) { face.toggle() } }
+                }
             }
             if !facing { ControlCluster {
                 ClusterButton(icon: "rotate.left", label: "Pivoter à gauche de 90°") { command = CameraCommand(kind: .rotL) }
                 ClusterDivider()
                 ClusterButton(icon: "rotate.right", label: "Pivoter à droite de 90°") { command = CameraCommand(kind: .rotR) }
+                if !targetIsRack || land {      // en portrait, la place manque quand une cible est affichée
                 ClusterDivider()
                 ClusterButton(icon: "chevron.up", label: "Plus de dessus") { command = CameraCommand(kind: .tiltUp) }
                 ClusterDivider()
                 ClusterButton(icon: "chevron.down", label: "Plus de face") { command = CameraCommand(kind: .tiltDown) }
+                }
             } }
             ControlCluster {
                 Menu {
@@ -515,7 +524,7 @@ struct SceneContainer: UIViewRepresentable {
 
     func makeUIView(context: Context) -> SCNView {
         // Moteur Metal explicite (SceneKit PBR sur GPU) ; jitter temporel pour un anticrénelage plus fin.
-        let v = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
+        let v = PlanSCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
         v.backgroundColor = .black
         v.antialiasingMode = .multisampling4X
         v.isJitteringEnabled = opts.quality >= 1
@@ -525,6 +534,7 @@ struct SceneContainer: UIViewRepresentable {
         let co = context.coordinator
         co.view = v
         v.delegate = co
+        v.onSize = { [weak co] s in co?.resized(s) }
         co.installGestures(on: v)
         co.onSelect = onSelect; co.onSnapshot = onSnapshot; co.onPhoto = onPhoto
         co.onEditTap = onEditTap; co.onMoveCommit = onMoveCommit
@@ -584,7 +594,7 @@ struct SceneContainer: UIViewRepresentable {
         let c = counts.keys.sorted().map { "\($0):\(counts[$0]!.todo)/\(counts[$0]!.done)/\(counts[$0]!.low)" }.joined(separator: ",")
         let k = cartons.keys.sorted().map { "\($0):\(cartons[$0]!.hashValue)" }.joined(separator: ",")
         let l = legs.map { "\($0.points.count)-\(Int(Router.length($0.points)))" }.joined(separator: ",")
-        let z = floor.zones.map { "\($0.id)@\($0.x),\($0.y),\($0.w),\($0.h),\($0.rot)" }.joined(separator: ";")
+        let z = floor.zones.map { "\($0.id)@\($0.x),\($0.y),\($0.w),\($0.h),\($0.rot)\($0.levels.filter { $0.open }.map { $0.id }.joined())" }.joined(separator: ";")
         return "\(floor.id)|\(z)|\(highlight ?? "")|\(highlightLevel ?? "")|\(c)|\(k)|\(l)|\(opts.shadows)\(opts.props)\(opts.bloom)\(opts.labels)\(opts.ambiance)\(opts.ceiling)\(opts.quality)"
     }
 
@@ -634,7 +644,6 @@ struct SceneContainer: UIViewRepresentable {
         private var facings: [String: (yaw: Float, both: Bool)] = [:]
         private var heights: [String: Float] = [:]
         private var viewSize = CGSize(width: 360, height: 420)
-        private var lastViewport = CGRect.zero
         private var isolated = false
 
         func installGestures(on v: SCNView) {
@@ -1010,6 +1019,13 @@ struct SceneContainer: UIViewRepresentable {
             animate(target: p.t, yaw: p.yaw, pitch: facePitch, dist: p.dist, duration: duration)
         }
 
+        /// Première mise en page, passage en plein écran ou rotation de l'iPhone : on recadre.
+        func resized(_ s: CGSize) {
+            guard s.width > 1, s.height > 1, s != viewSize else { return }
+            viewSize = s
+            if face && !imm { frameFace(duration: 0.3) }
+        }
+
         /// Retour à la vue d'ensemble du plan et du tracé.
         func overview() { animate(target: floorCenter, yaw: .pi / 4, pitch: 0.61548, dist: floorSpan * 1.25) }
 
@@ -1053,16 +1069,6 @@ struct SceneContainer: UIViewRepresentable {
         func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
             let dt = lastTime == 0 ? 0 : Float(time - lastTime)
             lastTime = time
-            let vp = renderer.currentViewport
-            if vp != lastViewport {      // première mise en page ou rotation de l'iPhone : recadrer
-                let first = lastViewport == .zero
-                lastViewport = vp
-                DispatchQueue.main.async { [weak self] in
-                    guard let self = self, let v = self.view, v.bounds.width > 1 else { return }
-                    self.viewSize = v.bounds.size
-                    if self.face && !self.imm { self.frameFace(duration: first ? 0.05 : 0.35) }
-                }
-            }
             if imm {
                 let step = dt < 0.2 ? dt : 0
                 if immPlaying && immProgress < 1 {
@@ -1245,6 +1251,28 @@ struct SceneBuilder {
     }
 
     static let routeBlue = UIColor(red: 0.04, green: 0.40, blue: 1.0, alpha: 1)
+
+    /// Palette Europe sous le rack ou sur une étagère, chargée de cartons si elle contient des articles, avec l'étiquette de l'emplacement.
+    private func palletInRack(_ bc: SCNNode, _ sp: CartonSpec, L: CGFloat, D: CGFloat, base: CGFloat, room: CGFloat, sgn: CGFloat, both: Bool, guiding: Bool) {
+        let w = min(12, L - 0.3), d: CGFloat = 8
+        let node = SCNNode()
+        let pz: CGFloat = both ? 0 : sgn * max(0, (d - D) / 2)      // 80 cm de profondeur : elle dépasse côté allée
+        put(node, 0, base, pz, to: bc)
+        euroPallet(node, w, d)
+        let load: CGFloat = sp.empty ? 0 : max(1.2, min(11, room * 0.86 - 1.44))
+        if load > 0 { cartonLayers(node, w - 0.3, d - 0.3, from: 1.44, height: load, jitter: 0.4, ragged: false) }
+        let lm = SCNMaterial(); lm.lightingModel = guiding ? .constant : .physicallyBased
+        lm.diffuse.contents = SceneBuilder.labelImage(sp.empty ? "PALETTE" : sp.code, extra: sp.extra, loc: guiding ? sp.loc : "")
+        lm.roughness.contents = 0.8; lm.diffuse.mipFilter = .linear; lm.diffuse.maxAnisotropy = 8
+        let lw: CGFloat = load > 0 ? 3.6 : 2.4
+        let faces: [CGFloat] = both ? [1, -1] : [sgn]
+        for s in faces {
+            let g = SCNPlane(width: lw, height: lw * 0.38); g.materials = [lm]
+            let n = SCNNode(geometry: g); n.eulerAngles = v3(0, s < 0 ? .pi : 0, 0)
+            put(n, 0, load > 0 ? 1.44 + load * 0.5 : 0.72, s * (d / 2 + 0.03), to: node)
+        }
+        if sp.hl { addOutline(to: bc, x: 0, y: base, z: pz, size: (w, 1.44 + load, d), faces: faces) }
+    }
 
     /// Contour cyan du bac visé : un trait fin qui épouse la façade et le rebord supérieur.
     private func addOutline(to parent: SCNNode, x: CGFloat, y: CGFloat, z: CGFloat, size: (w: CGFloat, h: CGFloat, d: CGFloat), faces: [CGFloat]) {
@@ -1531,6 +1559,7 @@ struct SceneBuilder {
         let hlBeam = pbr(UIColor(red: 1, green: 0.78, blue: 0.25, alpha: 1), metal: 0.2, rough: 0.35, emissive: hl)
         hlBeam.emission.intensity = 0.9
         for i in 0..<n {
+            if i < z.levels.count, z.levels[i].open { continue }      // étagère démontée
             let y = 3 + CGFloat(i) * lh
             let bm = (hlIdx == i) ? hlBeam : beamM
             for sz in [-1, 1] as [CGFloat] { put(box(zw - post, beamH, beamT, bm, chamfer: 0.1), 0, y + 1.1 - beamH / 2, sz * (zh / 2 - beamT / 2 - 0.1), to: c) }
@@ -1574,29 +1603,52 @@ struct SceneBuilder {
             let sides = aisleSides(z, extra: extra)
             let sgn: CGFloat = sides.front
             let zc = sgn * (D / 2 - beamT - 0.2 - bd / 2)
+            // Hauteur de pose d'un niveau (sol si l'étagère du bas est démontée) et dessous de l'étagère suivante
+            func isOpen(_ i: Int) -> Bool { i < z.levels.count && z.levels[i].open }
+            func baseOf(_ i: Int) -> CGFloat { i == 0 && isOpen(0) ? 0.03 : 3 + CGFloat(i) * lh + 1.15 }
+            func ceilOf(_ i: Int) -> CGFloat {
+                var k = i + 1
+                while k < n && isOpen(k) { k += 1 }
+                return k < n ? 3 + CGFloat(k) * lh + 1.1 - beamH : height - beamH * 2
+            }
+            var cartonGeos: [Int: SCNGeometry] = [:]
             for li in 0..<n {
                 var list = perLevel[li] ?? []
+                if let p = list.first(where: { $0.kind == "pallet" }) {
+                    palletInRack(bc, p, L: L - 2 * post, D: D, base: baseOf(li), room: ceilOf(li) - baseOf(li), sgn: sgn, both: sides.back, guiding: guiding)
+                    continue
+                }
                 if let hi = list.firstIndex(where: { $0.hl }), hi >= 5, !(list.first?.slot ?? -1 >= 0) { list.swapAt(hi, 4) }
                 let managed = list.contains { $0.slot >= 0 }
                 let stacks = managed ? (list.map { $0.stack }.max() ?? 0) + 1 : 1
-                let baseY0 = 3 + CGFloat(li) * lh + 1.15
+                let baseY0 = baseOf(li)
                 // Vide au-dessus du bac (≈ 1/3 de l'étagère) pour voir l'ouverture sous la lisse du dessus
-                let clear = lh - 1.05
-                let bh = max(0.4, min(bw * 0.35, clear * (stacks > 1 ? 0.88 : 0.70) / CGFloat(stacks)))
+                let clear = ceilOf(li) - baseY0
+                let binH = max(0.4, min(bw * 0.35, clear * (stacks > 1 ? 0.88 : 0.70) / CGFloat(stacks)))
+                let cartonH = max(0.4, min(bw * 0.8, clear * 0.9 / CGFloat(stacks)))
                 var cells: [(slot: Int, stack: Int, sp: CartonSpec?)] = []
                 if managed { cells = list.map { ($0.slot, $0.stack, $0) } }
                 else { for idx in 0..<min(5, list.count) { cells.append((idx, 0, list[idx])) } }      // aucun bac vide
                 for cell in cells {
                     let idx = max(0, min(4, cell.slot))
-                    let baseY = baseY0 + CGFloat(cell.stack) * bh * 0.98
+                    let isBox = cell.sp?.kind == "carton", bh = isBox ? cartonH : binH
+                    var baseY = baseY0
+                    for u in cells where u.slot == cell.slot && u.stack < cell.stack { baseY += u.sp?.kind == "carton" ? cartonH : binH * 0.98 }
                     let x = sgn * (-L / 2 + post + 0.2 + slot * (CGFloat(idx) + 0.5))   // colonne 1 à gauche, vu depuis l'allée
                     let sp = cell.sp
                     let isHi = sp?.hl ?? false
                     let sx = bw / CGFloat(CrateData.width), sy = bh / CGFloat(CrateData.height), sz = bd / CGFloat(CrateData.depth)
-                    let crate = SCNNode(geometry: binG)
-                    crate.scale = v3(sx, sy, sz)
-                    crate.position = v3(x, baseY, zc)
-                    bc.addChildNode(crate)
+                    if isBox {
+                        let tone = Int((sp?.seed ?? 0).magnitude % 3)
+                        let g = cartonGeos[tone] ?? cartonGeometry(bw, bh, bd, tone: tone, printed: false)
+                        cartonGeos[tone] = g
+                        put(SCNNode(geometry: g), x, baseY + bh / 2, zc, to: bc)
+                    } else {
+                        let crate = SCNNode(geometry: binG)
+                        crate.scale = v3(sx, sy, sz)
+                        crate.position = v3(x, baseY, zc)
+                        bc.addChildNode(crate)
+                    }
                     if let sp = sp {
                         let lm = SCNMaterial(); lm.lightingModel = .physicallyBased
                         lm.diffuse.contents = SceneBuilder.labelImage(sp.code, extra: sp.extra, loc: guiding ? sp.loc : "")
@@ -1604,10 +1656,11 @@ struct SceneBuilder {
                         lm.roughness.contents = 0.8; lm.metalness.contents = 0.0
                         lm.diffuse.mipFilter = .linear; lm.diffuse.maxAnisotropy = 8
                         for sd in (sides.back ? [sgn, -sgn] : [sgn]) {
-                            let pl = SCNPlane(width: (CGFloat(CrateData.labelW) - 4) * sx, height: (CGFloat(CrateData.labelH) - 3) * sy)
+                            let pl = SCNPlane(width: (CGFloat(CrateData.labelW) - 4) * sx, height: isBox ? (CGFloat(CrateData.labelW) - 4) * sx * 0.38 : (CGFloat(CrateData.labelH) - 3) * sy)
                             pl.materials = [lm]
                             let pn = SCNNode(geometry: pl)
-                            pn.position = v3(x, baseY + CGFloat(CrateData.labelY) * sy, zc + sd * (CGFloat(CrateData.labelZ) * sz + 0.03))
+                            let front: CGFloat = isBox ? bd / 2 : CGFloat(CrateData.labelZ) * sz
+                            pn.position = v3(x, baseY + (isBox ? bh * 0.45 : CGFloat(CrateData.labelY) * sy), zc + sd * (front + 0.03))
                             if sd < 0 { pn.eulerAngles = v3(0, .pi, 0) }
                             if guiding { pn.scale = v3(1.35, 1.35, 1) }
                             bc.addChildNode(pn)

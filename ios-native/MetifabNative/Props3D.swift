@@ -175,7 +175,7 @@ extension SceneBuilder {
     }
 
     // MARK: Cartons
-    private func cartonGeometry(_ w: CGFloat, _ h: CGFloat, _ d: CGFloat, tone: Int, printed: Bool = true) -> SCNBox {
+    func cartonGeometry(_ w: CGFloat, _ h: CGFloat, _ d: CGFloat, tone: Int, printed: Bool = true) -> SCNBox {
         let g = SCNBox(width: w, height: h, length: d, chamferRadius: 0)
         let front = tex(PropTex.carton(printed ? .front : .plain, aspect: w / h, tone: tone), rough: 0.88)
         let back = tex(PropTex.carton(.plain, aspect: w / h, tone: tone), rough: 0.88)

@@ -9,6 +9,11 @@ struct Bin: Codable, Identifiable, Hashable {
     var slot: Int
     var stack: Int
     var name: String
+    var kind: String? = nil      // nil : bac gris · "carton" · "pallet" (occupe tout le niveau)
+
+    var isPallet: Bool { kind == "pallet" }
+    var isCarton: Bool { kind == "carton" }
+    var word: String { isPallet ? "Palette" : isCarton ? "Carton" : "Bac" }
 }
 
 /// Règles de déplacement des bacs, sans interface : testées dans GitHub Actions (tools/bin-test).
@@ -20,6 +25,14 @@ enum BinMove {
         guard let i = all.firstIndex(where: { $0.id == id }), (0..<slots).contains(slot), (0..<maxStack).contains(stack) else { return all }
         var bins = all
         let old = bins[i]
+        // Une palette prend tout le niveau : elle ne va que sur un niveau vide, et rien ne se pose à côté.
+        let there = all.filter { $0.id != id && $0.rackId == old.rackId && $0.levelId == levelId }
+        if old.isPallet {
+            guard there.isEmpty else { return all }
+            bins[i].levelId = levelId; bins[i].slot = 0; bins[i].stack = 0
+            return bins
+        }
+        if there.contains(where: { $0.isPallet }) { return all }
         func inRow(_ b: Bin) -> Bool { b.id != id && b.rackId == old.rackId && b.levelId == levelId && b.stack == stack }
         let used = Set(bins.filter(inRow).map { $0.slot })
         if used.contains(slot) {

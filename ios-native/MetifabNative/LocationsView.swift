@@ -206,12 +206,12 @@ struct RackDetailView: View {
                     Button { nav.legs = []; nav.show(zone: z, on: .plan2D, store: store, floorId: found.floor.id) } label: { Label("Voir sur le plan 2D", systemImage: "map") }
                     Button { nav.legs = []; nav.show(zone: z, on: .plan3D, store: store, floorId: found.floor.id) } label: { Label("Voir en 3D", systemImage: "cube") }
                     Button { route(to: z, floor: found.floor) } label: { Label("Itinéraire jusqu'à ce rack", systemImage: "arrow.triangle.turn.up.right.diamond") }
-                    NavigationLink { BinManagerView(zoneId: z.id) } label: { Label("Gérer les bacs (ajouter, déplacer, superposer)", systemImage: "tray.2") }
+                    NavigationLink { BinManagerView(zoneId: z.id) } label: { Label("Gérer bacs, cartons, palette et étagères", systemImage: "tray.2") }
                     Button { qrText = z.id } label: { Label("QR code du rack", systemImage: "qrcode") }
                 }
                 .listRowBackground(Theme.card)
                 let inside = store.rackContents[z.id] ?? [:]
-                ForEach(z.levels.reversed()) { lv in   // comme le vrai rack : E en haut, A en bas
+                ForEach(z.usableLevels.reversed()) { lv in   // comme le vrai rack : E en haut, A en bas
                     Section {
                         let list = inside[lv.id] ?? []
                         if list.isEmpty { Text("Vide").foregroundStyle(.secondary) }
@@ -437,7 +437,8 @@ struct RackEditor: View {
     private func save() {
         let ident = id.trimmingCharacters(in: .whitespaces).uppercased()
         let lv = levelsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).uppercased() }.filter { !$0.isEmpty }
-        let levels = lv.map { Level(id: $0, label: ident + $0) }
+        let opened = Set((rack?.levels ?? []).filter { $0.open }.map { $0.id })
+        let levels = lv.map { Level(id: $0, label: ident + $0, open: opened.contains($0)) }
         if var r = rack {
             r.x = num(x, r.x); r.y = num(y, r.y); r.w = max(3, num(w, r.w)); r.h = max(3, num(h, r.h)); r.levels = levels
             store.updateZone(r, floorId: floorId)

@@ -46,12 +46,13 @@ struct RackElevationView: View {
                 ctx.fill(Path(CGRect(x: 0, y: top - 2, width: post, height: usable + 4 + 4)), with: .color(steel))
                 ctx.fill(Path(CGRect(x: size.width - post, y: top - 2, width: post, height: usable + 4 + 4)), with: .color(steel))
                 for i in 0...n {
+                    if i < rack.levels.count, rack.levels[i].open { continue }      // étagère démontée
                     let y = top + usable - CGFloat(i) * lh
                     let hot = rack.levels.firstIndex(where: { $0.id == levelId }).map { $0 == i || $0 + 1 == i } ?? false
                     ctx.fill(Path(CGRect(x: x0, y: y - 1.5, width: x1 - x0, height: 3)), with: .color(hot ? Theme.highlight : Color(red: 0.96, green: 0.46, blue: 0.10)))
                 }
                 // libellés des niveaux
-                for (i, lv) in rack.levels.enumerated() {
+                for (i, lv) in rack.levels.enumerated() where i == 0 || !lv.open {
                     let y = top + usable - CGFloat(i) * lh - lh / 2
                     let on = lv.id == levelId
                     ctx.draw(Text(String(lv.label.suffix(max(1, lv.label.count - rack.id.count)))).font(.system(size: on ? 13 : 10, weight: .bold)).foregroundStyle(on ? Color.primary : Color.primary.opacity(0.55)),

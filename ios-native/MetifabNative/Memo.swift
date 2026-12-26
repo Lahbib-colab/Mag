@@ -115,7 +115,7 @@ enum Memo {
                 let cells = (0..<BinMove.maxStack).flatMap { st in (0..<BinMove.slots).map { (st, $0) } }
                 let id: String
                 if let b = here.first(where: { load[$0.id, default: 0] == 0 && $0.name.hasPrefix("Bac ") }) { id = b.id }        // bac vide sans nom choisi
-                else if let c = cells.first(where: { !used.contains($0.0 * 10 + $0.1) }) {
+                else if !here.contains(where: { $0.isPallet }), let c = cells.first(where: { !used.contains($0.0 * 10 + $0.1) }) {
                     id = newId()
                     f.bins.append(Bin(id: id, rackId: rack, levelId: lv.id, slot: c.1, stack: c.0, name: String(p.entry.title.prefix(24))))
                 } else { id = here.min { load[$0.id, default: 0] < load[$1.id, default: 0] }!.id }
@@ -123,6 +123,10 @@ enum Memo {
                 target[p.entry.id] = (id, lv.label)
             }
             if !f.binRacks.contains(rack) { f.binRacks.append(rack) }
+            // Des articles désignent une étagère démontée : on la remet
+            for i in f.floors.indices { for k in f.floors[i].zones.indices where f.floors[i].zones[k].id == rack {
+                if let l = f.floors[i].zones[k].levels.firstIndex(where: { $0.id == lv.id }), l > 0 { f.floors[i].zones[k].levels[l].open = false }
+            } }
         }
         for i in f.items.indices { if let t = target["i\(f.items[i].id)"] { f.items[i].binId = t.bin; f.items[i].loc = t.loc } }
         // La mémoire retient aussi le bac : il reste connu même quand l'article quitte la liste.

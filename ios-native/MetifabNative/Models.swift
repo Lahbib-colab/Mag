@@ -23,15 +23,23 @@ extension KeyedDecodingContainer {
 struct Level: Codable, Hashable, Identifiable {
     var id: String
     var label: String
+    var open: Bool = false       // étagère démontée : en bas, on pose au sol ; plus haut, la place revient au niveau du dessous
 
-    init(id: String, label: String) { self.id = id; self.label = label }
+    init(id: String, label: String, open: Bool = false) { self.id = id; self.label = label; self.open = open }
 
-    enum CodingKeys: String, CodingKey { case id, label }
+    enum CodingKeys: String, CodingKey { case id, label, open }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(label, forKey: .label)
+        if open { try c.encode(true, forKey: .open) }
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.flexString(.id) ?? "?"
         label = c.flexString(.label) ?? id
+        open = c.flexBool(.open) ?? false
     }
 }
 
@@ -54,6 +62,9 @@ struct Zone: Codable, Identifiable, Hashable {
 
     var center: CGPoint { CGPoint(x: x + w / 2, y: y + h / 2) }
     var isRack: Bool { type == "rack" }
+    /// Niveaux où l'on peut poser quelque chose : les étagères présentes et le sol.
+    var usableLevels: [Level] { levels.enumerated().filter { $0.offset == 0 || !$0.element.open }.map { $0.element } }
+    func isUsable(_ levelId: String) -> Bool { usableLevels.contains { $0.id == levelId } }
     var isConnector: Bool { type == "stairs" || type == "lift" }
 
     enum CodingKeys: String, CodingKey { case id, label, type, x, y, w, h, rot, levels, height3d, connectsToFloorId, isPerimeter, locked, flipH, flipV }

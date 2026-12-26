@@ -175,7 +175,7 @@ const round1 = v => Math.round(v*10)/10;
 function normZone(z){
   return {id:String(z.id??("Z"+Math.random().toString(36).slice(2,6))), label:String(z.label??z.id??""), type:String(z.type||"rack"),
     x:num(z.x),y:num(z.y),w:num(z.w,20),h:num(z.h,20),rot:num(z.rot),
-    levels:Array.isArray(z.levels)?z.levels.map(l=>({id:String(l.id),label:String(l.label??l.id)})):[],
+    levels:Array.isArray(z.levels)?z.levels.map(l=>({id:String(l.id),label:String(l.label??l.id),...(l.open===true?{open:true}:{})})):[],
     height3d:z.height3d==null||z.height3d===""?null:num(z.height3d), connectsToFloorId:z.connectsToFloorId||null,
     isPerimeter:!!z.isPerimeter, locked:!!z.locked, flipH:!!z.flipH, flipV:!!z.flipV};
 }
@@ -1151,10 +1151,17 @@ function ensureBins(z){
 function dropBins(test){const d=new Set((S.raw.bins||[]).filter(test).map(b=>b.id));if(!d.size)return;S.raw.bins=S.raw.bins.filter(b=>!d.has(b.id));for(const i of [...items(),...bankArr()])if(d.has(i.binId))i.binId="";const k=new Set(S.raw.bins.map(b=>JSON.stringify([b.rackId,b.levelId])));for(const q of k)settleBins(...JSON.parse(q))}
 const levelLabel=(z,l)=>(z.levels.find(x=>x.id===l)||{label:z.id}).label;
 function syncLoc(b){const q=zoneById(b.rackId);if(q)for(const i of [...items(),...bankArr()])if(i.binId===b.id)i.loc=levelLabel(q.z,b.levelId)}
-function freeCell(rack,lv){for(let st=0;st<STACKS;st++)for(let sl=0;sl<SLOTS;sl++)if(!allBins().some(b=>b.rackId===rack&&b.levelId===lv&&b.slot===sl&&b.stack===st))return {slot:sl,stack:st};return null}
+/* Palette : prend tout le niveau. Étagère démontée (open) : en bas on pose au sol, plus haut la place revient au niveau du dessous. */
+const palletOn=(rack,lv)=>allBins().find(b=>b.rackId===rack&&b.levelId===lv&&b.kind==="pallet")||null;
+const usable=(z,l)=>{const i=z.levels.findIndex(x=>x.id===l);return i===0||(i>0&&!z.levels[i].open)};
+const word=b=>b.kind==="pallet"?"Palette":b.kind==="carton"?"Carton":"Bac";
+function freeCell(rack,lv){const q=zoneById(rack);if(palletOn(rack,lv)||(q&&!usable(q.z,lv)))return null;for(let st=0;st<STACKS;st++)for(let sl=0;sl<SLOTS;sl++)if(!allBins().some(b=>b.rackId===rack&&b.levelId===lv&&b.slot===sl&&b.stack===st))return {slot:sl,stack:st};return null}
 /* Mêmes règles que l'app (BinMove.swift) : insertion avec décalage, échange si la rangée est pleine, aucun bac ne flotte. */
 function moveBin(id,rack,lv,slot,stack){
-  const b=allBins().find(b=>b.id===id);if(!b)return;const old={...b},row=allBins().filter(x=>x.id!==id&&x.rackId===rack&&x.levelId===lv&&x.stack===stack),used=new Set(row.map(x=>x.slot));
+  const b=allBins().find(b=>b.id===id);if(!b)return;const there=allBins().filter(x=>x.id!==id&&x.rackId===rack&&x.levelId===lv);
+  if(b.kind==="pallet"){if(there.length){toast("Une palette demande un niveau vide.");return}Object.assign(b,{rackId:rack,levelId:lv,slot:0,stack:0});syncLoc(b);return}
+  if(there.some(x=>x.kind==="pallet")){toast("Une palette occupe déjà ce niveau.");return}
+  const old={...b},row=allBins().filter(x=>x.id!==id&&x.rackId===rack&&x.levelId===lv&&x.stack===stack),used=new Set(row.map(x=>x.slot));
   if(used.has(slot)){
     let R=null,L=null;for(let s=slot+1;s<SLOTS;s++)if(!used.has(s)){R=s;break}for(let s=slot-1;s>=0;s--)if(!used.has(s)){L=s;break}
     const here=old.rackId===rack&&old.levelId===lv,f=here&&old.stack===stack?(old.slot<slot?L:R):(R??L);
@@ -1166,6 +1173,16 @@ function moveBin(id,rack,lv,slot,stack){
 function settleBins(rack,lv){for(let s=0;s<SLOTS;s++)allBins().filter(b=>b.rackId===rack&&b.levelId===lv&&b.slot===s).sort((a,b)=>a.stack-b.stack).forEach((b,i)=>{b.stack=i})}
 function editBins(fn){const z=zoneById(binUI.rack).z;checkpoint();const map=ensureBins(z)||{};fn(z,id=>map[id]||id);save();renderBins();refreshUI();draw()}
 function newBin(z,lv,slot,stack){const b={id:uid(),rackId:z.id,levelId:lv,slot,stack,name:"Bac "+(slot+1)+(stack?"·"+(stack+1):"")};allBins().push(b);settleBins(z.id,lv);return b}
+function putPallet(z,l){
+  const i=z.levels.findIndex(x=>x.id===l),lb=z.levels[i].label,old=new Set(allBins().filter(b=>b.rackId===z.id&&b.levelId===l).map(b=>b.id)),live=new Set(allBins().map(b=>b.id)),ix=rackIndex();
+  const mv=stock().filter(e=>{if(e.binId&&live.has(e.binId))return old.has(e.binId);const m=matchLoc(e.loc,ix);return m&&m.z.id===z.id&&m.level&&m.level.id===l});
+  const p={id:uid(),rackId:z.id,levelId:l,slot:0,stack:0,name:"Palette "+lb,kind:"pallet"};S.raw.bins=allBins().filter(b=>!old.has(b.id)).concat(p);
+  for(const e of mv){e.binId=p.id;e.loc=lb;keepBank(e)}if(i===0)z.levels[0].open=true;return p}
+function setShelf(z,l,open){
+  const i=z.levels.findIndex(x=>x.id===l);
+  if(open&&i>0){if(stock().some(e=>{const m=matchLoc(e.loc);return m&&m.z.id===z.id&&m.level&&m.level.id===l})){toast("Videz d'abord l'étagère "+l+".");return}
+    S.raw.bins=allBins().filter(b=>!(b.rackId===z.id&&b.levelId===l))}
+  if(open)z.levels[i].open=true;else delete z.levels[i].open}
 function openBins(id,bin=null){binUI={rack:id,bin,moving:false};renderBins();if(!$("big").open)$("big").showModal()}
 $("big").addEventListener("close",()=>{if(!$("big").open)binUI.rack=null});
 function renderBins(){
@@ -1177,21 +1194,26 @@ function renderBins(){
   if(memo)h+="<div class='cb' style='cursor:default;display:flex;align-items:center;gap:10px;margin-bottom:14px'><span style='flex:1'>"+memo+" article(s) de ce rack à ranger dans un bac</span><button class='btn pri' id='bMemo'>Ranger</button></div>";
   if(binUI.moving)h+="<p class='hint' style='color:var(--warn)'>Cliquez la case de destination de « "+esc(cur.name)+" ».</p>";
   for(const lv of z.levels.slice().reverse()){
+    const ground=lv===z.levels[0],bt=(a,t)=>"<button class='btn' style='padding:3px 9px;font-size:12px' data-act='"+a+"' data-lv='"+esc(lv.id)+"'>"+t+"</button>";
+    if(!usable(z,lv.id)){h+="<div class='lv'><span style='opacity:.5;padding:0;align-self:center'>"+esc(lv.id)+"</span><div class='hint' style='border:1px dashed var(--line);border-radius:6px;padding:6px 10px;display:flex;justify-content:space-between;align-items:center'>étagère supprimée"+bt("on","Remettre")+"</div></div>";continue}
+    const pal=bs.find(b=>b.levelId===lv.id&&b.kind==="pallet");
+    h+="<div style='display:flex;gap:6px;justify-content:flex-end;margin-bottom:4px'>"+(pal?"":bt("carton","+ Carton")+bt("pal",ground?"+ Palette au sol":"+ Palette"))+(lv.open?bt("on","Remettre l'étagère"):bt("off","Supprimer l'étagère"))+"</div>";
+    if(pal){const its=inBin(pal);h+="<div class='lv'><span>"+esc(lv.id)+"</span><div class='shelf' data-l='"+esc(lv.id)+"'"+(lv.open?" style='border-bottom-color:#7a7f88'":"")+"><button class='cell crate"+(pal.id===binUI.bin?" sel":"")+"' style='grid-column:1/-1;background:#a37d4f;border-color:#c29663;border-bottom:7px solid #8a6a3f' data-b='"+esc(pal.id)+"' data-l='"+esc(lv.id)+"' data-s='0' data-t='0'><small>"+esc(pal.name)+(lv.open?" · au sol":"")+"</small><em>"+(its.length?its.slice(0,4).map(i=>esc(artName(i))).join(" · ")+(its.length>4?" +"+(its.length-4):""):"vide")+"</em></button></div></div>";continue}
     const lb=bs.filter(b=>b.levelId===lv.id),n=Math.min(STACKS,Math.max(1,Math.max(-1,...lb.map(b=>b.stack))+2));
     h+="<div class='lv'><span>"+esc(lv.id)+"</span><div class='shelf' data-l='"+esc(lv.id)+"'>";
     for(let st=n-1;st>=0;st--)for(let sl=0;sl<SLOTS;sl++){const b=lb.find(b=>b.slot===sl&&b.stack===st),at=" data-l='"+esc(lv.id)+"' data-s='"+sl+"' data-t='"+st+"'";
-      if(b){const its=inBin(b);h+="<button class='cell crate"+(b.id===binUI.bin?" sel":"")+"' draggable='true' data-b='"+esc(b.id)+"'"+at+" title='"+esc(b.name+(its.length?"\n"+its.map(i=>artName(i)+" · "+(i.designation||"")+(i.id==null?" (mémorisé)":" × "+(i.qty??1))).join("\n"):" (vide)"))+"'><small>"+esc(b.name)+"</small>"+(its.length?its.slice(0,its.length>3?2:3).map(i=>"<em>"+esc(artName(i))+"</em>").join("")+(its.length>3?"<small>+ "+(its.length-2)+" autres</small>":""):"<em style='background:#0003;color:#dfe3ea;font-weight:500'>vide</em>")+"</button>"}
+      if(b){const its=inBin(b);h+="<button class='cell crate"+(b.id===binUI.bin?" sel":"")+"'"+(b.kind==="carton"?" style='background:#a37d4f;border-color:#c29663'":"")+" draggable='true' data-b='"+esc(b.id)+"'"+at+" title='"+esc(b.name+(its.length?"\n"+its.map(i=>artName(i)+" · "+(i.designation||"")+(i.id==null?" (mémorisé)":" × "+(i.qty??1))).join("\n"):" (vide)"))+"'><small>"+esc(b.name)+"</small>"+(its.length?its.slice(0,its.length>3?2:3).map(i=>"<em>"+esc(artName(i))+"</em>").join("")+(its.length>3?"<small>+ "+(its.length-2)+" autres</small>":""):"<em style='background:#0003;color:#dfe3ea;font-weight:500'>vide</em>")+"</button>"}
       else h+="<button class='cell'"+at+" title='Ajouter un bac'>＋</button>"}
     h+="</div></div>";
   }
   const ix=rackIndex(),known=new Set(bs.flatMap(b=>inBin(b).map(i=>i.id))),loose=itemsOf(z.id).filter(i=>!known.has(i.id));
   if(loose.length)h+="<h3>Articles sans bac ("+loose.length+")</h3>"+loose.map(i=>"<div class='it' style='grid-template-columns:1fr auto'><div><b>"+esc(i.code)+"</b> "+esc(i.designation)+" <span class='hint'>"+esc(i.loc)+"</span></div>"+(cur?"<button class='btn' data-put='"+esc(i.id)+"'>Mettre dans « "+esc(cur.name)+" »</button>":"")+"</div>").join("");
   h+="</div><div>";
-  if(!cur)h+="<h3>Aucun bac choisi</h3><p class='hint'>Cliquez un bac pour voir ses articles, ou une case ＋ pour en ajouter un. Glissez un bac vers une autre case, il se pose à l'endroit visé et décale les voisins : l'emplacement de ses articles suit.</p>";
+  if(!cur)h+="<h3>Aucun bac choisi</h3><p class='hint'>Cliquez un bac pour voir ses articles, ou une case ＋ pour en ajouter un. « + Palette au sol » enlève l'étagère du bas et pose une palette avec son emplacement. Glissez un bac vers une autre case, il se pose à l'endroit visé et décale les voisins : l'emplacement de ses articles suit.</p>";
   else{const its=inBin(cur);
-    h+="<h3>Bac · "+esc(levelLabel(z,cur.levelId))+" · colonne "+(cur.slot+1)+(cur.stack?" · hauteur "+(cur.stack+1):"")+"</h3>"+field("Nom","bNm",cur.name)+
+    h+="<h3>"+word(cur)+" · "+esc(levelLabel(z,cur.levelId))+" · colonne "+(cur.slot+1)+(cur.stack?" · hauteur "+(cur.stack+1):"")+"</h3>"+field("Nom","bNm",cur.name)+(cur.kind==="pallet"?"":"<div class='row'><label>Type</label><select id='bK'><option value=''>Bac</option><option value='carton'"+(cur.kind==="carton"?" selected":"")+">Carton</option></select></div>")+
      "<div class='row'><label>Vers le rack</label><select id='bTo'>"+racks.map(r=>"<option"+(r.id===z.id?" selected":"")+">"+esc(r.id)+"</option>").join("")+"</select></div>"+
-     "<div class='tools'><button class='btn"+(binUI.moving?" on":"")+"' id='bMv'>Déplacer</button><button class='btn' id='bDel' style='border-color:var(--bad)'>Supprimer le bac</button></div>"+
+     "<div class='tools'><button class='btn"+(binUI.moving?" on":"")+"' id='bMv'>Déplacer</button><button class='btn' id='bDel' style='border-color:var(--bad)'>Supprimer</button></div>"+
      "<h3>Articles ("+its.length+")</h3>"+(its.map(i=>"<div class='it'><div><b>"+esc(i.code)+"</b><br>"+esc(i.designation)+"</div>"+(i.id==null?"<span class='hint'>"+qte(i)+"</span>":"<input type='number' min='0' step='any' aria-label='Quantité' data-q='"+esc(kid(i))+"' value='"+esc(i.qty??1)+"'>")+"<button class='btn' style='padding:3px 0' title='Sortir du bac' data-out='"+esc(kid(i))+"'>✕</button></div>").join("")||"<p class='hint'>Bac vide.</p>")+
      "<h3>Ajouter un article</h3>"+field("Code","aC","")+field("Désignation","aD","")+field("Quantité","aQ","1","number","min='0' step='any'")+"<button class='btn pri' id='aGo'>Ajouter au bac</button>"+
      "<h3>Ranger un article existant</h3><input type='text' id='aF' placeholder='Code ou désignation…' style='width:100%'><div id='aR'></div>"}
@@ -1199,8 +1221,8 @@ function renderBins(){
   const B=$("big"),on=(id,fn)=>{if($(id))$(id).onclick=fn},go=i=>openBins(racks[(i+racks.length)%racks.length].id);
   B.querySelector(".db").scrollTop=top;B.querySelector("[data-x]").onclick=()=>B.close();
   on("bP",()=>go(ri-1));on("bN",()=>go(ri+1));$("bR").onchange=e=>openBins(e.target.value);on("bU",undo);on("bMemo",()=>arrangeMemo(z.id));
-  on("bFill",()=>editBins(z=>{for(const l of z.levels)for(let s=0;s<SLOTS;s++)if(!allBins().some(b=>b.rackId===z.id&&b.levelId===l.id&&b.slot===s&&b.stack===0))newBin(z,l.id,s,0)}));
-  on("bClr",()=>editBins(z=>dropBins(b=>b.rackId===z.id&&!inBin(b).length)));
+  on("bFill",()=>editBins(z=>{for(const l of z.levels)if(usable(z,l.id)&&!palletOn(z.id,l.id))for(let s=0;s<SLOTS;s++)if(!allBins().some(b=>b.rackId===z.id&&b.levelId===l.id&&b.slot===s&&b.stack===0))newBin(z,l.id,s,0)}));
+  on("bClr",()=>editBins(z=>dropBins(b=>b.rackId===z.id&&b.kind!=="pallet"&&!inBin(b).length)));
   const place=(id,l,s,t)=>editBins((z,m)=>{id=m(id);if(s==null){const f=freeCell(z.id,l);if(!f){toast("Étagère pleine.");return}s=f.slot;t=f.stack}moveBin(id,z.id,l,s,t);binUI.bin=id;binUI.moving=false;binUI.drag=false});
   B.querySelectorAll(".cell").forEach(c=>{const l=c.dataset.l,s=+c.dataset.s,t=+c.dataset.t,b=c.dataset.b;
     c.onclick=()=>{if(binUI.moving&&binUI.bin!==b){place(binUI.bin,l,s,t);return}if(b){binUI.bin=b;binUI.moving=false;renderBins()}else editBins(z=>{binUI.bin=newBin(z,l,s,t).id})};
@@ -1209,9 +1231,13 @@ function renderBins(){
     c.ondrop=e=>{e.preventDefault();e.stopPropagation();const d=e.dataTransfer.getData("text/bac");if(d&&d!==b)place(d,l,s,t);else c.classList.remove("over")}});
   B.querySelectorAll(".shelf").forEach(c=>{c.ondragover=e=>{if(e.dataTransfer.types.includes("text/bac")){e.preventDefault();c.classList.add("over")}};c.ondragleave=()=>c.classList.remove("over");c.ondrop=e=>{e.preventDefault();const d=e.dataTransfer.getData("text/bac");if(!d)return;
     const far=x=>{const r=x.getBoundingClientRect();return Math.hypot(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2)},n=[...c.querySelectorAll(".cell")].sort((a,b)=>far(a)-far(b))[0];place(d,c.dataset.l,+n.dataset.s,+n.dataset.t)}});
+  B.querySelectorAll("[data-act]").forEach(x=>x.onclick=()=>{const l=x.dataset.lv,a=x.dataset.act;
+    editBins(z=>{if(a==="carton"){const f=freeCell(z.id,l);if(!f){toast("Étagère pleine.");return}const b=newBin(z,l,f.slot,f.stack);b.kind="carton";b.name=b.name.replace("Bac","Carton");binUI.bin=b.id}
+      else if(a==="pal")binUI.bin=putPallet(z,l).id;else setShelf(z,l,a==="off")})});
   if(!cur)return;
   const edit=fn=>editBins((z,m)=>fn(allBins().find(b=>b.id===m(cur.id)),z)),byId=v=>items().concat(bankArr()).find(i=>kid(i)===v);
   const put=(i,b,z)=>{i.binId=b.id;i.loc=levelLabel(z,b.levelId);keepBank(i)};
+  if($("bK"))$("bK").onchange=e=>{const v=e.target.value;edit(b=>{if(v)b.kind=v;else delete b.kind;b.name=b.name.replace(/^(Bac|Carton)(?= \d)/,v?"Carton":"Bac")})};
   $("bNm").onchange=e=>{const v=e.target.value.trim();if(v)edit(b=>{b.name=v})};
   on("bMv",()=>{binUI.moving=!binUI.moving;renderBins()});on("bDel",()=>edit(b=>dropBins(x=>x.id===b.id)));
   $("bTo").onchange=e=>{const to=zoneById(e.target.value).z;checkpoint();const m=ensureBins(z)||{},id=m[cur.id]||cur.id;ensureBins(to);
@@ -1277,7 +1303,7 @@ function arrangeMemo(rackId,auto){
       if(!b){const c=freeCell(z.id,lv.id);if(c){b={id:uid(),rackId:z.id,levelId:lv.id,slot:c.slot,stack:c.stack,name:String(x.e.designation||x.e.code).slice(0,24)};allBins().push(b)}
         else b=here.reduce((m,b)=>(load.get(b.id)||0)<(load.get(m.id)||0)?b:m)}
       load.set(b.id,(load.get(b.id)||0)+1);x.e.binId=b.id;x.e.loc=lv.label;keepBank(x.e)}
-    S.raw.binRacks=S.raw.binRacks||[];if(!S.raw.binRacks.includes(z.id))S.raw.binRacks.push(z.id)}
+    if(z.levels.indexOf(lv)>0)delete lv.open;S.raw.binRacks=S.raw.binRacks||[];if(!S.raw.binRacks.includes(z.id))S.raw.binRacks.push(z.id)}
   if(auto)return;
   save();refreshUI();draw();if($("big").open){if(binUI.rack)renderBins();else if($("lsB"))listRows()}
   toast(p.list.length+" article(s) rangé(s) dans "+racks+" rack(s) et enregistré(s)."+(p.unknown?"\n"+p.unknown+" emplacement(s) absent(s) du plan.":"")+(p.noShelf?"\n"+p.noShelf+" sans étagère précisée.":"")+"\nCtrl+Z pour annuler.",8000);
@@ -1437,7 +1463,7 @@ function buildInsp(){
   if($("iFH"))$("iFH").onclick=()=>upd(q=>q.flipH=!q.flipH);if($("iFV"))$("iFV").onclick=()=>upd(q=>q.flipV=!q.flipV);
   if($("fConn"))$("fConn").onchange=e=>upd(q=>q.connectsToFloorId=e.target.value||null);
   if($("fEnt"))$("fEnt").onchange=e=>upd(()=>{f.entranceZoneId=e.target.checked?z.id:null});
-  if($("fLv"))$("fLv").onchange=e=>upd(q=>{const ids=e.target.value.split(",").map(s=>s.trim()).filter(Boolean);if(!ids.length)return;q.levels=ids.map(l=>({id:l,label:q.id+l}));dropBins(b=>b.rackId===q.id&&!ids.includes(b.levelId))});
+  if($("fLv"))$("fLv").onchange=e=>upd(q=>{const ids=e.target.value.split(",").map(s=>s.trim()).filter(Boolean);if(!ids.length)return;const op=new Set(q.levels.filter(l=>l.open).map(l=>l.id));q.levels=ids.map(l=>({id:l,label:q.id+l,...(op.has(l)?{open:true}:{})}));dropBins(b=>b.rackId===q.id&&!ids.includes(b.levelId))});
   $("fLock").onchange=e=>upd(q=>q.locked=e.target.checked);
   $("iRotL").onclick=()=>upd(q=>q.rot=((q.rot||0)-90)%360);$("iRotR").onclick=()=>upd(q=>q.rot=((q.rot||0)+90)%360);
   $("iSwap").onclick=()=>upd(q=>{const c=center(q);[q.w,q.h]=[q.h,q.w];q.x=c.x-q.w/2;q.y=c.y-q.h/2});
