@@ -33,6 +33,7 @@ extension MetifabNativeApp {
         if e["CAP_LAND"] == "1" { for d in [0.5, 2.0] { DispatchQueue.main.asyncAfter(deadline: .now() + d) {
             for s in UIApplication.shared.connectedScenes { (s as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { print("GEO", $0) } }
         } } }
+        if e["CAP_SAMPLE"] == "1" { store.loadSample() }
         guard let o = e["CAP_OBJ"] else { return }
         let sets: [String: [(String, Double, Double, Double)]] = [
             "bcart": [("bincart", 2, 8, 0)], "cab": [("opencabinet", 2, 2, 0)], "pal": [("pallet", 3, 5, 0)], "cart": [("cart", 6, 4, 0)], "face2": [("bincart", 2, 8, 0)], "face": [("opencabinet", 2, 2, 0)]]

@@ -41,3 +41,15 @@ targets:
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "Reconnaître le code de pièce que vous dictez."
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         TARGETED_DEVICE_FAMILY: "1,2"
+
+  MetifabUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: MetifabNative }]
+    settings:
+      base: { GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: com.metifab.uitests, SWIFT_VERSION: "5.9", TEST_TARGET_NAME: MetifabNative }
+schemes:
+  MetifabNative:
+    build: { targets: { MetifabNative: all, MetifabUITests: [test] } }
+    test: { targets: [MetifabUITests] }

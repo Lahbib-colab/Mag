@@ -24,4 +24,7 @@ jobs:
           tab(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; SIMCTL_CHILD_CAP_TAB=$2 SIMCTL_CHILD_CAP_3D=$3 xcrun simctl launch $UD $ID >/dev/null; sleep ${4:-7}; xcrun simctl io $UD screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "@@$1 $(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
           xcrun simctl ui $UD appearance dark
           export SIMCTL_CHILD_CAP_ROUTE=1
-          unset SIMCTL_CHILD_CAP_ROUTE; for o in bcart cab face2 face; do SIMCTL_CHILD_CAP_OBJ=$o tab $o 3 1 35; done
+          unset SIMCTL_CHILD_CAP_ROUTE
+          for T in testAncien testNouveau; do xcodebuild test -project MetifabNative.xcodeproj -scheme MetifabNative -destination "id=$UD" -derivedDataPath /tmp/dd -only-testing:MetifabUITests/DeleteTests/$T 2>&1 | grep -E "@@UI|error:|passed|failed|crashed" | tail -40 || true; done
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/MetifabNative* 2>/dev/null | head -2); do echo "@@CRASH $f"; grep -aoE '"(reason|asi)" *:.{0,400}|Terminating app.{0,400}' "$f" | head -4 || true; done
+          for o in bcart face2; do SIMCTL_CHILD_CAP_OBJ=$o tab $o 3 1 35; done
