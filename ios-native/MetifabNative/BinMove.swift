@@ -9,7 +9,7 @@ struct Bin: Codable, Identifiable, Hashable {
     var slot: Int
     var stack: Int
     var name: String
-    var kind: String? = nil      // nil : bac gris · "carton" · "pallet" (occupe tout le niveau)
+    var kind: String? = nil      // nil : bac gris · "carton" · "pallet" (jusqu'à 3 côte à côte par niveau, sans bac)
 
     var isPallet: Bool { kind == "pallet" }
     var isCarton: Bool { kind == "carton" }
@@ -18,19 +18,22 @@ struct Bin: Codable, Identifiable, Hashable {
 
 /// Règles de déplacement des bacs, sans interface : testées dans GitHub Actions (tools/bin-test).
 enum BinMove {
-    static let slots = 5, maxStack = 3
+    static let slots = 5, maxStack = 3, maxPallets = 3
 
     /// Pose le bac dans la case visée. Case occupée : les voisins se décalent vers la case libre la plus proche ; rangée pleine : échange.
     static func move(_ all: [Bin], id: String, levelId: String, slot: Int, stack: Int) -> [Bin] {
         guard let i = all.firstIndex(where: { $0.id == id }), (0..<slots).contains(slot), (0..<maxStack).contains(stack) else { return all }
         var bins = all
         let old = bins[i]
-        // Une palette prend tout le niveau : elle ne va que sur un niveau vide, et rien ne se pose à côté.
+        // Les palettes se rangent côte à côte (rang = slot) et ne partagent pas leur niveau avec des bacs.
         let there = all.filter { $0.id != id && $0.rackId == old.rackId && $0.levelId == levelId }
         if old.isPallet {
-            guard there.isEmpty else { return all }
-            bins[i].levelId = levelId; bins[i].slot = 0; bins[i].stack = 0
-            return bins
+            guard there.allSatisfy({ $0.isPallet }), there.count < maxPallets else { return all }
+            var row = there.sorted { $0.slot < $1.slot }.map { $0.id }
+            row.insert(id, at: min(slot, row.count))
+            bins[i].levelId = levelId; bins[i].stack = 0
+            for (n, k) in row.enumerated() { if let j = bins.firstIndex(where: { $0.id == k }) { bins[j].slot = n } }
+            return settle(bins, rack: old.rackId, levelId: old.levelId)
         }
         if there.contains(where: { $0.isPallet }) { return all }
         func inRow(_ b: Bin) -> Bool { b.id != id && b.rackId == old.rackId && b.levelId == levelId && b.stack == stack }
@@ -57,6 +60,9 @@ enum BinMove {
     /// Aucun bac ne flotte : dans chaque colonne, les bacs descendent sur celui du dessous.
     static func settle(_ all: [Bin], rack: String, levelId: String) -> [Bin] {
         var bins = all
+        // Palettes : rangs sans trou, de gauche à droite
+        let row = bins.indices.filter { bins[$0].rackId == rack && bins[$0].levelId == levelId && bins[$0].isPallet }.sorted { bins[$0].slot < bins[$1].slot }
+        for (n, k) in row.enumerated() { bins[k].slot = n; bins[k].stack = 0 }
         for s in 0..<slots {
             let col = bins.indices.filter { bins[$0].rackId == rack && bins[$0].levelId == levelId && bins[$0].slot == s }.sorted { bins[$0].stack < bins[$1].stack }
             for (n, k) in col.enumerated() { bins[k].stack = n }

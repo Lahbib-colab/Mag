@@ -91,6 +91,14 @@ ok(pos(BinMove.move(pal, id: "x", levelId: "A", slot: 3, stack: 0), "x"), "B10",
 ok(pos(BinMove.move(pal, id: "p", levelId: "B", slot: 0, stack: 0), "p"), "A00", "palette refusee sur un niveau occupe")
 ok(pos(BinMove.move(pal, id: "p", levelId: "C", slot: 4, stack: 2), "p"), "C00", "palette sur un niveau vide")
 ok(pos(BinMove.move(pal, id: "x", levelId: "B", slot: 2, stack: 1), "x"), "B21", "bac sur un carton")
+let two = [mk_("p", "A", 0, "pallet"), mk_("q", "A", 1, "pallet"), mk_("r", "C", 0, "pallet"), mk_("x", "B", 1)]
+func rowA(_ a: [Bin]) -> String { a.filter { $0.levelId == "A" }.sorted { $0.slot < $1.slot }.map { $0.id }.joined() }
+ok(rowA(BinMove.move(two, id: "p", levelId: "A", slot: 1, stack: 0)), "qp", "palettes interverties")
+let three = BinMove.move(two, id: "r", levelId: "A", slot: 1, stack: 0)
+ok(rowA(three), "prq", "palette inseree entre deux")
+ok(rowA(BinMove.move(three + [mk_("s", "D", 0, "pallet")], id: "s", levelId: "A", slot: 0, stack: 0)), "prq", "trois palettes au plus")
+ok(pos(BinMove.move(three, id: "p", levelId: "C", slot: 0, stack: 0), "r"), "A00", "les palettes restantes se resserrent")
+ok(rowA(BinMove.move(two, id: "x", levelId: "A", slot: 4, stack: 0)), "pq", "pas de bac entre les palettes")
 var pf = sf([room, rk("F01", 50, 20)], ["F01A", "F01A", "F01B"])
 pf.bins = [Bin(id: "P", rackId: "F01", levelId: "A", slot: 0, stack: 0, name: "Palette", kind: "pallet")]
 pf.floors[0].zones[1].levels[0].open = true; pf.floors[0].zones[1].levels[1].open = true

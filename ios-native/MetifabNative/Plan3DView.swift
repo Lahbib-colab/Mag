@@ -1251,26 +1251,24 @@ struct SceneBuilder {
 
     static let routeBlue = UIColor(red: 0.04, green: 0.40, blue: 1.0, alpha: 1)
 
-    /// Palette Europe sous le rack ou sur une étagère, chargée de cartons si elle contient des articles, avec l'étiquette de l'emplacement.
-    private func palletInRack(_ bc: SCNNode, _ sp: CartonSpec, L: CGFloat, D: CGFloat, base: CGFloat, room: CGFloat, sgn: CGFloat, both: Bool, guiding: Bool) {
-        let w = min(12, L - 0.3), d: CGFloat = 8
+    /// Palette sous le rack ou sur une étagère, de la même profondeur que le rack, chargée de cartons si elle contient des articles, avec l'étiquette de l'emplacement.
+    private func palletInRack(_ bc: SCNNode, _ sp: CartonSpec, x: CGFloat, w: CGFloat, D d: CGFloat, base: CGFloat, room: CGFloat, sgn: CGFloat, both: Bool, guiding: Bool) {
         let node = SCNNode()
-        let pz: CGFloat = both ? 0 : sgn * max(0, (d - D) / 2)      // 80 cm de profondeur : elle dépasse côté allée
-        put(node, 0, base, pz, to: bc)
+        put(node, x, base, 0, to: bc)
         euroPallet(node, w, d)
         let load: CGFloat = sp.empty ? 0 : max(1.2, min(11, room * 0.86 - 1.44))
         if load > 0 { cartonLayers(node, w - 0.3, d - 0.3, from: 1.44, height: load, jitter: 0.4, ragged: false) }
         let lm = SCNMaterial(); lm.lightingModel = guiding ? .constant : .physicallyBased
         lm.diffuse.contents = SceneBuilder.labelImage(sp.empty ? "PALETTE" : sp.code, extra: sp.extra, loc: guiding ? sp.loc : "")
         lm.roughness.contents = 0.8; lm.diffuse.mipFilter = .linear; lm.diffuse.maxAnisotropy = 8
-        let lw: CGFloat = load > 0 ? 3.6 : 2.4
+        let lw: CGFloat = load > 0 ? min(3.6, w * 0.55) : 2.4
         let faces: [CGFloat] = both ? [1, -1] : [sgn]
         for s in faces {
             let g = SCNPlane(width: lw, height: lw * 0.38); g.materials = [lm]
             let n = SCNNode(geometry: g); n.eulerAngles = v3(0, s < 0 ? .pi : 0, 0)
             put(n, 0, load > 0 ? 1.44 + load * 0.5 : 0.72, s * (d / 2 + 0.03), to: node)
         }
-        if sp.hl { addOutline(to: bc, x: 0, y: base, z: pz, size: (w, 1.44 + load, d), faces: faces) }
+        if sp.hl { addOutline(to: bc, x: x, y: base, z: 0, size: (w, 1.44 + load, d), faces: faces) }
     }
 
     /// Contour cyan du bac visé : un trait fin qui épouse la façade et le rebord supérieur.
@@ -1580,8 +1578,6 @@ struct SceneBuilder {
             arrow.runAction(.repeatForever(.sequence([.moveBy(x: 0, y: 0, z: -3, duration: 0.5), .moveBy(x: 0, y: 0, z: 3, duration: 0.5)])))
             c.addChildNode(arrow)
         }
-        put(box(zw - post, beamH * 2, beamT, beamM, chamfer: 0.1), 0, height - beamH, -zh / 2 + beamT / 2 + 0.1, to: c)
-        put(box(zw - post, beamH * 2, beamT, beamM, chamfer: 0.1), 0, height - beamH, zh / 2 - beamT / 2 - 0.1, to: c)
 
         // Bacs gris : 5 par étagère, étiquette blanche (code-barres + code article noir) sur les faces avant/arrière
         if opts.props {
@@ -1608,13 +1604,19 @@ struct SceneBuilder {
             func ceilOf(_ i: Int) -> CGFloat {
                 var k = i + 1
                 while k < n && isOpen(k) { k += 1 }
-                return k < n ? 3 + CGFloat(k) * lh + 1.1 - beamH : height - beamH * 2
+                return k < n ? 3 + CGFloat(k) * lh + 1.1 - beamH : height
             }
             var cartonGeos: [Int: SCNGeometry] = [:]
             for li in 0..<n {
                 var list = perLevel[li] ?? []
-                if let p = list.first(where: { $0.kind == "pallet" }) {
-                    palletInRack(bc, p, L: L - 2 * post, D: D, base: baseOf(li), room: ceilOf(li) - baseOf(li), sgn: sgn, both: sides.back, guiding: guiding)
+                let pals = list.filter { $0.kind == "pallet" }.sorted { $0.slot < $1.slot }
+                if !pals.isEmpty {
+                    // Deux places de 800 mm par travée de 1800, trois plus étroites si besoin ; la première est à gauche vue de l'allée
+                    let places = max(2, pals.count), pitch = (L - 2 * post - 0.2) / CGFloat(places)
+                    for (k, p) in pals.enumerated() {
+                        let x = sgn * (CGFloat(k) - CGFloat(places - 1) / 2) * pitch
+                        palletInRack(bc, p, x: x, w: min(8, pitch - 0.25), D: D, base: baseOf(li), room: ceilOf(li) - baseOf(li), sgn: sgn, both: sides.back, guiding: guiding)
+                    }
                     continue
                 }
                 if let hi = list.firstIndex(where: { $0.hl }), hi >= 5, !(list.first?.slot ?? -1 >= 0) { list.swapAt(hi, 4) }

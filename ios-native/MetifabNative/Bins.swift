@@ -70,8 +70,12 @@ struct BinManagerView: View {
         }
     }
 
+    private static let noRoom = "Il faut un niveau sans bac, avec 3 palettes au plus"
+
     private func putPallet(_ z: Zone, _ lv: Level) {
-        withAnimation { _ = store.placePallet(rack: z.id, levelId: lv.id) }
+        var p: Bin?
+        withAnimation { p = store.placePallet(rack: z.id, levelId: lv.id) }
+        guard p != nil else { say(Self.noRoom); return }
         Haptics.success(); say(lv.id == z.levels.first?.id ? "Palette posée au sol · \(lv.label)" : "Palette posée en \(lv.label)")
     }
 
@@ -83,9 +87,14 @@ struct BinManagerView: View {
     }
 
     private func drop(_ id: String, _ lv: Level, _ sl: Int, _ st: Int) {
-        store.moveBin(id, levelId: lv.id, slot: sl, stack: st); moving = nil; Haptics.tap()
-        if store.bin(id)?.levelId != lv.id { say(store.bin(id)?.isPallet == true ? "Une palette demande un niveau vide" : "Une palette occupe déjà \(lv.label)"); return }
-        if let b = store.bin(id) { say("\(b.word) déplacé\(b.isPallet ? "e" : "") vers \(lv.label) · colonne \(b.slot + 1)" + (b.stack > 0 ? " · superposé" : "")) }
+        // Palettes : la colonne visée (1 à 5) devient un rang parmi les palettes du niveau
+        let isPal = store.bin(id)?.isPallet == true
+        let count = store.bin(id).map { b in store.pallets(rack: b.rackId, levelId: lv.id).count + (b.levelId == lv.id ? 0 : 1) } ?? 0
+        let slot = isPal ? min(BinMove.slots - 1, sl * max(1, count) / BinMove.slots) : sl
+        store.moveBin(id, levelId: lv.id, slot: slot, stack: isPal ? 0 : st); moving = nil; Haptics.tap()
+        if store.bin(id)?.levelId != lv.id { say(isPal ? Self.noRoom : "Des palettes occupent déjà \(lv.label)"); return }
+        if isPal { say("Palette déplacée · \(lv.label)"); return }
+        if let b = store.bin(id) { say("\(b.word) déplacé vers \(lv.label) · colonne \(b.slot + 1)" + (b.stack > 0 ? " · superposé" : "")) }
     }
 
     private func say(_ t: String) {
@@ -145,17 +154,17 @@ struct BinManagerView: View {
 
     /// Une étagère entière = une seule zone de dépôt (titre, cases et barre orange compris).
     private func shelf(_ z: Zone, _ lv: Level) -> some View {
-        let pal = store.pallet(rack: z.id, levelId: lv.id)
-        let n = rows(z, lv), on = hover?.level == lv.id && pal == nil
+        let pals = store.pallets(rack: z.id, levelId: lv.id)
+        let n = rows(z, lv), on = hover?.level == lv.id
         return VStack(spacing: Self.gap) {
             HStack(spacing: 8) {
                 Text(lv.label).font(.headline).foregroundStyle(on ? Color.orange : Color.primary)
                 if lv.open { Text("au sol").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 3).background(Color.primary.opacity(0.08), in: Capsule()) }
                 Spacer()
-                shelfMenu(z, lv, hasPallet: pal != nil)
+                shelfMenu(z, lv, palletCount: pals.count)
             }
             .frame(height: Self.headH - Self.gap)
-            if let p = pal { palletCard(p, z) }
+            if !pals.isEmpty { palletRow(pals, z, lv) }
             else { ForEach((0..<n).reversed(), id: \.self) { st in
                 HStack(spacing: Self.gap) {
                     ForEach(0..<Store.binSlots, id: \.self) { sl in
@@ -193,9 +202,12 @@ struct BinManagerView: View {
             }))
     }
 
-    private func shelfMenu(_ z: Zone, _ lv: Level, hasPallet: Bool) -> some View {
+    private func shelfMenu(_ z: Zone, _ lv: Level, palletCount: Int) -> some View {
         Menu {
-            if !hasPallet {
+            if palletCount > 0 && palletCount < BinMove.maxPallets {
+                Button { putPallet(z, lv) } label: { Label("Palette à côté", systemImage: "square.stack.3d.up") }
+            }
+            if palletCount == 0 {
                 Section("Ajouter en \(lv.label)") {
                     Button { add(z, lv, nil) } label: { Label("Bac", systemImage: "tray") }
                     Button { add(z, lv, "carton") } label: { Label("Carton", systemImage: "shippingbox") }
@@ -226,27 +238,57 @@ struct BinManagerView: View {
     private static let wood = Color(red: 0.70, green: 0.55, blue: 0.34)
     private static let kraft = Color(red: 0.72, green: 0.55, blue: 0.36)
 
-    private func palletCard(_ p: Bin, _ z: Zone) -> some View {
+    /// Palettes côte à côte, et une place libre pour en ajouter une.
+    private func palletRow(_ ps: [Bin], _ z: Zone, _ lv: Level) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            ForEach(ps) { p in palletCard(p, z, lv, count: ps.count) }
+            if ps.count < BinMove.maxPallets {
+                Button { if let m = moving { drop(m, lv, BinMove.slots - 1, 0) } else { putPallet(z, lv) } } label: {
+                    VStack(spacing: 3) { Image(systemName: "plus"); Text("Palette").font(.system(size: 10, weight: .semibold)) }
+                        .foregroundStyle(.secondary).frame(maxWidth: ps.count == 1 ? .infinity : 62).frame(height: 66)
+                        .background(RoundedRectangle(cornerRadius: 7).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4])).foregroundStyle(.secondary.opacity(0.5)))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Ajouter une palette à côté")
+            }
+        }
+    }
+
+    private func palletFace(_ p: Bin) -> some View {
         let its = contents[p.id] ?? []
-        return Button { Haptics.tap(); editBin = BinRef(id: p.id) } label: {
-            VStack(spacing: 0) {
+        return VStack(spacing: 0) {
                 VStack(spacing: 3) {
                     Text(p.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
                     Text(its.isEmpty ? "vide" : its.prefix(3).map { $0.code }.joined(separator: " · ") + (its.count > 3 ? "  +\(its.count - 3)" : ""))
                         .font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.6)
-                        .padding(.horizontal, 10).padding(.vertical, 4).background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 4))
+                        .padding(.horizontal, 6).padding(.vertical, 4).background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 4)).padding(.horizontal, 4)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 10)
                 .background(Self.kraft.opacity(its.isEmpty ? 0.35 : 1), in: RoundedRectangle(cornerRadius: 6))
                 Rectangle().fill(Self.wood).frame(height: 5).padding(.top, 2)
-                HStack { ForEach(0..<3, id: \.self) { i in Rectangle().fill(Self.wood.opacity(0.85)).frame(width: 26, height: 8); if i < 2 { Spacer() } } }
-            }.padding(.horizontal, 26)
+                HStack { ForEach(0..<3, id: \.self) { i in Rectangle().fill(Self.wood.opacity(0.85)).frame(width: 16, height: 8); if i < 2 { Spacer() } } }
+            }
+            .contentShape([.interaction, .dragPreview, .contextMenuPreview], RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func palletCard(_ p: Bin, _ z: Zone, _ lv: Level, count: Int) -> some View {
+        palletFace(p)
+        .onDrag {
+            dragging = p.id
+            return NSItemProvider(object: p.id as NSString)
+        } preview: { palletFace(p).frame(width: 110) }
+        .overlay { if moving == p.id { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.orange, lineWidth: 3) } }
+        .onTapGesture {
+            Haptics.tap()
+            if let m = moving { if m != p.id { drop(m, lv, min(BinMove.slots - 1, (p.slot * BinMove.slots + count - 1) / count), 0) } else { moving = nil } } else { editBin = BinRef(id: p.id) }
         }
-        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isButton)
         .contextMenu {
+            Button { editBin = BinRef(id: p.id) } label: { Label("Modifier", systemImage: "pencil") }
+            if p.slot > 0 { Button { withAnimation { store.moveBin(p.id, levelId: lv.id, slot: p.slot - 1, stack: 0) } } label: { Label("Décaler à gauche", systemImage: "arrow.left") } }
+            if p.slot < count - 1 { Button { withAnimation { store.moveBin(p.id, levelId: lv.id, slot: p.slot + 1, stack: 0) } } label: { Label("Décaler à droite", systemImage: "arrow.right") } }
             Menu {
                 ForEach(z.usableLevels.reversed()) { l2 in
-                    Button(l2.label) { let ok = store.moveBinToLevel(p.id, levelId: l2.id); say(ok ? "Palette déplacée vers \(l2.label)" : "Une palette demande un niveau vide") }
+                    Button(l2.label) { let ok = store.moveBinToLevel(p.id, levelId: l2.id); say(ok ? "Palette déplacée vers \(l2.label)" : Self.noRoom) }
                 }
             } label: { Label("Vers le niveau…", systemImage: "square.stack.3d.up") }
             Button(role: .destructive) { store.deleteBin(p.id) } label: { Label("Supprimer la palette", systemImage: "trash") }
@@ -420,7 +462,8 @@ struct BinEditor: View {
     }
 
     private func move(_ b: Bin, level: String) {
-        if let f = store.freeCell(rack: b.rackId, levelId: level) { store.moveBin(b.id, levelId: level, slot: f.slot, stack: f.stack) }
+        if b.isPallet { store.moveBinToLevel(b.id, levelId: level) }
+        else if let f = store.freeCell(rack: b.rackId, levelId: level) { store.moveBin(b.id, levelId: level, slot: f.slot, stack: f.stack) }
     }
 
     private func addNew(_ b: Bin) {
