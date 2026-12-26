@@ -54,8 +54,11 @@ struct Plan3DView: View {
     @EnvironmentObject var settings: Settings
     @State private var selected: String?
     @State private var command: CameraCommand?
+    @State private var face = true          // cible en cours : rack isolé et cadré de face
     @Environment(\.verticalSizeClass) private var vSize
     private var land: Bool { vSize == .compact }
+    private var targetIsRack: Bool { nav.highlightZoneId.flatMap { id in store.activeFloor?.zones.first { $0.id == id } }?.isRack ?? false }
+    private var facing: Bool { face && targetIsRack && !edit3D }
     @State private var snapshotImage: SnapshotItem?
     @State private var photo: PTCapture?
     @State private var edit3D = false
@@ -135,7 +138,8 @@ struct Plan3DView: View {
                                        onPhoto: { photo = $0 },
                                        editMode: edit3D, selectedId: editSel, gridStep: gridStep3D,
                                        onEditTap: { editSel = $0 },
-                                       onMoveCommit: { id, x, y in commitMove(id, x: x, y: y) })
+                                       onMoveCommit: { id, x, y in commitMove(id, x: x, y: y) },
+                                       face: facing, landscape: land)
                             .id(floor.id)
                         if !imm && !edit3D { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
                     }
@@ -174,6 +178,7 @@ struct Plan3DView: View {
             .fullScreenCover(item: $photo) { PathTraceSheet(capture: $0) }
             .sheet(item: $snapshotImage) { ActivitySheet(items: [$0.image]) }
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false } }
+            .onChange(of: "\(nav.highlightZoneId ?? "")|\(nav.highlightLevelId ?? "")|\(nav.highlightLabel ?? "")") { _, _ in face = true }
             .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
             .onChange(of: nav.current) { _, _ in if imm { imm = false } }
             .onDisappear { if nav.immersive { nav.immersive = false } }
@@ -355,7 +360,7 @@ struct Plan3DView: View {
     }
 
     private func startImmersion() {
-        imProgress = 0; imPlaying = true; imWasPlaying = true; imSeek = UUID(); hudExpanded = false; imm = true; Haptics.success()
+        imProgress = 0; imPlaying = true; imWasPlaying = true; imSeek = UUID(); hudExpanded = false; face = true; imm = true; Haptics.success()
     }
 
     /// Distance (unités) au début de chaque consigne, pour afficher l'étape en cours.
@@ -430,7 +435,10 @@ struct Plan3DView: View {
             if hasRoute {
                 ControlCluster { ClusterButton(icon: "figure.walk", label: "Immersion dans l'itinéraire", tint: Theme.route) { startImmersion() } }
             }
-            ControlCluster {
+            if targetIsRack {
+                ControlCluster { ClusterButton(icon: face ? "map" : "viewfinder", label: face ? "Vue d'ensemble" : "Face au rack", tint: Color.cyan) { face.toggle() } }
+            }
+            if !facing { ControlCluster {
                 ClusterButton(icon: "rotate.left", label: "Pivoter à gauche de 90°") { command = CameraCommand(kind: .rotL) }
                 ClusterDivider()
                 ClusterButton(icon: "rotate.right", label: "Pivoter à droite de 90°") { command = CameraCommand(kind: .rotR) }
@@ -438,20 +446,19 @@ struct Plan3DView: View {
                 ClusterButton(icon: "chevron.up", label: "Plus de dessus") { command = CameraCommand(kind: .tiltUp) }
                 ClusterDivider()
                 ClusterButton(icon: "chevron.down", label: "Plus de face") { command = CameraCommand(kind: .tiltDown) }
-            }
+            } }
             ControlCluster {
                 Menu {
                     Section("Vues normalisées") {
-                        ForEach([ViewPreset.top, .front, .back, .left, .right]) { p in Button { Haptics.tap(); command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
+                        ForEach([ViewPreset.top, .front, .back, .left, .right]) { p in Button { Haptics.tap(); face = false; command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
                     }
                     Section("Isométrique") {
-                        ForEach([ViewPreset.isoSE, .isoSW, .isoNE, .isoNW]) { p in Button { Haptics.tap(); command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
+                        ForEach([ViewPreset.isoSE, .isoSW, .isoNE, .isoNW]) { p in Button { Haptics.tap(); face = false; command = CameraCommand(kind: .preset(p)) } label: { Label(p.rawValue, systemImage: p.icon) } }
                     }
                     Section("Affichage") {
                         Button { settings.ortho3D.toggle(); Haptics.tap() } label: { Label("Projection orthographique", systemImage: settings.ortho3D ? "checkmark" : "perspective") }
                         Button { settings.autoOrbit.toggle(); Haptics.tap() } label: { Label("Rotation automatique", systemImage: settings.autoOrbit ? "checkmark" : "rotate.3d") }
-                        if nav.highlightZoneId != nil { Button { Haptics.tap(); command = CameraCommand(kind: .focus) } label: { Label("Cadrer la cible", systemImage: "scope") }
-                            Button { Haptics.tap(); command = CameraCommand(kind: .shelfFront) } label: { Label("Vue de face de l'étagère", systemImage: "rectangle.split.3x1") } }
+                        if nav.highlightZoneId != nil { Button { Haptics.tap(); face = false; command = CameraCommand(kind: .focus) } label: { Label("Cadrer la cible", systemImage: "scope") } }
                     }
                 } label: { ClusterIcon(icon: "cube.transparent", tint: (settings.ortho3D || settings.autoOrbit) ? Theme.accent : nil) }
                 .accessibilityLabel("Vues et affichage")
@@ -500,6 +507,8 @@ struct SceneContainer: UIViewRepresentable {
     var gridStep: Double = 0
     var onEditTap: (String?) -> Void = { _ in }
     var onMoveCommit: (String, Double, Double) -> Void = { _, _, _ in }
+    var face = false
+    var landscape = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -520,6 +529,7 @@ struct SceneContainer: UIViewRepresentable {
         co.onEditTap = onEditTap; co.onMoveCommit = onMoveCommit
         co.editMode = editMode; co.gridStep = gridStep; co.selectedId = selectedId
         co.autoOrbit = autoOrbit; co.freeOrbit = freeOrbit; co.ortho = ortho
+        co.face = face && highlight != nil; co.landscape = landscape; co.faceId = highlight; co.faceLevel = highlightLevel
         co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: highlightLevel, label: highlightLabel, legs: legs, opts: opts, resetCamera: true)
         co.signature = signature()
         co.lastHighlight = highlight
@@ -536,6 +546,9 @@ struct SceneContainer: UIViewRepresentable {
         if co.freeOrbit != freeOrbit { co.freeOrbit = freeOrbit; if !freeOrbit { co.snapView() } }
         if co.ortho != ortho { co.ortho = ortho; co.refreshCamera() }
         co.immPlaying = immPlaying; co.immSpeed = immSpeed
+        let wantFace = face && highlight != nil
+        let faceChanged = co.face != wantFace, targetChanged = co.faceId != highlight || co.faceLevel != highlightLevel
+        co.face = wantFace; co.landscape = landscape; co.faceId = highlight; co.faceLevel = highlightLevel
         if co.immChase != immChase { co.immChase = immChase }
         if immersive != co.imm {
             if immersive {
@@ -554,7 +567,11 @@ struct SceneContainer: UIViewRepresentable {
         }
         if highlight != co.lastHighlight {
             co.lastHighlight = highlight
-            if let h = highlight { co.focus(zoneId: h) }
+            if let h = highlight, !wantFace { co.focus(zoneId: h) }
+        }
+        if !co.imm, faceChanged || (wantFace && targetChanged) {
+            co.isolate(wantFace)
+            if wantFace { co.frameFace() } else if highlight != nil { co.overview() }
         }
         if let cmd = command, cmd.id != co.lastCommand {
             co.lastCommand = cmd.id
@@ -608,6 +625,16 @@ struct SceneContainer: UIViewRepresentable {
         private var centers: [String: SCNVector3] = [:]
         private var floorCenter = SCNVector3(0, 0, 0)
         private var floorSpan: Float = 400
+        // Face au rack
+        var face = false
+        var landscape = false
+        var faceId: String?
+        var faceLevel: String?
+        private var facings: [String: (yaw: Float, both: Bool)] = [:]
+        private var heights: [String: Float] = [:]
+        private var viewSize = CGSize(width: 360, height: 420)
+        private var lastViewport = CGRect.zero
+        private var isolated = false
 
         func installGestures(on v: SCNView) {
             let orbit = UIPanGestureRecognizer(target: self, action: #selector(orbitPan(_:)))
@@ -694,6 +721,7 @@ struct SceneContainer: UIViewRepresentable {
             guard let v = g.view, !imm else { return }
             interacting = g.state == .began || g.state == .changed
             let t = g.translation(in: v); g.setTranslation(.zero, in: v)
+            if face { slideFace(t); return }
             if freeOrbit {
                 yaw -= Float(t.x) * 0.008
                 pitch = min(.pi / 2, max(0, pitch + Float(t.y) * 0.006))
@@ -711,6 +739,7 @@ struct SceneContainer: UIViewRepresentable {
             guard let v = g.view, !imm else { return }
             interacting = g.state == .began || g.state == .changed
             let t = g.translation(in: v); g.setTranslation(.zero, in: v)
+            if face { slideFace(t); return }
             let k = dist * 0.0016
             let right = SCNVector3(cos(yaw), 0, -sin(yaw)), fwd = SCNVector3(-sin(yaw), 0, -cos(yaw))
             target.x += -right.x * Float(t.x) * k + fwd.x * Float(t.y) * k
@@ -721,7 +750,7 @@ struct SceneContainer: UIViewRepresentable {
         @objc func zoom(_ g: UIPinchGestureRecognizer) {
             guard !imm else { return }
             interacting = g.state == .began || g.state == .changed
-            dist = min(floorSpan * 3, max(30, dist / Float(g.scale)))
+            dist = min(floorSpan * 3, max(face ? 9 : 30, dist / Float(g.scale)))
             g.scale = 1
             applyCamera()
         }
@@ -752,6 +781,7 @@ struct SceneContainer: UIViewRepresentable {
 
         @objc func doubleTapped(_ g: UITapGestureRecognizer) {
             guard let v = g.view else { return }
+            if face { frameFace(); return }
             if let id = zoneId(at: g.location(in: v)) { focus(zoneId: id) }
         }
 
@@ -810,7 +840,7 @@ struct SceneContainer: UIViewRepresentable {
             case .snapshot: renderHD()
             case .photo: if let v = view, let cap = PTExtract.capture(view: v, ambiance: ambiance) { onPhoto(cap) }
             case .focus: if let h = highlight { focus(zoneId: h) } else { run(.iso, highlight: nil) }
-            case .shelfFront: if let h = highlight { frontOnShelf(zoneId: h) } else { run(.iso, highlight: nil) }
+            case .shelfFront: if highlight != nil { frameFace() } else { run(.iso, highlight: nil) }
             }
         }
 
@@ -827,6 +857,7 @@ struct SceneContainer: UIViewRepresentable {
         private var immCum: [Float] = []
         private var immDir = SCNVector3(0, 0, -1)
         private var immInit = false
+        private var immTurn: Float = 0          // 0 : en marche · 1 : tourné face au rack
         private var immAvatar: SCNNode?
         var immReport: (Double) -> Void = { _ in }
         private var lastReport: TimeInterval = 0
@@ -843,7 +874,9 @@ struct SceneContainer: UIViewRepresentable {
             var cum: [Float] = [0]
             for i in 1..<pts.count { cum.append(cum[i - 1] + hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z)) }
             immPath = pts; immCum = cum; immReport = report
-            imm = true; immProgress = progress; immInit = false
+            imm = true; immProgress = progress; immInit = false; immTurn = 0
+            animNode.removeAllActions()
+            isolate(false, animated: false)
             cam?.camera?.usesOrthographicProjection = false
             cam?.camera?.zNear = 0.5
             ensureAvatar()
@@ -855,10 +888,12 @@ struct SceneContainer: UIViewRepresentable {
             immAvatar?.removeFromParentNode(); immAvatar = nil
             cam?.camera?.fieldOfView = 45
             cam?.camera?.zNear = 1
+            isolate(face, animated: false)
+            if face, let p = facePose() { target = p.t; yaw = p.yaw; pitch = facePitch; dist = p.dist }
             applyCamera()
         }
 
-        func seek(_ p: Double) { immProgress = min(1, max(0, p)); immInit = false; immApply(dt: 1) }
+        func seek(_ p: Double) { immProgress = min(1, max(0, p)); immInit = false; if immProgress < 1 { immTurn = 0 }; immApply(dt: 0.016) }
 
         private func ensureAvatar() {
             guard immAvatar == nil, let root = view?.scene?.rootNode else { return }
@@ -914,8 +949,24 @@ struct SceneContainer: UIViewRepresentable {
                 camNode.position = SCNVector3(p.x, 17, p.z)
                 camNode.look(at: SCNVector3(p.x + immDir.x * 30, 14.5, p.z + immDir.z * 30), up: up, localFront: front)
             }
+            // Arrivée : la caméra pivote d'elle-même face au rack et le reste s'efface
+            let arrived = immProgress >= 0.999
+            let pose = arrived ? facePose() : nil
+            if arrived != isolated, !arrived || pose != nil { isolate(arrived) }
+            immTurn = pose != nil ? min(1, immTurn + dt / 1.3) : 0
+            if let f = pose {
+                let k = immTurn * immTurn * (3 - 2 * immTurn), a = camNode.position
+                let look = immChase ? SCNVector3(p.x + immDir.x * 14, 6, p.z + immDir.z * 14) : SCNVector3(p.x + immDir.x * 30, 14.5, p.z + immDir.z * 30)
+                let cp = cos(facePitch) * f.dist
+                let b = SCNVector3(f.t.x + cp * sin(f.yaw), f.t.y + sin(facePitch) * f.dist, f.t.z + cp * cos(f.yaw))
+                func mix(_ u: SCNVector3, _ v: SCNVector3) -> SCNVector3 { SCNVector3(u.x + (v.x - u.x) * k, u.y + (v.y - u.y) * k, u.z + (v.z - u.z) * k) }
+                camNode.position = mix(a, b)
+                camNode.look(at: mix(look, f.t), up: up, localFront: front)
+                let fov: CGFloat = immChase ? 55 : 72
+                camNode.camera?.fieldOfView = fov + (45 - fov) * CGFloat(k)
+            }
             immAvatar?.position = SCNVector3(p.x, 0, p.z)
-            immAvatar?.isHidden = !immChase
+            immAvatar?.isHidden = !immChase || arrived
             immAvatar?.eulerAngles = SCNVector3(0, atan2(immDir.x, immDir.z), 0)
         }
         private func snappedYaw() -> Float { (yaw / (.pi / 4)).rounded() * (.pi / 4) }
@@ -929,17 +980,68 @@ struct SceneContainer: UIViewRepresentable {
         /// Remet la vue d'aplomb (alignée sur les axes) quand on quitte la rotation libre.
         func snapView() { animate(target: target, yaw: snappedYaw(), pitch: min(.pi / 2, max(0, pitch)), dist: dist, duration: 0.5) }
 
-        /// Vue de face de l'étagère ciblée, depuis l'allée par laquelle arrive l'itinéraire.
-        func frontOnShelf(zoneId: String) {
-            guard let z = zones[zoneId], let c = centers[zoneId] else { return }
-            let th = Float(-z.rot * Double.pi / 180) + (z.h > z.w ? Float.pi / 2 : 0)
-            var ny = th
-            if let l = lastLegs.last, l.points.count > 1 {
+        /// Cadrage exactement de face : toute la largeur du rack, centrée sur l'étagère visée, hors des boutons.
+        private func facePose() -> (t: SCNVector3, yaw: Float, dist: Float)? {
+            guard let id = faceId, let z = zones[id], z.isRack, let c = centers[id], let f = facings[id] else { return nil }
+            var ny = f.yaw
+            if f.both, let l = lastLegs.last, l.points.count > 1 {      // deux allées : celle par où l'on arrive
                 let p = l.points[l.points.count - 2]
-                let dot = (Float(p.x) - c.x) * sin(th) + (Float(p.y) - c.z) * cos(th)
-                if dot < 0 { ny = th + .pi }
+                if (Float(p.x) - c.x) * sin(ny) + (Float(p.y) - c.z) * cos(ny) < 0 { ny += .pi }
             }
-            animate(target: SCNVector3(c.x, 14, c.z), yaw: ny, pitch: 0.22, dist: max(40, Float(max(z.w, z.h)) * 1.5))
+            let L = Float(max(z.w, z.h)), depth = Float(min(z.w, z.h)), H = heights[id] ?? 32, n = Float(max(1, z.levels.count))
+            let vw = Float(max(1, viewSize.width)), vh = Float(max(1, viewSize.height))
+            let side: Float = imm ? 0 : (landscape ? 0 : 66), low: Float = landscape && !imm ? 74 : 0      // place prise par les commandes
+            // unités visibles : largeur utile = rack + marge, et au moins deux étagères en hauteur
+            let upp = max(L * 1.06 / max(1, vw - side), (H - 3) / n * 2.1 / max(1, vh - low))
+            let visH = upp * vh
+            let idx = Float(z.levels.firstIndex { $0.id == faceLevel } ?? 0)
+            let cy = 3 + (idx + 0.42) * (H - 3) / n - upp * low / 2
+            let lo = visH / 2 - 2.5 - upp * low, hi = H + 2 - visH / 2
+            let y = lo > hi ? (H - upp * low) / 2 : min(hi, max(lo, cy))
+            let shift = upp * side / 2
+            let t = SCNVector3(c.x + sin(ny) * depth / 2 + cos(ny) * shift, y, c.z + cos(ny) * depth / 2 - sin(ny) * shift)
+            return (t, ny, visH / 2 / tan(22.5 * .pi / 180))
+        }
+        private let facePitch: Float = 0.05
+
+        func frameFace(duration: Double = 0.9) {
+            guard let p = facePose() else { return }
+            animate(target: p.t, yaw: p.yaw, pitch: facePitch, dist: p.dist, duration: duration)
+        }
+
+        /// Retour à la vue d'ensemble du plan et du tracé.
+        func overview() { animate(target: floorCenter, yaw: .pi / 4, pitch: 0.61548, dist: floorSpan * 1.25) }
+
+        /// Un doigt fait glisser la vue le long du rack et entre les étagères, sans jamais quitter la face.
+        private func slideFace(_ d: CGPoint) {
+            guard let id = faceId, let z = zones[id], let c = centers[id] else { return }
+            animNode.removeAllActions()
+            let k = 2 * dist * tan(22.5 * .pi / 180) / Float(max(1, viewSize.height))
+            let rx = cos(yaw), rz = -sin(yaw), half = Float(max(z.w, z.h)) / 2 + 3
+            let u = (target.x - c.x) * rx + (target.z - c.z) * rz
+            let nu = min(half, max(-half, u - Float(d.x) * k))
+            target.x += rx * (nu - u); target.z += rz * (nu - u)
+            target.y = min((heights[id] ?? 32) + 2, max(1, target.y + Float(d.y) * k))
+            applyCamera()
+        }
+
+        /// N'affiche que le rack visé et le sol : les autres racks, murs, objets, tracé et repères disparaissent en fondu.
+        func isolate(_ on: Bool, animated: Bool = true) {
+            guard on != isolated || !animated, let root = view?.scene?.rootNode else { return }
+            isolated = on
+            var list: [SCNNode] = []
+            root.enumerateChildNodes { n, _ in
+                guard let nm = n.name else { return }
+                if nm == "route" || nm == "pin" || (nm.hasPrefix("zone:") && nm != "zone:\(faceId ?? "")") { list.append(n) }
+            }
+            for n in list {
+                n.removeAction(forKey: "iso")
+                if !animated { n.opacity = on ? 0 : 1; n.isHidden = on; continue }
+                if on { n.runAction(.sequence([.fadeOut(duration: 0.35), .run { $0.isHidden = true }]), forKey: "iso") }
+                else { n.isHidden = false; n.runAction(.fadeIn(duration: 0.35), forKey: "iso") }
+            }
+            if !animated || !on { return }
+            root.childNode(withName: "zone:\(faceId ?? "")", recursively: true).map { $0.isHidden = false; $0.opacity = 1 }
         }
 
         func focus(zoneId: String) {
@@ -950,6 +1052,16 @@ struct SceneContainer: UIViewRepresentable {
         func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
             let dt = lastTime == 0 ? 0 : Float(time - lastTime)
             lastTime = time
+            let vp = renderer.currentViewport
+            if vp != lastViewport {      // première mise en page ou rotation de l'iPhone : recadrer
+                let first = lastViewport == .zero
+                lastViewport = vp
+                DispatchQueue.main.async { [weak self] in
+                    guard let self = self, let v = self.view, v.bounds.width > 1 else { return }
+                    self.viewSize = v.bounds.size
+                    if self.face && !self.imm { self.frameFace(duration: first ? 0.05 : 0.35) }
+                }
+            }
             if imm {
                 let step = dt < 0.2 ? dt : 0
                 if immPlaying && immProgress < 1 {
@@ -959,7 +1071,7 @@ struct SceneContainer: UIViewRepresentable {
                 if time - lastReport > 0.1 || immProgress >= 1 { lastReport = time; let p = immProgress; DispatchQueue.main.async { [weak self] in self?.immReport(p) } }
                 return
             }
-            if autoOrbit && !interacting && dt < 0.2 { yaw += dt * 0.18; applyCamera() }
+            if autoOrbit && !face && !interacting && dt < 0.2 { yaw += dt * 0.18; applyCamera() }
         }
 
         // MARK: Construction de la scène
@@ -972,6 +1084,8 @@ struct SceneContainer: UIViewRepresentable {
             lastLegs = legs
             zones = Dictionary(floor.zones.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             centers = b.centers
+            facings = [:]; heights = [:]
+            for z in floor.zones where z.isRack { facings[z.id] = b.facing(z); heights[z.id] = Float(b.zoneHeight(z)) }
             floorCenter = SCNVector3(Float(b.W / 2), 0, Float(b.D / 2))
             floorSpan = Float(max(b.W, b.D))
             animNode = SCNNode(); scene.rootNode.addChildNode(animNode)
@@ -1004,6 +1118,8 @@ struct SceneContainer: UIViewRepresentable {
             v.pointOfView = camNode
             applyCamera()
             applySelection()
+            isolated = false
+            if face && !imm { isolate(true, animated: false); if resetCamera, let p = facePose() { target = p.t; yaw = p.yaw; pitch = facePitch; dist = p.dist; applyCamera() } }
             if imm { immAvatar = nil; ensureAvatar(); immInit = false; immApply(dt: 1) }
         }
     }
@@ -1127,37 +1243,26 @@ struct SceneBuilder {
         return g
     }
 
-    /// Pastille bleue de localisation au-dessus du bac ciblé.
-    static func tagImage(_ code: String, loc: String) -> UIImage {
-        let size = CGSize(width: 480, height: 216)
-        return UIGraphicsImageRenderer(size: size).image { _ in
-            routeBlue.setFill()
-            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 48).fill()
-            func line(_ t: String, _ y: CGFloat, _ fs: CGFloat, _ w: UIFont.Weight) {
-                var f = fs
-                while f > 24, (t as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: f, weight: w)]).width > size.width - 40 { f -= 2 }
-                let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: f, weight: w), .foregroundColor: UIColor.white]
-                let z = (t as NSString).size(withAttributes: a)
-                (t as NSString).draw(at: CGPoint(x: (size.width - z.width) / 2, y: y - z.height / 2), withAttributes: a)
-            }
-            if loc.isEmpty { line(code, 108, 84, .heavy) } else { line(loc, 66, 88, .heavy); line(code, 156, 60, .semibold) }
-        }
-    }
     static let routeBlue = UIColor(red: 0.04, green: 0.40, blue: 1.0, alpha: 1)
 
-    /// Liseré bleu : les 12 arêtes autour du bac visé, qui garde sa couleur.
-    private func addOutline(to parent: SCNNode, center: SCNVector3, size: (w: CGFloat, h: CGFloat, d: CGFloat), thick t: CGFloat) {
-        let m = SCNMaterial(); m.lightingModel = .constant; m.diffuse.contents = SceneBuilder.routeBlue
-        let o = SCNNode(); o.position = center
-        func edge(_ w: CGFloat, _ h: CGFloat, _ d: CGFloat, _ x: CGFloat, _ y: CGFloat, _ z: CGFloat) {
-            let b = SCNBox(width: w, height: h, length: d, chamferRadius: t * 0.3); b.materials = [m]
-            let n = SCNNode(geometry: b); n.position = v3(x, y, z); n.castsShadow = false; o.addChildNode(n)
+    /// Contour cyan du bac visé : un trait fin qui épouse la façade et le rebord supérieur.
+    private func addOutline(to parent: SCNNode, x: CGFloat, y: CGFloat, z: CGFloat, size: (w: CGFloat, h: CGFloat, d: CGFloat), faces: [CGFloat]) {
+        let m = SCNMaterial(); m.lightingModel = .constant; m.isDoubleSided = true
+        m.diffuse.contents = UIColor(red: 0.0, green: 0.90, blue: 1.0, alpha: 1)
+        let o = SCNNode(); o.position = v3(x, y, z)
+        func ring(_ w: CGFloat, _ h: CGFloat, _ r: CGFloat) -> SCNNode {
+            let t: CGFloat = 0.075      // 7,5 mm
+            let p = UIBezierPath(roundedRect: CGRect(x: -w / 2, y: -h / 2, width: w, height: h), cornerRadius: r)
+            p.append(UIBezierPath(roundedRect: CGRect(x: -w / 2 + t, y: -h / 2 + t, width: w - 2 * t, height: h - 2 * t), cornerRadius: max(0.01, r - t)))
+            p.usesEvenOddFillRule = true; p.flatness = 0.01
+            let g = SCNShape(path: p, extrusionDepth: 0.05); g.materials = [m]
+            let n = SCNNode(geometry: g); n.castsShadow = false
+            return n
         }
-        for a in [CGFloat(-0.5), 0.5] { for b in [CGFloat(-0.5), 0.5] {
-            edge(size.w + t, t, t, 0, a * size.h, b * size.d)
-            edge(t, size.h + t, t, a * size.w, 0, b * size.d)
-            edge(t, t, size.d + t, a * size.w, b * size.h, 0)
-        } }
+        for s in faces { put(ring(size.w + 0.06, size.h + 0.04, 0.14), 0, size.h / 2 + 0.02, s * (size.d / 2 + 0.05), to: o) }
+        let rim = ring(size.w + 0.06, size.d + 0.1, 0.2); rim.eulerAngles = v3(-.pi / 2, 0, 0)
+        put(rim, 0, size.h + 0.03, 0, to: o)
+        o.runAction(.repeatForever(.sequence([.fadeOpacity(to: 0.6, duration: 0.8), .fadeOpacity(to: 1, duration: 0.8)])))
         parent.addChildNode(o)
     }
 
@@ -1239,11 +1344,22 @@ struct SceneBuilder {
         put(ground, W / 2, -0.75, D / 2, to: world)
 
         for z in floor.zones { world.addChildNode(buildZone(z)) }
-        addRoute(to: world)
+        let route = SCNNode(); route.name = "route"; world.addChildNode(route)
+        addRoute(to: route)
         return scene
     }
 
     // MARK: Zones
+    func zoneHeight(_ z: Zone) -> CGFloat { (z.height3d.flatMap { $0 > 0 ? $0 : nil }).map { CGFloat($0) } ?? defaultHeight(z.type) }
+    /// Direction de la face allée d'un rack (angle de caméra) ; `both` = accessible des deux côtés.
+    func facing(_ z: Zone) -> (yaw: Float, both: Bool) {
+        var z2 = z, extra: CGFloat = 0
+        if z.h > z.w {
+            z2.w = z.h; z2.h = z.w; z2.x = z.x + z.w / 2 - z2.w / 2; z2.y = z.y + z.h / 2 - z2.h / 2; extra = .pi / 2
+        }
+        let s = aisleSides(z2, extra: extra)
+        return (Float(-CGFloat(z.rot) * .pi / 180 + extra) + (s.front < 0 ? .pi : 0), s.back)
+    }
     private func defaultHeight(_ t: String) -> CGFloat {
         if ["wall", "stairs", "lift", "pillar"].contains(t) { return opts.ceiling }
         return Furniture.kind(t).map { CGFloat($0.height) } ?? SceneBuilder.heights[t] ?? 20
@@ -1256,7 +1372,7 @@ struct SceneBuilder {
         container.position = v3(CGFloat(z.x) + zw / 2, 0, CGFloat(z.y) + zh / 2)
         container.eulerAngles = v3(0, -CGFloat(z.rot) * .pi / 180, 0)
         let isHL = highlight == z.id
-        let height = (z.height3d.flatMap { $0 > 0 ? $0 : nil }).map { CGFloat($0) } ?? defaultHeight(z.type)
+        let height = zoneHeight(z)
         let hl = UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
 
         switch z.type {
@@ -1498,18 +1614,7 @@ struct SceneBuilder {
                     }
                     guard let sp = sp else { continue }
                     if isHi {
-                        addOutline(to: bc, center: v3(x, baseY + bh / 2 + 0.04, zc), size: (bw + 0.14, bh + 0.14, bd + 0.14), thick: max(0.16, bw * 0.06))
-                        let tagImg = SceneBuilder.tagImage(sp.code, loc: sp.loc)
-                        let tagW = min(16, L * 0.45)
-                        let tp = SCNPlane(width: tagW, height: tagW * 0.45)
-                        let tm = SCNMaterial(); tm.lightingModel = .constant; tm.diffuse.contents = tagImg
-                        tm.readsFromDepthBuffer = false; tm.writesToDepthBuffer = false
-                        tp.materials = [tm]
-                        let tn = SCNNode(geometry: tp)
-                        tn.renderingOrder = 300
-                        tn.position = v3(x, baseY + bh + tagW * 0.32, zc + sgn * (bd / 2 + 2))
-                        tn.constraints = [SCNBillboardConstraint()]
-                        bc.addChildNode(tn)
+                        addOutline(to: bc, x: x, y: baseY, z: zc, size: (bw, bh, bd), faces: sides.back ? [1, -1] : [sgn])
                     }
                 }
             }
@@ -1648,7 +1753,7 @@ struct SceneBuilder {
         let hl = UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
         let cone = SCNCone(topRadius: 0, bottomRadius: 4.5, height: 9)
         cone.firstMaterial = pbr(hl, rough: 0.3, emissive: hl)
-        let pin = SCNNode(geometry: cone)
+        let pin = SCNNode(geometry: cone); pin.name = "pin"
         pin.eulerAngles = v3(.pi, 0, 0)
         pin.position = v3(0, height + 16, 0)
         pin.runAction(.repeatForever(.sequence([.moveBy(x: 0, y: 4, z: 0, duration: 0.6), .moveBy(x: 0, y: -4, z: 0, duration: 0.6)])))
@@ -1657,7 +1762,7 @@ struct SceneBuilder {
             let t = SCNText(string: l, extrusionDepth: 0.4)
             t.font = UIFont.boldSystemFont(ofSize: 5); t.flatness = 0.3
             t.firstMaterial = pbr(.white, rough: 0.4, emissive: .white)
-            let tn = SCNNode(geometry: t)
+            let tn = SCNNode(geometry: t); tn.name = "pin"
             let (mn, mx) = tn.boundingBox
             tn.pivot = SCNMatrix4MakeTranslation((mn.x + mx.x) / 2, mn.y, 0)
             let s = min(1.1, 90 / max(1, mx.x - mn.x))
