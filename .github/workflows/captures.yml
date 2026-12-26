@@ -23,12 +23,9 @@ jobs:
           shot(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; xcrun simctl ui $UD appearance $1; SIMCTL_CHILD_CAP=1 SIMCTL_CHILD_CAP_PAGE=$3 SIMCTL_CHILD_CAP_QUERY="$4" xcrun simctl launch $UD $ID >/dev/null; sleep ${5:-5}; xcrun simctl io $UD screenshot /tmp/$2.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$2.png --out /tmp/$2.jpg >/dev/null; echo "@@$2 $(base64 -i /tmp/$2.jpg | tr -d '\n')"; }
           tab(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; SIMCTL_CHILD_CAP_TAB=$2 SIMCTL_CHILD_CAP_3D=$3 xcrun simctl launch $UD $ID >/dev/null; sleep ${4:-7}; xcrun simctl io $UD screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "@@$1 $(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
           xcrun simctl ui $UD appearance dark
-          tab plain 3 1 45
+          smp(){ P=$(pgrep -x MetifabNative | tail -1); echo "SMP $1 pid=$P cpu=$(ps -o %cpu= -p $P) load=$(sysctl -n vm.loadavg)"; sample $P 2 -file /tmp/s.txt >/dev/null 2>&1 || true; grep -n "Thread_" /tmp/s.txt | head -30 | sed "s/^/SMP $1 T /"; sed -n '/Call graph/,/Total number/p' /tmp/s.txt | sed -n '2,70p' | cut -c1-200 | sed "s/^/SMP $1 M /"; }
           export SIMCTL_CHILD_CAP_ROUTE=1
-          tab face 3 1 45
-          SIMCTL_CHILD_CAP_CAM=over tab over 3 1 45
-          SIMCTL_CHILD_CAP_CAM=imm tab arrive 3 1 60
-          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=choose tab arch 3 1 45
-          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=go tab argo 3 1 45
-          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=end tab arend 3 1 45
-          tab p2d 3 0 20
+          for n in 1 2 3 4 5; do
+          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=choose tab c$n 3 1 25; smp c$n
+          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=go tab g$n 3 1 25; smp g$n
+          done
