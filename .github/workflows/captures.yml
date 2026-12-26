@@ -25,12 +25,10 @@ jobs:
           xcrun simctl ui $UD appearance dark
           tab plain 3 1 45
           export SIMCTL_CHILD_CAP_ROUTE=1
-          tab face 3 1 35
-          SIMCTL_CHILD_CAP_CAM=over tab over 3 1 40
-          SIMCTL_CHILD_CAP_CAM=imm tab arrive 3 1 55
-          SIMCTL_CHILD_CAP_CAM=ar tab gate 3 1 25
-          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=choose tab arch 3 1 25
-          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=go tab argo 3 1 25
-          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=end tab arend 3 1 25
-          SIMCTL_CHILD_CAP_LAND=1 tab lface 3 1 35
-          SIMCTL_CHILD_CAP_LAND=1 SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=go tab largo 3 1 30
+          tab face 3 1 45
+          SIMCTL_CHILD_CAP_CAM=over tab over 3 1 45
+          SIMCTL_CHILD_CAP_CAM=imm tab arrive 3 1 60
+          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=choose tab arch 3 1 45
+          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=go tab argo 3 1 45
+          SIMCTL_CHILD_CAP_CAM=ar SIMCTL_CHILD_CAP_AR=end tab arend 3 1 45
+          tab p2d 3 0 20

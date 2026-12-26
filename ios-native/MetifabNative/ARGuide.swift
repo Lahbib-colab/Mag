@@ -623,7 +623,7 @@ struct ARGuideScreen: View {
             Image(systemName: "arrow.up").font(.system(size: 34, weight: .heavy)).foregroundStyle(Theme.route).rotationEffect(.degrees(deg))
             Text(abs(deg) > 135 ? "Derrière vous" : deg > 0 ? "Tournez à droite" : "Tournez à gauche").font(.caption.weight(.semibold))
         }
-        .padding(16).glass(26).allowsHitTesting(false)
+        .padding(land ? 10 : 16).glass(26).allowsHitTesting(false).offset(y: land ? -20 : -150)      // au-dessus du tracé
     }
 
     private var sideButtons: some View {

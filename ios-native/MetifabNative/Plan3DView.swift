@@ -827,7 +827,7 @@ struct SceneContainer: UIViewRepresentable {
         @objc func zoom(_ g: UIPinchGestureRecognizer) {
             guard !imm else { return }
             interacting = g.state == .began || g.state == .changed
-            dist = min(floorSpan * 3, max(face ? 9 : 30, dist / Float(g.scale)))
+            dist = min(floorSpan * max(3, 1.8 * fit), max(face ? 9 : 30, dist / Float(g.scale)))
             g.scale = 1
             applyCamera()
         }
@@ -1051,7 +1051,7 @@ struct SceneContainer: UIViewRepresentable {
         private func applyPreset(_ p: ViewPreset) {
             let (y, pt) = p.angles
             let t = SCNVector3(floorCenter.x, p.lateral ? 16 : 0, floorCenter.z)
-            animate(target: t, yaw: y, pitch: pt, dist: floorSpan * (p == .top ? 1.15 : p.lateral ? 1.1 : 1.25))
+            animate(target: t, yaw: y, pitch: pt, dist: floorSpan * (p == .top ? 1.15 : p.lateral ? 1.1 : 1.25) * fit)
         }
 
         /// Remet la vue d'aplomb (alignée sur les axes) quand on quitte la rotation libre.
@@ -1070,7 +1070,9 @@ struct SceneContainer: UIViewRepresentable {
             let side: Float = imm || landscape ? 0 : 66                                   // boutons de droite
             let top = Float(insets.top), low = Float(insets.bottom), free = max(80, vh - top - low)      // espace libre entre les commandes
             // unités visibles : largeur utile = rack + marge, et au moins deux étagères en hauteur
-            let upp = max(L * 1.06 / max(1, vw - side), (H - 3) / n * 2.1 / free)
+            var upp = max(L * 1.06 / max(1, vw - side), (H - 3) / n * 2.1 / free)
+            let whole = (H + 3) / free
+            if whole > upp, whole < upp * 1.35 { upp = whole }      // presque tout le rack tient : autant le montrer en entier
             let visH = upp * vh, room = upp * free
             let idx = Float(z.levels.firstIndex { $0.id == faceLevel } ?? 0)
             let lo = room / 2 - 2.5, hi = H + 2 - room / 2
@@ -1090,12 +1092,16 @@ struct SceneContainer: UIViewRepresentable {
         /// Première mise en page, passage en plein écran ou rotation de l'iPhone : on recadre.
         func resized(_ s: CGSize) {
             guard s.width > 1, s.height > 1, s != viewSize else { return }
+            let before = fit
             viewSize = s
             if face && !imm { frameFace(duration: 0.3) }
+            else if !imm { dist *= fit / before; applyCamera() }
         }
 
         /// Retour à la vue d'ensemble du plan et du tracé.
-        func overview() { animate(target: floorCenter, yaw: .pi / 4, pitch: 0.61548, dist: floorSpan * 1.25) }
+        func overview() { animate(target: floorCenter, yaw: .pi / 4, pitch: 0.61548, dist: floorSpan * 1.25 * fit) }
+        /// Recul nécessaire pour que le plan tienne en largeur : la carte plein écran est bien plus haute que large en portrait.
+        private var fit: Float { max(1, 1.1 * Float(viewSize.height / max(1, viewSize.width))) }
 
         /// Un doigt fait glisser la vue le long du rack et entre les étagères, sans jamais quitter la face.
         private func slideFace(_ d: CGPoint) {
@@ -1117,7 +1123,7 @@ struct SceneContainer: UIViewRepresentable {
             var list: [SCNNode] = []
             root.enumerateChildNodes { n, _ in
                 guard let nm = n.name else { return }
-                if nm == "route" || nm == "pin" || (nm.hasPrefix("zone:") && nm != "zone:\(faceId ?? "")") { list.append(n) }
+                if nm == "route" || nm == "pin" || nm == "nameplate" || (nm.hasPrefix("zone:") && nm != "zone:\(faceId ?? "")") { list.append(n) }
             }
             for n in list {
                 n.removeAction(forKey: "iso")
@@ -1166,7 +1172,7 @@ struct SceneContainer: UIViewRepresentable {
             animNode = SCNNode(); scene.rootNode.addChildNode(animNode)
             let camNode = SCNNode()
             let cam = SCNCamera()
-            cam.zNear = 1; cam.zFar = 8000; cam.fieldOfView = 45
+            cam.zNear = 1; cam.zFar = Double(max(8000, floorSpan * 8)); cam.fieldOfView = 45
             cam.wantsHDR = opts.bloom || opts.quality >= 1
             if opts.bloom { cam.bloomIntensity = 0.55; cam.bloomThreshold = 0.88; cam.bloomBlurRadius = 12 }
             if opts.quality >= 1 {      // post-traitement Metal : occlusion ambiante écran, exposition, contraste
@@ -1187,7 +1193,7 @@ struct SceneContainer: UIViewRepresentable {
             scene.rootNode.addChildNode(camNode)
             self.cam = camNode
             if resetCamera || dist < 1 {
-                target = floorCenter; yaw = .pi / 4; pitch = 0.61548; dist = floorSpan * 1.25
+                target = floorCenter; yaw = .pi / 4; pitch = 0.61548; dist = floorSpan * 1.25 * fit
             }
             v.scene = scene
             v.pointOfView = camNode
@@ -1748,7 +1754,7 @@ struct SceneBuilder {
             let text = SCNText(string: z.label, extrusionDepth: 0.2)
             text.font = UIFont.boldSystemFont(ofSize: 6); text.flatness = 0.3
             text.firstMaterial = pbr(.white, rough: 0.4, emissive: UIColor(white: 0.5, alpha: 1))
-            let tn = SCNNode(geometry: text)
+            let tn = SCNNode(geometry: text); tn.name = "nameplate"
             let (mn, mx) = tn.boundingBox
             tn.pivot = SCNMatrix4MakeTranslation((mn.x + mx.x) / 2, (mn.y + mx.y) / 2, 0)
             let s = min(1, Float(zw * 0.8) / max(1, mx.x - mn.x), Float(zh * 0.7) / max(1, mx.y - mn.y))
