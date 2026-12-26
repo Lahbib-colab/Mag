@@ -71,6 +71,7 @@ struct Plan2DView: View {
                 if let floor = store.activeFloor {
                     mapArea(floor)
                         .overlay(alignment: .topLeading) { if land { FloorPicker().frame(maxWidth: 340).padding(.top, 10) } }
+                        .overlay(alignment: .bottom) { if land && !editMode { NavPanel(compact: true) } }
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "map", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
                 }

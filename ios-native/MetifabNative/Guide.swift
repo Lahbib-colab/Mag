@@ -191,11 +191,52 @@ struct NavPanel: View {
     @EnvironmentObject var store: Store
     @EnvironmentObject var nav: Nav
     @State private var collapsed = false
+    var compact = false          // paysage : une seule barre basse
 
     private var visible: Bool { !nav.legs.isEmpty || nav.highlightZoneId != nil || nav.tourActive }
 
     var body: some View {
-        if visible { card.transition(.move(edge: .bottom).combined(with: .opacity)) }
+        if visible {
+            Group { if compact { bar } else { card } }.transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    private var bar: some View {
+        let steps = nav.guideSteps
+        let i = min(nav.guideIndex, max(0, steps.count - 1))
+        let title = nav.currentStop?.item.designation ?? nav.highlightLabel ?? "Cible"
+        return HStack(spacing: 12) {
+            if !steps.isEmpty {
+                Image(systemName: steps[i].icon).font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 42, height: 42).background(Theme.route.gradient, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(steps.isEmpty ? title : steps[i].text).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(steps.isEmpty ? "Destination" : "\(title) · \(i + 1)/\(steps.count) · reste \(dist(steps[i...].reduce(0) { $0 + $1.meters }))")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if !steps.isEmpty {
+                stepButton("chevron.left", enabled: i > 0) { move(-1, steps) }
+                stepButton("chevron.right", enabled: i < steps.count - 1) { move(1, steps) }
+            } else if let z = nav.highlightZoneId, let f = store.zone(z) {
+                Button { Haptics.tap(); nav.route(to: ZoneMatch(zone: f.zone, floor: f.floor, level: f.zone.levels.first(where: { $0.id == nav.highlightLevelId })), label: nav.highlightLabel ?? f.zone.label, store: store, tab: .plan) } label: {
+                    Label("Itinéraire", systemImage: "figure.walk").font(.footnote.weight(.semibold))
+                }.buttonStyle(.borderedProminent).tint(Theme.route)
+            }
+            if nav.currentStop != nil {
+                Button { Haptics.success(); nav.completeStop(store: store) } label: { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(.white).frame(width: 40, height: 40).background(Theme.route, in: Circle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Pièce récupérée")
+                Button { Haptics.tap(); nav.skipStop(store: store) } label: { Image(systemName: "forward.fill").font(.system(size: 13, weight: .bold)).frame(width: 40, height: 40).background(Color.primary.opacity(0.10), in: Circle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Passer cette pièce")
+            }
+            Button { Haptics.tap(); if nav.tourActive { nav.endTour() } else { nav.clearRoute() } } label: { Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 32, height: 40) }
+                .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Fermer le guidage")
+        }
+        .padding(.leading, 10).padding(.trailing, 8).padding(.vertical, 8)
+        .glass(24)
+        .frame(maxWidth: nav.currentStop != nil ? 520 : 440)
+        .padding(.bottom, 10)
     }
 
     private var rackInfo: (zone: Zone, level: Level)? {

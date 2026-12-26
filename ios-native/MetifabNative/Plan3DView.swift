@@ -140,6 +140,7 @@ struct Plan3DView: View {
                         if !imm && !edit3D { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
                     }
                     .overlay(alignment: .topLeading) { if land && !imm && !edit3D { FloorPicker().frame(maxWidth: 340).padding(.top, 10) } }
+                    .overlay(alignment: .bottom) { if land && !imm && !edit3D { NavPanel(compact: true) } }
                     .overlay { if imm { Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.snappy) { hudExpanded.toggle() }; hudStamp = UUID() } } }
                     .overlay(alignment: .top) { if imm { immHUD(legs: nav.legs.filter { $0.floorId == floor.id }).transition(.move(edge: .top).combined(with: .opacity)) } }
                     .overlay(alignment: .bottom) { if edit3D && !imm { editBar3D(floor).frame(maxWidth: 620) } }
