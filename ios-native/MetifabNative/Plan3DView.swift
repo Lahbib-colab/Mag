@@ -127,38 +127,7 @@ struct Plan3DView: View {
             GeometryReader { geo in
                 if let floor = store.activeFloor {
                     if ar { arScreen(floor) } else {
-                    ZStack(alignment: .topTrailing) {
-                        SceneContainer(floor: floor,
-                                       counts: Dictionary(floor.zones.filter { $0.isRack }.map { ($0.id, store.counts(forRack: $0.id)) }, uniquingKeysWith: { a, _ in a }),
-                                       cartons: cartons(for: floor),
-                                       highlight: nav.highlightZoneId,
-                                       highlightLabel: nav.highlightLabel,
-                                       highlightLevel: nav.highlightLevelId,
-                                       legs: nav.legs.filter { $0.floorId == floor.id },
-                                       opts: SceneOptions(shadows: settings.shadows3D, props: settings.props3D, bloom: settings.bloom3D, labels: settings.showLabels, ambiance: settings.ambiance3D, ceiling: CGFloat(settings.ceilingM * 100 / max(1, settings.unitCm)), quality: settings.quality3D),
-                                       autoOrbit: settings.autoOrbit,
-                                       freeOrbit: settings.free3D,
-                                       ortho: settings.ortho3D,
-                                       immersive: imm, immPlaying: imPlaying, immSpeed: imSpeed, immChase: imChase, immSeekId: imSeek,
-                                       immProgress: $imProgress,
-                                       command: command,
-                                       onSelect: { selected = $0 },
-                                       onSnapshot: { snapshotImage = SnapshotItem(image: $0) },
-                                       onPhoto: { photo = $0 },
-                                       editMode: edit3D, selectedId: editSel, gridStep: gridStep3D,
-                                       onEditTap: { editSel = $0 },
-                                       onMoveCommit: { id, x, y in commitMove(id, x: x, y: y) },
-                                       face: facing, landscape: land, insets: sceneInsets(geo.safeAreaInsets))
-                            .ignoresSafeArea()
-                            .id(floor.id)
-                        if !imm && !edit3D { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
-                    }
-                    .overlay(alignment: .topLeading) { if land && !imm && !edit3D { FloorPicker().frame(maxWidth: 340).padding(.top, 10) } }
-                    .overlay(alignment: .bottom) { if !imm && !edit3D { floatingGuide } }
-                    .overlay { if imm { Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.snappy) { hudExpanded.toggle() }; hudStamp = UUID() } } }
-                    .overlay(alignment: .top) { if imm { immHUD(legs: nav.legs.filter { $0.floorId == floor.id }).transition(.move(edge: .top).combined(with: .opacity)) } }
-                    .overlay(alignment: .bottom) { if edit3D && !imm { editBar3D(floor).frame(maxWidth: 620).padding(.bottom, land ? 0 : nav.barHeight + 6) } }
-                    .animation(.snappy(duration: 0.35), value: imm)
+                        mapStage(floor, insets: sceneInsets(geo.safeAreaInsets))
                     }
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
@@ -185,7 +154,7 @@ struct Plan3DView: View {
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false; ar = false } }
             .onChange(of: ar) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v } }
             .alert("Aucun itinéraire", isPresented: $arNeedsRoute) { Button("OK", role: .cancel) {} } message: { Text("Lancez d'abord un itinéraire vers une pièce ou un rack : la réalité augmentée affichera son tracé.") }
-            .onChange(of: "\(nav.highlightZoneId ?? "")|\(nav.highlightLevelId ?? "")|\(nav.highlightLabel ?? "")") { _, _ in face = true }
+            .onChange(of: targetKey) { _, _ in face = true }
             .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
             .onChange(of: nav.current) { _, _ in if imm { imm = false }; if ar { ar = false } }
             .onDisappear { if nav.immersive { nav.immersive = false } }
@@ -193,6 +162,49 @@ struct Plan3DView: View {
             .onChange(of: store.activeFloor?.id) { _, _ in imm = false }
         }
     }
+
+    // MARK: Carte 3D et commandes flottantes
+    private func scene(_ floor: Floor, insets: (top: CGFloat, bottom: CGFloat)) -> some View {
+        SceneContainer(floor: floor,
+                       counts: Dictionary(floor.zones.filter { $0.isRack }.map { ($0.id, store.counts(forRack: $0.id)) }, uniquingKeysWith: { a, _ in a }),
+                       cartons: cartons(for: floor),
+                       highlight: nav.highlightZoneId,
+                       highlightLabel: nav.highlightLabel,
+                       highlightLevel: nav.highlightLevelId,
+                       legs: nav.legs.filter { $0.floorId == floor.id },
+                       opts: SceneOptions(shadows: settings.shadows3D, props: settings.props3D, bloom: settings.bloom3D, labels: settings.showLabels, ambiance: settings.ambiance3D, ceiling: CGFloat(settings.ceilingM * 100 / max(1, settings.unitCm)), quality: settings.quality3D),
+                       autoOrbit: settings.autoOrbit,
+                       freeOrbit: settings.free3D,
+                       ortho: settings.ortho3D,
+                       immersive: imm, immPlaying: imPlaying, immSpeed: imSpeed, immChase: imChase, immSeekId: imSeek,
+                       immProgress: $imProgress,
+                       command: command,
+                       onSelect: { selected = $0 },
+                       onSnapshot: { snapshotImage = SnapshotItem(image: $0) },
+                       onPhoto: { photo = $0 },
+                       editMode: edit3D, selectedId: editSel, gridStep: gridStep3D,
+                       onEditTap: { editSel = $0 },
+                       onMoveCommit: { id, x, y in commitMove(id, x: x, y: y) },
+                       face: facing, landscape: land, insets: insets)
+    }
+
+    private func mapStage(_ floor: Floor, insets: (top: CGFloat, bottom: CGFloat)) -> some View {
+        let legs = nav.legs.filter { $0.floorId == floor.id }
+        return ZStack(alignment: .topTrailing) {
+            scene(floor, insets: insets)
+                .ignoresSafeArea()
+                .id(floor.id)
+            if !imm && !edit3D { controls(hasRoute: !legs.isEmpty) }
+        }
+        .overlay(alignment: .topLeading) { if land && !imm && !edit3D { FloorPicker().frame(maxWidth: 340).padding(.top, 10) } }
+        .overlay(alignment: .bottom) { if !imm && !edit3D { floatingGuide } }
+        .overlay { if imm { Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.snappy) { hudExpanded.toggle() }; hudStamp = UUID() } } }
+        .overlay(alignment: .top) { if imm { immHUD(legs: legs).transition(.move(edge: .top).combined(with: .opacity)) } }
+        .overlay(alignment: .bottom) { if edit3D && !imm { editBar3D(floor).frame(maxWidth: 620).padding(.bottom, land ? 0 : nav.barHeight + 6) } }
+        .animation(.snappy(duration: 0.35), value: imm)
+    }
+
+    private var targetKey: String { [nav.highlightZoneId, nav.highlightLevelId, nav.highlightLabel].map { $0 ?? "" }.joined(separator: "|") }
 
     // MARK: Plein écran et réalité augmentée
     /// Bandes couvertes par les commandes : le cadrage du rack se fait dans l'espace libre entre les deux.
