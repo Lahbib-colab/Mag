@@ -15,6 +15,7 @@ struct BinManagerView: View {
     @State private var arranged = false
     @State private var hover: Hover?
     @State private var gridW: CGFloat = 330
+    @State private var palletFor: Level?
 
     struct BinRef: Identifiable { var id: String }
     private struct Hover: Equatable { var level: String; var slot: Int; var stack: Int }
@@ -25,10 +26,10 @@ struct BinManagerView: View {
             // Pas de List ici : elle capte le glisser pour toute la rangée et fausse la case visée.
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Maintenez un bac puis glissez-le : la case où il sera posé s'allume. Sur un bac, il prend sa place et décale les voisins ; au-dessus d'un bac, il se superpose. L'emplacement des articles suit. Touchez un bac pour le modifier.")
+                    Text("Maintenez un bac puis glissez-le : la case où il sera posé s'allume. Sur un bac, il prend sa place et décale les voisins ; au-dessus d'un bac, il se superpose. L'emplacement des articles suit. Le bouton + de chaque étagère ajoute un bac, un carton ou une palette, et permet de supprimer l'étagère.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
                     memoBanner(z)
-                    ForEach(z.levels.reversed()) { lv in shelf(z, lv) }
+                    ForEach(z.levels.reversed()) { lv in if z.isUsable(lv.id) { shelf(z, lv) } else { removedShelf(z, lv) } }
                     looseItems(z)
                 }
                 .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
@@ -58,15 +59,33 @@ struct BinManagerView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+            .confirmationDialog("Poser une palette en \(palletFor?.label ?? "") ?", isPresented: Binding(get: { palletFor != nil }, set: { if !$0 { palletFor = nil } }), titleVisibility: .visible, presenting: palletFor) { lv in
+                Button("Poser la palette") { putPallet(z, lv) }
+            } message: { lv in
+                Text("Les \(store.entries(rack: z.id, levelId: lv.id).count) article(s) de ce niveau passent sur la palette et gardent l'emplacement \(lv.label).")
+            }
             .sheet(item: $editBin) { r in BinEditor(binId: r.id, onMove: { moving = r.id }) }
         } else {
             ContentUnavailableView("Rack introuvable", systemImage: "questionmark.folder")
         }
     }
 
+    private func putPallet(_ z: Zone, _ lv: Level) {
+        withAnimation { _ = store.placePallet(rack: z.id, levelId: lv.id) }
+        Haptics.success(); say(lv.id == z.levels.first?.id ? "Palette posée au sol · \(lv.label)" : "Palette posée en \(lv.label)")
+    }
+
+    private func setShelf(_ z: Zone, _ lv: Level, open: Bool) {
+        var ok = false
+        withAnimation { ok = store.setShelf(rack: z.id, levelId: lv.id, open: open) }
+        if ok { Haptics.tap(); say(open ? "Étagère \(lv.label) supprimée" : "Étagère \(lv.label) remise") }
+        else { say("Videz d'abord l'étagère \(lv.label)") }
+    }
+
     private func drop(_ id: String, _ lv: Level, _ sl: Int, _ st: Int) {
         store.moveBin(id, levelId: lv.id, slot: sl, stack: st); moving = nil; Haptics.tap()
-        if let b = store.bin(id) { say("Bac déplacé vers \(lv.label) · colonne \(b.slot + 1)" + (b.stack > 0 ? " · superposé" : "")) }
+        if store.bin(id)?.levelId != lv.id { say(store.bin(id)?.isPallet == true ? "Une palette demande un niveau vide" : "Une palette occupe déjà \(lv.label)"); return }
+        if let b = store.bin(id) { say("\(b.word) déplacé\(b.isPallet ? "e" : "") vers \(lv.label) · colonne \(b.slot + 1)" + (b.stack > 0 ? " · superposé" : "")) }
     }
 
     private func say(_ t: String) {
@@ -126,18 +145,18 @@ struct BinManagerView: View {
 
     /// Une étagère entière = une seule zone de dépôt (titre, cases et barre orange compris).
     private func shelf(_ z: Zone, _ lv: Level) -> some View {
-        let n = rows(z, lv), on = hover?.level == lv.id
+        let pal = store.pallet(rack: z.id, levelId: lv.id)
+        let n = rows(z, lv), on = hover?.level == lv.id && pal == nil
         return VStack(spacing: Self.gap) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(lv.label).font(.headline).foregroundStyle(on ? Color.orange : Color.primary)
+                if lv.open { Text("au sol").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.vertical, 3).background(Color.primary.opacity(0.08), in: Capsule()) }
                 Spacer()
-                Button {
-                    if let nb = store.addBin(rack: z.id, levelId: lv.id) { Haptics.tap(); editBin = BinRef(id: nb.id) }
-                } label: { Label("Ajouter un bac", systemImage: "plus.circle.fill").font(.footnote.weight(.semibold)) }
-                .disabled(store.freeCell(rack: z.id, levelId: lv.id) == nil)
+                shelfMenu(z, lv, hasPallet: pal != nil)
             }
             .frame(height: Self.headH - Self.gap)
-            ForEach((0..<n).reversed(), id: \.self) { st in
+            if let p = pal { palletCard(p, z) }
+            else { ForEach((0..<n).reversed(), id: \.self) { st in
                 HStack(spacing: Self.gap) {
                     ForEach(0..<Store.binSlots, id: \.self) { sl in
                         cell(z, lv, sl, st).frame(height: Self.cellH)
@@ -149,8 +168,9 @@ struct BinManagerView: View {
                             }
                     }
                 }
-            }
-            Capsule().fill(Color.orange.opacity(on ? 1 : 0.7)).frame(height: 8)      // la lisse de l'étagère
+            } }
+            if lv.open { Rectangle().fill(Color.secondary.opacity(0.45)).frame(height: 3) }      // le sol
+            else { Capsule().fill(Color.orange.opacity(on ? 1 : 0.7)).frame(height: 8) }          // la lisse de l'étagère
         }
         .background(GeometryReader { g in Color.clear.onAppear { gridW = g.size.width }.onChange(of: g.size.width) { _, w in gridW = w } })
         .padding(Self.pad)
@@ -173,6 +193,66 @@ struct BinManagerView: View {
             }))
     }
 
+    private func shelfMenu(_ z: Zone, _ lv: Level, hasPallet: Bool) -> some View {
+        Menu {
+            if !hasPallet {
+                Section("Ajouter en \(lv.label)") {
+                    Button { add(z, lv, nil) } label: { Label("Bac", systemImage: "tray") }
+                    Button { add(z, lv, "carton") } label: { Label("Carton", systemImage: "shippingbox") }
+                    Button { if store.entries(rack: z.id, levelId: lv.id).isEmpty { putPallet(z, lv) } else { palletFor = lv } } label: { Label(lv.id == z.levels.first?.id ? "Palette au sol" : "Palette", systemImage: "square.stack.3d.up") }
+                }
+            }
+            if lv.open { Button { setShelf(z, lv, open: false) } label: { Label("Remettre l'étagère", systemImage: "arrow.uturn.backward") } }
+            else { Button(role: .destructive) { setShelf(z, lv, open: true) } label: { Label("Supprimer l'étagère", systemImage: "minus.rectangle") } }
+        } label: { Label("Ajouter", systemImage: "plus.circle.fill").font(.footnote.weight(.semibold)).frame(minHeight: 30) }
+    }
+
+    private func add(_ z: Zone, _ lv: Level, _ kind: String?) {
+        if let nb = store.addBin(rack: z.id, levelId: lv.id, kind: kind) { Haptics.tap(); editBin = BinRef(id: nb.id) } else { say("\(lv.label) est pleine") }
+    }
+
+    /// Étagère démontée : la place revient au niveau du dessous.
+    private func removedShelf(_ z: Zone, _ lv: Level) -> some View {
+        HStack {
+            Text(lv.label).font(.headline).foregroundStyle(.secondary)
+            Text("étagère supprimée").font(.footnote).foregroundStyle(.secondary)
+            Spacer()
+            Button("Remettre") { setShelf(z, lv, open: false) }.font(.footnote.weight(.semibold))
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [5])).foregroundStyle(.secondary.opacity(0.4)))
+    }
+
+    private static let wood = Color(red: 0.70, green: 0.55, blue: 0.34)
+    private static let kraft = Color(red: 0.72, green: 0.55, blue: 0.36)
+
+    private func palletCard(_ p: Bin, _ z: Zone) -> some View {
+        let its = contents[p.id] ?? []
+        return Button { Haptics.tap(); editBin = BinRef(id: p.id) } label: {
+            VStack(spacing: 0) {
+                VStack(spacing: 3) {
+                    Text(p.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+                    Text(its.isEmpty ? "vide" : its.prefix(3).map { $0.code }.joined(separator: " · ") + (its.count > 3 ? "  +\(its.count - 3)" : ""))
+                        .font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.6)
+                        .padding(.horizontal, 10).padding(.vertical, 4).background(Color(white: 0.97), in: RoundedRectangle(cornerRadius: 4))
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+                .background(Self.kraft.opacity(its.isEmpty ? 0.35 : 1), in: RoundedRectangle(cornerRadius: 6))
+                Rectangle().fill(Self.wood).frame(height: 5).padding(.top, 2)
+                HStack { ForEach(0..<3, id: \.self) { i in Rectangle().fill(Self.wood.opacity(0.85)).frame(width: 26, height: 8); if i < 2 { Spacer() } } }
+            }.padding(.horizontal, 26)
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Menu {
+                ForEach(z.usableLevels.reversed()) { l2 in
+                    Button(l2.label) { let ok = store.moveBinToLevel(p.id, levelId: l2.id); say(ok ? "Palette déplacée vers \(l2.label)" : "Une palette demande un niveau vide") }
+                }
+            } label: { Label("Vers le niveau…", systemImage: "square.stack.3d.up") }
+            Button(role: .destructive) { store.deleteBin(p.id) } label: { Label("Supprimer la palette", systemImage: "trash") }
+        }
+    }
+
     /// Aspect d'un bac, identique dans la grille et sous le doigt.
     private func crate(_ b: Bin) -> some View {
         let its = contents[b.id] ?? []
@@ -188,7 +268,7 @@ struct BinManagerView: View {
             .padding(.horizontal, 5)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(white: 0.45), in: RoundedRectangle(cornerRadius: 8))
+        .background(b.isCarton ? Self.kraft : Color(white: 0.45), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
         .contentShape([.interaction, .dragPreview, .contextMenuPreview], RoundedRectangle(cornerRadius: 8))
     }
@@ -201,9 +281,10 @@ struct BinManagerView: View {
                 crate(b)
                 .contextMenu {
                     Button { editBin = BinRef(id: b.id) } label: { Label("Modifier", systemImage: "pencil") }
+                    Button { store.setKind(b.id, b.isCarton ? nil : "carton") } label: { Label(b.isCarton ? "Changer en bac" : "Changer en carton", systemImage: b.isCarton ? "tray" : "shippingbox") }
                     Button { moving = b.id } label: { Label("Déplacer (toucher la destination)", systemImage: "arrow.up.and.down.and.arrow.left.and.right") }
                     Menu {
-                        ForEach(z.levels.reversed()) { l2 in
+                        ForEach(z.usableLevels.reversed()) { l2 in
                             Button(l2.label) { let ok = store.moveBinToLevel(b.id, levelId: l2.id); say(ok ? "Bac déplacé vers \(l2.label)" : "\(l2.label) est pleine") }
                         }
                     } label: { Label("Vers l'étagère…", systemImage: "square.stack.3d.up") }
@@ -270,22 +351,29 @@ struct BinEditor: View {
         NavigationStack {
             if let b = store.bin(binId), let z = store.zone(b.rackId)?.zone {
                 Form {
-                    Section("Bac") {
-                        TextField("Nom du bac", text: $name).onSubmit { store.renameBin(b.id, name) }
-                        Picker("Étagère", selection: Binding(get: { b.levelId }, set: { move(b, level: $0) })) {
-                            ForEach(z.levels.reversed()) { Text($0.label).tag($0.id) }
+                    Section(b.word) {
+                        TextField("Nom", text: $name).onSubmit { store.renameBin(b.id, name) }
+                        if !b.isPallet {
+                            Picker("Type", selection: Binding(get: { b.isCarton }, set: { store.renameBin(b.id, name.isEmpty ? b.name : name); store.setKind(b.id, $0 ? "carton" : nil); name = store.bin(b.id)?.name ?? name })) {
+                                Label("Bac", systemImage: "tray").tag(false); Label("Carton", systemImage: "shippingbox").tag(true)
+                            }.pickerStyle(.segmented)
                         }
+                        Picker("Étagère", selection: Binding(get: { b.levelId }, set: { move(b, level: $0) })) {
+                            ForEach(z.usableLevels.reversed()) { Text($0.open ? "\($0.label) (au sol)" : $0.label).tag($0.id) }
+                        }
+                        if !b.isPallet {
                         Picker("Colonne", selection: Binding(get: { b.slot }, set: { store.moveBin(b.id, levelId: b.levelId, slot: $0, stack: b.stack) })) {
                             ForEach(0..<Store.binSlots, id: \.self) { Text("\($0 + 1)").tag($0) }
                         }
                         Picker("Hauteur (superposition)", selection: Binding(get: { b.stack }, set: { store.moveBin(b.id, levelId: b.levelId, slot: b.slot, stack: $0) })) {
                             ForEach(0..<Store.binMaxStack, id: \.self) { Text($0 == 0 ? "Sur l'étagère" : "Niveau \($0 + 1)").tag($0) }
                         }
+                        }
                     }
                     let its = store.contentsByBin[b.id] ?? []
-                    Section { Button { dismiss(); onMove?() } label: { Label("Déplacer sur une autre case ou étagère…", systemImage: "arrow.up.and.down.and.arrow.left.and.right") } }
-                    Section("Articles dans ce bac (\(its.count))") {
-                        if its.isEmpty { Text("Bac vide").foregroundStyle(.secondary) }
+                    if !b.isPallet { Section { Button { dismiss(); onMove?() } label: { Label("Déplacer sur une autre case ou étagère…", systemImage: "arrow.up.and.down.and.arrow.left.and.right") } } }
+                    Section("Articles (\(its.count))") {
+                        if its.isEmpty { Text("Vide").foregroundStyle(.secondary) }
                         ForEach(its) { it in
                             HStack {
                                 VStack(alignment: .leading) { Text(it.title); Text(it.code).font(.caption.monospaced()).foregroundStyle(.secondary) }
@@ -296,11 +384,11 @@ struct BinEditor: View {
                             .swipeActions { Button("Retirer") { store.assign(it, toBin: nil) }.tint(.orange) }
                         }
                     }
-                    Section("Nouvel article dans ce bac") {
+                    Section("Nouvel article ici") {
                         TextField("Désignation (ex. Vis M6×20)", text: $newDesignation)
                         TextField("Code article", text: $newCode).textInputAutocapitalization(.characters).autocorrectionDisabled()
                         TextField("Quantité", text: $newQty).keyboardType(.decimalPad)
-                        Button { addNew(b) } label: { Label("Ajouter au bac", systemImage: "plus.circle.fill") }
+                        Button { addNew(b) } label: { Label("Ajouter", systemImage: "plus.circle.fill") }
                             .disabled(newDesignation.trimmingCharacters(in: .whitespaces).isEmpty && newCode.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                     Section("Ranger un article existant") {
@@ -316,13 +404,13 @@ struct BinEditor: View {
                             }
                         }
                     }
-                    Section { Button("Supprimer ce bac", role: .destructive) { confirmDelete = true } }
+                    Section { Button("Supprimer \(b.isPallet ? "la palette" : b.isCarton ? "ce carton" : "ce bac")", role: .destructive) { confirmDelete = true } }
                 }
                 .navigationTitle(b.name)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("OK") { store.renameBin(b.id, name.isEmpty ? b.name : name); dismiss() } } }
                 .onAppear { name = b.name }
-                .confirmationDialog("Supprimer ce bac ?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                .confirmationDialog("Supprimer ?", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Supprimer (les articles restent sur l'étagère)", role: .destructive) { store.deleteBin(b.id); dismiss() }
                 }
             } else {

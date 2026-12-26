@@ -83,4 +83,20 @@ ok("\(Memo.arrange(out, auto: true).result.placed) \(Memo.arrange(out).result.pl
 let tiny = Memo.createMissing(sf([Zone(id: "_p", type: "room", x: 0, y: 0, w: 30, h: 30)], (1...6).map { "A0\($0)B" }, w: 30, h: 30), unitCm: 10).floors[0].zones.filter { $0.isRack }.map(Memo.foot)
 var ov2 = 0; for i in tiny.indices { for j in tiny.indices where j > i && tiny[i].insetBy(dx: 0.3, dy: 0.3).intersects(tiny[j]) { ov2 += 1 } }
 ok("\(tiny.count) \(ov2)", "6 0", "piece trop petite : a cote, sans chevauchement")
+// Palettes, cartons et étagères démontées
+func b(_ id: String, _ l: String, _ s: Int, _ k: String? = nil) -> Bin { Bin(id: id, rackId: "R", levelId: l, slot: s, stack: 0, name: id, kind: k) }
+let pal = [b("p", "A", 0, "pallet"), b("x", "B", 1), b("c", "B", 2, "carton")]
+func pos(_ a: [Bin], _ id: String) -> String { a.first { $0.id == id }.map { "\($0.levelId)\($0.slot)\($0.stack)" } ?? "-" }
+ok(pos(BinMove.move(pal, id: "x", levelId: "A", slot: 3, stack: 0), "x"), "B10", "rien a cote d'une palette")
+ok(pos(BinMove.move(pal, id: "p", levelId: "B", slot: 0, stack: 0), "p"), "A00", "palette refusee sur un niveau occupe")
+ok(pos(BinMove.move(pal, id: "p", levelId: "C", slot: 4, stack: 2), "p"), "C00", "palette sur un niveau vide")
+ok(pos(BinMove.move(pal, id: "x", levelId: "B", slot: 2, stack: 1), "x"), "B21", "bac sur un carton")
+var pf = sf([room, rk("F01", 50, 20)], ["F01A", "F01A", "F01B"])
+pf.bins = [Bin(id: "P", rackId: "F01", levelId: "A", slot: 0, stack: 0, name: "Palette", kind: "pallet")]
+pf.floors[0].zones[1].levels[0].open = true; pf.floors[0].zones[1].levels[1].open = true
+let pr = Memo.arrange(pf, auto: true).file
+ok("\(pr.bank.filter { $0.binId == "P" }.count) \(pr.bins.count)", "2 2", "articles du niveau ranges sur la palette")
+ok("\(pr.floors[0].zones[1].levels[0].open) \(pr.floors[0].zones[1].levels[1].open)", "true false", "etagere remise si un article la designe")
+let rt = try! JSONDecoder().decode(Level.self, from: JSONEncoder().encode(Level(id: "A", label: "F01A", open: true)))
+ok("\(rt.open)", "true", "etagere demontee sauvegardee")
 exit(bad == 0 ? 0 : 1)

@@ -174,7 +174,7 @@ struct LocationPicker: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Niveau").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], alignment: .leading, spacing: 8) {
-                            ForEach(r.levels.reversed()) { lv in
+                            ForEach(r.usableLevels.reversed()) { lv in
                                 Chip(text: String(lv.label.suffix(max(1, lv.label.count - r.id.count))), selected: lv.label == loc.uppercased(), tint: Theme.highlight) { loc = lv.label }
                             }
                         }

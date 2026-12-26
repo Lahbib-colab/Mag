@@ -371,19 +371,22 @@ final class Store: ObservableObject {
     }
 
     func freeCell(rack: String, levelId: String) -> (slot: Int, stack: Int)? {
-        let used = Set(bins.filter { $0.rackId == rack && $0.levelId == levelId }.map { $0.stack * 10 + $0.slot })
+        let here = bins.filter { $0.rackId == rack && $0.levelId == levelId }
+        if here.contains(where: { $0.isPallet }) || zone(rack)?.zone.isUsable(levelId) == false { return nil }
+        let used = Set(here.map { $0.stack * 10 + $0.slot })
         for st in 0..<Store.binMaxStack { for sl in 0..<Store.binSlots where !used.contains(st * 10 + sl) { return (sl, st) } }
         return nil
     }
 
     @discardableResult
-    func addBin(rack: String, levelId: String, slot: Int? = nil, stack: Int? = nil, name: String? = nil) -> Bin? {
+    func addBin(rack: String, levelId: String, slot: Int? = nil, stack: Int? = nil, name: String? = nil, kind: String? = nil) -> Bin? {
+        if pallet(rack: rack, levelId: levelId) != nil { return nil }
         var cell = (slot: slot ?? 0, stack: stack ?? 0)
         if slot == nil || stack == nil || bins.contains(where: { $0.rackId == rack && $0.levelId == levelId && $0.slot == cell.slot && $0.stack == cell.stack }) {
             guard let f = freeCell(rack: rack, levelId: levelId) else { return nil }
             cell = f
         }
-        let b = Bin(id: UUID().uuidString, rackId: rack, levelId: levelId, slot: cell.slot, stack: cell.stack, name: name ?? "Bac \(cell.slot + 1)" + (cell.stack > 0 ? "·\(cell.stack + 1)" : ""))
+        let b = Bin(id: UUID().uuidString, rackId: rack, levelId: levelId, slot: cell.slot, stack: cell.stack, name: name ?? (kind == "carton" ? "Carton" : "Bac") + " \(cell.slot + 1)" + (cell.stack > 0 ? "·\(cell.stack + 1)" : ""), kind: kind)
         bins = BinMove.settle(bins + [b], rack: rack, levelId: levelId); binRacks.insert(rack)
         return b
     }
@@ -401,7 +404,53 @@ final class Store: ObservableObject {
     @discardableResult
     func moveBinToLevel(_ id: String, levelId: String) -> Bool {
         guard let b = bin(id), let f = freeCell(rack: b.rackId, levelId: levelId) else { return false }
-        moveBin(id, levelId: levelId, slot: f.slot, stack: f.stack); return true
+        moveBin(id, levelId: levelId, slot: f.slot, stack: f.stack); return bin(id)?.levelId == levelId
+    }
+
+    // MARK: Cartons, palettes et étagères démontables
+    func pallet(rack: String, levelId: String) -> Bin? { bins.first { $0.rackId == rack && $0.levelId == levelId && $0.isPallet } }
+
+    func setKind(_ id: String, _ kind: String?) {
+        guard let i = bins.firstIndex(where: { $0.id == id }), !bins[i].isPallet, kind != "pallet" else { return }
+        if let r = bins[i].name.range(of: #"^(Bac|Carton)(?= \d)"#, options: .regularExpression) { bins[i].name.replaceSubrange(r, with: kind == "carton" ? "Carton" : "Bac") }
+        bins[i].kind = kind
+    }
+
+    /// Articles présents sur un niveau, dans un bac ou non.
+    func entries(rack: String, levelId: String) -> [BinEntry] {
+        let ids = Set(bins.filter { $0.rackId == rack && $0.levelId == levelId }.map { $0.id })
+        return Memo.entries(items: items, bank: Array(bank.values)).filter { e in
+            if let b = e.binId, bin(b) != nil { return ids.contains(b) }
+            guard let m = match(e.loc) else { return false }
+            return m.zone.id == rack && m.level?.id == levelId
+        }
+    }
+
+    /// Démonte ou remet une étagère. Une étagère du haut doit être vide ; en bas, le contenu descend simplement au sol.
+    @discardableResult
+    func setShelf(rack: String, levelId: String, open: Bool) -> Bool {
+        guard let f = zone(rack), let i = f.zone.levels.firstIndex(where: { $0.id == levelId }) else { return false }
+        if open, i > 0, !entries(rack: rack, levelId: levelId).isEmpty { return false }
+        materializeBins(rack: f.zone)
+        checkpoint()
+        if open, i > 0 { bins.removeAll { $0.rackId == rack && $0.levelId == levelId } }
+        var z = f.zone; z.levels[i].open = open
+        updateZone(z, floorId: f.floor.id)
+        return true
+    }
+
+    /// Pose une palette sur un niveau : tout ce qui s'y trouvait passe sur la palette. Au niveau du bas, elle est posée au sol.
+    @discardableResult
+    func placePallet(rack: String, levelId: String) -> Bin? {
+        guard let f = zone(rack), let i = f.zone.levels.firstIndex(where: { $0.id == levelId }) else { return nil }
+        if let p = pallet(rack: rack, levelId: levelId) { return p }
+        materializeBins(rack: f.zone)
+        let moved = entries(rack: rack, levelId: levelId)
+        if i == 0, !f.zone.levels[0].open { setShelf(rack: rack, levelId: levelId, open: true) }
+        let p = Bin(id: UUID().uuidString, rackId: rack, levelId: levelId, slot: 0, stack: 0, name: "Palette \(f.zone.levels[i].label)", kind: "pallet")
+        bins = bins.filter { !($0.rackId == rack && $0.levelId == levelId) } + [p]
+        for e in moved { assign(e, toBin: p.id) }
+        return p
     }
 
     private func relocateItems(ofBin id: String) {
