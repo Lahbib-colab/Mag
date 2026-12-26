@@ -182,14 +182,10 @@ struct Plan3DView: View {
             .sheet(isPresented: $showSettings) { SettingsView() }
             .fullScreenCover(item: $photo) { PathTraceSheet(capture: $0) }
             .sheet(item: $snapshotImage) { ActivitySheet(items: [$0.image]) }
-<<<<<<< HEAD
             .onAppear { let k = ProcessInfo.processInfo.environment["CAP_CAM"]; if k != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { if k == "imm" { startImmersion() } else if k == "ar" { ar = true } else { face = false } } } }
-            .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false } }
-=======
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false; ar = false } }
             .onChange(of: ar) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v } }
             .alert("Aucun itinéraire", isPresented: $arNeedsRoute) { Button("OK", role: .cancel) {} } message: { Text("Lancez d'abord un itinéraire vers une pièce ou un rack : la réalité augmentée affichera son tracé.") }
->>>>>>> main
             .onChange(of: "\(nav.highlightZoneId ?? "")|\(nav.highlightLevelId ?? "")|\(nav.highlightLabel ?? "")") { _, _ in face = true }
             .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
             .onChange(of: nav.current) { _, _ in if imm { imm = false }; if ar { ar = false } }
