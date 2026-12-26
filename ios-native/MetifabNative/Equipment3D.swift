@@ -8,7 +8,7 @@ extension SceneBuilder {
     private func paint(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, metal: CGFloat = 0.2, rough: CGFloat = 0.34) -> SCNMaterial {
         pbr(UIColor(red: r, green: g, blue: b, alpha: 1), metal: metal, rough: rough)
     }
-    private var zinc: SCNMaterial { pbr(UIColor(white: 0.74, alpha: 1), metal: 0.9, rough: 0.3) }
+    private var zinc: SCNMaterial { pbr(UIColor(white: 0.46, alpha: 1), metal: 0.75, rough: 0.42) }
     private var chrome: SCNMaterial { pbr(UIColor(white: 0.88, alpha: 1), metal: 1, rough: 0.12) }
     private var rubber: SCNMaterial { pbr(UIColor(white: 0.055, alpha: 1), metal: 0, rough: 0.82) }
 
@@ -240,8 +240,8 @@ extension SceneBuilder {
         for k in 0..<levels {
             let t = SCNNode(); t.position = v3(x0, 2.2 + CGFloat(k) * pitch, 0); t.eulerAngles.x = k == 0 ? 0 : 0.13; n.addChildNode(t)
             put(box(12.3, 0.12, 5.2, zinc, chamfer: 0.03), 0, 0, 0, to: t)
-            put(box(12.3, 0.5, 0.1, zinc, chamfer: 0.03), 0, 0.2, 2.62, to: t); put(box(12.3, 0.5, 0.1, zinc, chamfer: 0.03), 0, 0.2, -2.62, to: t)
-            stow(t, level(z, k), cells: SceneBuilder.shelfCells(width: 12.1, depth: 5.0), base: 0.07, clear: pitch - 0.9, crates: g, alwaysCrates: true)
+            put(box(12.3, 0.24, 0.1, zinc, chamfer: 0.03), 0, 0.0, 2.62, to: t); put(box(12.3, 0.5, 0.1, zinc, chamfer: 0.03), 0, 0.2, -2.62, to: t)
+            stow(t, level(z, k), cells: SceneBuilder.shelfCells(width: 12.1, depth: 5.0), base: 0.14, clear: pitch - 0.9, crates: g, alwaysCrates: true)
             glowLevel(z, k, t, y: 0.1, size: (12.2, pitch - 1.0, 5.0), z: 0)
         }
         tube([v3(x0 - 6.3, 8.6, -2.2), v3(x0 - 7.2, 9.0, -2.2), v3(x0 - 7.35, 9.4, -1.9), v3(x0 - 7.35, 9.4, 1.9), v3(x0 - 7.2, 9.0, 2.2), v3(x0 - 6.3, 8.6, 2.2)], 0.15, zinc, to: n)
@@ -251,7 +251,7 @@ extension SceneBuilder {
     // MARK: Armoire de stockage, portes ouvertes (vers +Z)
     func openCabinet(_ z: Zone, _ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height H: CGFloat) {
         let n = scaled(c, zw, H, zh, nominal: (12.8, 20, 11))
-        let body = paint(0.62, 0.65, 0.68, metal: 0.3, rough: 0.42), door = paint(0.11, 0.30, 0.52, metal: 0.25, rough: 0.38), inside = paint(0.78, 0.80, 0.82, metal: 0.3, rough: 0.5)
+        let body = paint(0.62, 0.65, 0.68, metal: 0.3, rough: 0.42), door = paint(0.11, 0.30, 0.52, metal: 0.25, rough: 0.38), inside = paint(0.50, 0.52, 0.54, metal: 0.2, rough: 0.6)
         let cz: CGFloat = -5.5 + 2.35, D: CGFloat = 4.6, W: CGFloat = 12      // caisson au fond, débattement des portes devant
         for sx in [-1, 1] as [CGFloat] { put(box(0.12, 19.3, D, body, chamfer: 0.03), sx * (W / 2 - 0.06), 10.2, cz, to: n) }
         put(box(W, 0.14, D, body, chamfer: 0.04), 0, 19.9, cz, to: n)
