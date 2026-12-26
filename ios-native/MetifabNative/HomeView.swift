@@ -15,6 +15,9 @@ struct HomeView: View {
     @EnvironmentObject var nav: Nav
     @State private var addingItem = false
     @State private var showSettings = false
+    @Environment(\.verticalSizeClass) private var vSize
+    private var land: Bool { vSize == .compact }
+    private var columns: [GridItem] { Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: land ? 2 : 1) }
 
     private var greeting: String {
         let h = Calendar.current.component(.hour, from: Date())
@@ -66,17 +69,20 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
+                VStack(alignment: .leading, spacing: land ? 18 : 26) {
                     header
                     if nav.tourActive { TourCard() }
                     if nav.tourFinished {
                         Label("Tournée terminée", systemImage: "checkmark.seal.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.route).card(22).frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    let top = land ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 26))
+                    top {
                     if !routable.isEmpty && !nav.tourActive { hero }
                     HStack(spacing: 12) {
                         kpi("\(pending.count)", "À récupérer", "shippingbox.fill", Theme.accent) { nav.locationsMode = 1; nav.tab = .locations }
                         kpi("\(low.count)", "Stock faible", "exclamationmark.triangle.fill", Theme.warn) { nav.locationsMode = 1; nav.tab = .locations }
                         kpi("\(store.allRacks.count)", "Racks", "square.stack.3d.up.fill", .purple) { nav.locationsMode = 0; nav.tab = .locations }
+                    }
                     }
                     VStack(alignment: .leading, spacing: 12) {
                         SectionTitle(title: "Accès rapide")
@@ -91,7 +97,7 @@ struct HomeView: View {
                     if !list.isEmpty {
                         VStack(alignment: .leading, spacing: 12) {
                             SectionTitle(title: "Suggestions")
-                            ForEach(list) { i in
+                            LazyVGrid(columns: columns, spacing: 12) { ForEach(list) { i in
                                 Button { run(i.action) } label: {
                                     HStack(spacing: 14) {
                                         Badge(icon: i.icon, color: i.color, size: 42)
@@ -104,7 +110,7 @@ struct HomeView: View {
                                     }
                                     .card(22, padding: 14)
                                 }.buttonStyle(PressableStyle())
-                            }
+                            } }
                         }
                     }
                 }
@@ -123,7 +129,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)).uppercased())
                 .font(.caption.weight(.semibold)).tracking(1.2).foregroundStyle(.secondary)
-            Text(greeting).font(.system(size: 36, weight: .bold, design: .rounded))
+            Text(greeting).font(.system(size: land ? 28 : 36, weight: .bold, design: .rounded))
             Text(pending.isEmpty ? "Tout est récupéré — beau travail." : "\(pending.count) pièce(s) à récupérer · \(store.floors.count) étage(s)")
                 .font(.callout).foregroundStyle(.secondary)
         }
@@ -190,27 +196,35 @@ struct PlanTabView: View {
     @EnvironmentObject var settings: Settings
     @AppStorage("rackRealSizeAsked") private var rackSizeAsked = false
     @State private var askRackSize = false
+    @Environment(\.verticalSizeClass) private var vSize
+    private var land: Bool { vSize == .compact }
+    private var modePicker: some View {
+        Picker("Mode", selection: $nav.planMode) {
+            Text("2D").tag(PlanMode.d2)
+            Text("3D").tag(PlanMode.d3)
+        }.pickerStyle(.segmented)
+    }
     var body: some View {
         NavigationStack {
-            VStack(spacing: nav.hideChrome ? 0 : 12) {
-                if !nav.hideChrome {
-                    Picker("Mode", selection: $nav.planMode) {
-                        Text("2D").tag(PlanMode.d2)
-                        Text("3D").tag(PlanMode.d3)
-                    }
-                    .pickerStyle(.segmented).frame(maxWidth: 240).padding(.top, 4)
-                }
+            // Paysage : le plan prend toute la hauteur, le guidage passe à droite.
+            let stack = land ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: nav.hideChrome ? 0 : 12))
+            stack {
+                if !nav.hideChrome && !land { modePicker.frame(maxWidth: 240).padding(.top, 4) }
                 Group {
                     if nav.planMode == .d2 { Plan2DView() } else { Plan3DView() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !nav.hideChrome { NavPanel() }
+                if !nav.hideChrome {
+                    if land { ViewThatFits(in: .vertical) { NavPanel(); ScrollView(showsIndicators: false) { NavPanel() } }.frame(maxWidth: nav.legs.isEmpty && nav.highlightZoneId == nil && !nav.tourActive ? 0 : 330) }
+                    else { NavPanel() }
+                }
             }
             // Espace réservé explicitement sous la barre flottante : rien ne passe dessous.
-            .padding(.bottom, nav.hideChrome ? 0 : nav.barHeight + 14)
+            .padding(.bottom, nav.hideChrome || land ? 0 : nav.barHeight + 14)
             .toolbar(nav.hideChrome ? .hidden : .visible, for: .navigationBar)
             .background(AppBackground())
             .toolbar {
+                if land { ToolbarItem(placement: .principal) { modePicker.frame(width: 170) } }
                 ToolbarItem(placement: .topBarLeading) {
                     Button { nav.quickFind = true } label: { Image(systemName: "magnifyingglass") }
                 }

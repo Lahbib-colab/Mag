@@ -170,25 +170,27 @@ struct FloatingTabBar: View {
     @EnvironmentObject var nav: Nav
     @EnvironmentObject var settings: Settings
     @Namespace private var ns
+    var rail = false          // paysage : barre verticale à gauche, sous le pouce
     private let items: [(AppTab, String, String)] = [
         (.home, "Accueil", "house.fill"), (.scan, "Scan", "qrcode.viewfinder"), (.locations, "Stock", "square.grid.3x3.square"),
         (.plan, "Plan", "map.fill"), (.route, "Tournée", "figure.walk.motion")]
     var body: some View {
-        HStack(spacing: 4) {
+        let stack = rail ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
+        stack {
             ForEach(items, id: \.0.rawValue) { item in
                 let on = nav.current == item.0
                 Button {
                     if !on { Haptics.tick(); withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { nav.current = item.0 } }
                 } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: item.2).font(.system(size: 20, weight: .semibold)).symbolVariant(on ? .fill : .none)
-                        if settings.barLabels { Text(item.1).font(.system(size: 10.5, weight: .semibold)).lineLimit(1) }
+                    VStack(spacing: rail ? 3 : 4) {
+                        Image(systemName: item.2).font(.system(size: rail ? 18 : 20, weight: .semibold)).symbolVariant(on ? .fill : .none)
+                        if settings.barLabels { Text(item.1).font(.system(size: rail ? 10 : 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8) }
                     }
                     .foregroundStyle(on ? Color.white : Color.secondary)
-                    .frame(maxWidth: .infinity).padding(.vertical, settings.barLabels ? 10 : 14)
+                    .frame(maxWidth: .infinity).frame(maxHeight: rail ? 58 : nil).padding(.vertical, rail ? 0 : (settings.barLabels ? 10 : 14))
                     .background {
                         if on {
-                            Capsule().fill(Theme.accent.gradient)
+                            RoundedRectangle(cornerRadius: rail ? 20 : 40, style: .continuous).fill(Theme.accent.gradient)
                                 .shadow(color: Theme.accent.opacity(0.45), radius: 10, y: 4)
                                 .matchedGeometryEffect(id: "tabpill", in: ns)
                         }
@@ -197,23 +199,27 @@ struct FloatingTabBar: View {
                 }.buttonStyle(PressableStyle())
             }
         }
-        .padding(7)
-        .background(Capsule().fill(.ultraThinMaterial).opacity(settings.barOpacity))
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.14 * settings.barOpacity), lineWidth: 0.8))
+        .padding(rail ? 5 : 7)
+        .frame(width: rail ? FloatingTabBar.railWidth : nil)
+        .background(RoundedRectangle(cornerRadius: rail ? 25 : 50, style: .continuous).fill(.ultraThinMaterial).opacity(settings.barOpacity))
+        .overlay(RoundedRectangle(cornerRadius: rail ? 25 : 50, style: .continuous).strokeBorder(Color.primary.opacity(0.14 * settings.barOpacity), lineWidth: 0.8))
         .shadow(color: .black.opacity(0.22 * settings.barOpacity), radius: 22, y: 10)
-        .padding(.horizontal, 20).padding(.bottom, 6)
-        .background(GeometryReader { g in Color.clear.preference(key: BarHeightKey.self, value: g.size.height) })
+        .padding(.horizontal, rail ? 0 : 20).padding(.vertical, rail ? 8 : 0).padding(.bottom, rail ? 0 : 6)
+        .background(GeometryReader { g in Color.clear.preference(key: BarHeightKey.self, value: rail ? 0 : g.size.height) })
     }
+    static let railWidth: CGFloat = 68
 }
 
 struct RootView: View {
     @EnvironmentObject var nav: Nav
     @State private var barHeight: CGFloat = 76
     @State private var visited: Set<AppTab> = [.home]
+    @Environment(\.verticalSizeClass) private var vSize
+    private var land: Bool { vSize == .compact }        // iPhone en paysage
     private let order: [AppTab] = [.home, .scan, .locations, .plan, .route]
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: land ? .leading : .bottom) {
             AppBackground()
             ZStack {
                 ForEach(order, id: \.rawValue) { t in
@@ -222,14 +228,15 @@ struct RootView: View {
                         page(t)
                             // Les pages à liste réservent la barre ; le plan gère son propre espace (voir PlanTabView).
                             .contentMargins(.bottom, (t == .plan || t == .scan) ? 0 : barHeight + 6, for: .scrollContent)
+                            .padding(.leading, land && t != .scan && !nav.hideChrome ? FloatingTabBar.railWidth + 4 : 0)
                             .opacity(t == nav.current ? 1 : 0)
                             .allowsHitTesting(t == nav.current)
                             .accessibilityHidden(t != nav.current)
                     }
                 }
             }
-            FloatingTabBar()
-                .opacity(nav.hideChrome ? 0 : 1).offset(y: nav.hideChrome ? 160 : 0).allowsHitTesting(!nav.hideChrome)
+            FloatingTabBar(rail: land)
+                .opacity(nav.hideChrome ? 0 : 1).offset(x: nav.hideChrome && land ? -180 : 0, y: nav.hideChrome && !land ? 160 : 0).allowsHitTesting(!nav.hideChrome)
                 .animation(.snappy(duration: 0.35), value: nav.hideChrome)
         }
         .onPreferenceChange(BarHeightKey.self) { barHeight = $0; nav.barHeight = $0 }
@@ -287,12 +294,18 @@ enum Theme {
 
 struct AppBackground: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.verticalSizeClass) private var vSize
     var body: some View {
         let k = scheme == .dark ? 1.0 : 0.55
         ZStack {
             Theme.bg
-            RadialGradient(colors: [Theme.accent.opacity(0.20 * k), .clear], center: .topLeading, startRadius: 10, endRadius: 460)
-            RadialGradient(colors: [Color(red: 0.55, green: 0.35, blue: 0.95).opacity(0.12 * k), .clear], center: .bottomTrailing, startRadius: 10, endRadius: 480)
+            if vSize == .compact {
+                // Paysage : dégradé vertical seul, pour qu'aucune couture n'apparaisse entre la barre et la page
+                LinearGradient(colors: [Theme.accent.opacity(0.13 * k), .clear], startPoint: .top, endPoint: .bottom)
+            } else {
+                RadialGradient(colors: [Theme.accent.opacity(0.20 * k), .clear], center: .topLeading, startRadius: 10, endRadius: 460)
+                RadialGradient(colors: [Color(red: 0.55, green: 0.35, blue: 0.95).opacity(0.12 * k), .clear], center: .bottomTrailing, startRadius: 10, endRadius: 480)
+            }
         }
         .ignoresSafeArea()
     }

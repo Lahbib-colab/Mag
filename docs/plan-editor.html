@@ -140,11 +140,13 @@ dialog.big[open]{display:flex;flex-direction:column}
 /* ============================================================
    Données : catalogue (1 unité = 10 cm par défaut), modèle, persistance
    ============================================================ */
-const CAT = ["Stockage","Atelier","Manutention","Bâtiment","Sécurité"];
+const CAT = ["Stockage","Cartons","Atelier","Manutention","Bâtiment","Sécurité"];
 const KINDS = [
  ["rack","Rack 1800×600","Stockage",6,18,32,"#384c76"],["shelving","Étagère légère","Stockage",12,5,20,"#e68526"],["cabinet","Armoire","Stockage",12,5,20,"#8c949e"],
  ["locker","Casiers / vestiaire","Stockage",24,4,18,"#406ba6"],["bin","Benne / bac","Stockage",12,8,8,"#2673bf"],["pallet","Palette","Stockage",12,8,1.44,"#b38c57"],
  ["floorzone","Zone de stockage au sol","Stockage",40,30,1,"#f2cc26"],
+ ["drum","Fût 200 L","Stockage",6,6,8.8,"#1a4794"],
+ ["carton","Carton","Cartons",6,4,4,"#c29663"],["cartonopen","Carton ouvert","Cartons",6,4,4,"#c29663"],["cartonstack","Pile de cartons","Cartons",12,8,12,"#b88c59"],["palletload","Palette de cartons filmée","Cartons",12,8,14.4,"#ad8557"],
  ["bench","Établi","Atelier",20,8,9,"#8c6b4d"],["table","Table","Atelier",16,8,7.4,"#99734d"],["desk","Bureau","Atelier",14,7,7.4,"#8c7359"],
  ["machine","Machine-outil","Atelier",30,20,18,"#4d6b8c"],["compressor","Compresseur","Atelier",16,10,12,"#c72420"],["electrical","Armoire électrique","Atelier",8,3,20,"#a6adb8"],
  ["cart","Chariot","Manutention",6,10,10,"#4d5766"],["palletjack","Transpalette","Manutention",6,12,12,"#cc261a"],["forklift","Chariot élévateur","Manutention",11,25,21,"#f28c14"],
@@ -566,6 +568,10 @@ function drawZone(c,z,k,ox,oy,selected){
       if(h>=w){c.beginPath();for(let i=1;i<n;i++){const yy=y+h*i/n;c.moveTo(x+1,yy);c.lineTo(x+w-1,yy)}c.stroke()}
       else{c.beginPath();for(let i=1;i<n;i++){const xx=x+w*i/n;c.moveTo(xx,y+1);c.lineTo(xx,y+h-1)}c.stroke()}
       break}
+    case "carton":case "cartonopen":case "cartonstack":case "palletload":{
+      c.fillStyle=col;rr(c,x,y,w,h,1);c.fill();c.strokeStyle="rgba(70,45,20,.55)";c.lineWidth=.8;const one=z.type==="carton"||z.type==="cartonopen",nx=one?1:Math.max(1,Math.round(z.w/4)),ny=one?1:Math.max(1,Math.round(z.h/4)),a=w/nx,b=h/ny;
+      for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){c.strokeRect(x+i*a+.5,y+j*b+.5,a-1,b-1);c.fillStyle="rgba(240,215,165,.75)";c.fillRect(x+i*a+1,y+j*b+b/2-b*.07,a-2,b*.14)}break}
+    case "drum":c.fillStyle=col;c.beginPath();c.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,7);c.fill();c.strokeStyle="rgba(255,255,255,.4)";c.lineWidth=1;c.stroke();break;
     default:c.fillStyle=col;rr(c,x,y,w,h,2);c.fill();
   }
   if(!["door","doubledoor","dockdoor","window","wall"].includes(z.type)&&Math.min(w,h)>16&&w>30){

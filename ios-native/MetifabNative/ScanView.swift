@@ -26,6 +26,19 @@ struct CameraScanner: UIViewRepresentable {
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+        /// L'image suit l'orientation de l'iPhone (portrait ou paysage).
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let c = previewLayer.connection else { return }
+            let angle: CGFloat
+            switch window?.windowScene?.interfaceOrientation ?? .portrait {
+            case .landscapeRight: angle = 0
+            case .landscapeLeft: angle = 180
+            case .portraitUpsideDown: angle = 270
+            default: angle = 90
+            }
+            if c.isVideoRotationAngleSupported(angle) { c.videoRotationAngle = angle }
+        }
     }
 
     final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
@@ -42,7 +55,7 @@ struct CameraScanner: UIViewRepresentable {
             view.previewLayer.videoGravity = .resizeAspectFill
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 guard granted, let self = self else { return }
-                DispatchQueue.main.async { self.setup() }
+                DispatchQueue.main.async { self.setup(); view.setNeedsLayout() }
             }
         }
 
@@ -105,17 +118,20 @@ struct ScanView: View {
     @State private var result: ScanResult?
     @State private var manual = ""
     @State private var active = true
+    @Environment(\.verticalSizeClass) private var vSize
+    private var land: Bool { vSize == .compact }
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
+            ZStack(alignment: land ? .trailing : .bottom) {
                 if active && nav.current == .scan {
                     CameraScanner(torch: torch) { code in handle(code) }.ignoresSafeArea()
                 } else {
                     Color.black.ignoresSafeArea()
                 }
                 ScanFrame().stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                    .frame(width: 250, height: 250).frame(maxHeight: .infinity)
+                    .frame(width: land ? 200 : 250, height: land ? 200 : 250).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.leading, land ? FloatingTabBar.railWidth : 0).padding(.trailing, land ? 300 : 0)
                     .shadow(color: Theme.accent.opacity(0.8), radius: 10)
                     .allowsHitTesting(false)
                 VStack(spacing: 10) {
@@ -129,7 +145,8 @@ struct ScanView: View {
                     }
                     .padding(16).glass(24)
                 }
-                .padding(.horizontal, Theme.margin).padding(.bottom, nav.barHeight + 12)
+                .frame(maxWidth: land ? 290 : .infinity)
+                .padding(.horizontal, land ? 0 : Theme.margin).padding(.bottom, land ? 0 : nav.barHeight + 12)
             }
             .navigationTitle("Scanner")
             .navigationBarTitleDisplayMode(.inline)

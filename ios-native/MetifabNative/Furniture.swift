@@ -15,7 +15,7 @@ struct FurnitureKind: Identifiable, Hashable {
 }
 
 enum Furniture {
-    static let categories = ["Stockage", "Atelier", "Manutention", "Bâtiment", "Sécurité"]
+    static let categories = ["Stockage", "Cartons", "Atelier", "Manutention", "Bâtiment", "Sécurité"]
 
     static let all: [FurnitureKind] = [
         // Stockage
@@ -26,6 +26,12 @@ enum Furniture {
         .init(type: "bin", name: "Benne / bac", category: "Stockage", icon: "shippingbox.fill", w: 12, h: 8, height: 8, r: 0.15, g: 0.45, b: 0.75),
         .init(type: "pallet", name: "Palette", category: "Stockage", icon: "square.stack.3d.up.fill", w: 12, h: 8, height: 1.44, r: 0.70, g: 0.55, b: 0.34),
         .init(type: "floorzone", name: "Zone de stockage au sol", category: "Stockage", icon: "square.dashed", w: 40, h: 30, height: 1, r: 0.95, g: 0.80, b: 0.15),
+        .init(type: "drum", name: "Fût 200 L", category: "Stockage", icon: "cylinder.fill", w: 6, h: 6, height: 8.8, r: 0.10, g: 0.28, b: 0.58),
+        // Cartons
+        .init(type: "carton", name: "Carton", category: "Cartons", icon: "shippingbox.fill", w: 6, h: 4, height: 4, r: 0.76, g: 0.59, b: 0.39),
+        .init(type: "cartonopen", name: "Carton ouvert", category: "Cartons", icon: "shippingbox", w: 6, h: 4, height: 4, r: 0.76, g: 0.59, b: 0.39),
+        .init(type: "cartonstack", name: "Pile de cartons", category: "Cartons", icon: "square.stack.3d.up.fill", w: 12, h: 8, height: 12, r: 0.72, g: 0.55, b: 0.35),
+        .init(type: "palletload", name: "Palette de cartons filmée", category: "Cartons", icon: "shippingbox.and.arrow.backward.fill", w: 12, h: 8, height: 14.4, r: 0.68, g: 0.52, b: 0.34),
         // Atelier
         .init(type: "bench", name: "Établi", category: "Atelier", icon: "hammer.fill", w: 20, h: 8, height: 9, r: 0.55, g: 0.42, b: 0.30),
         .init(type: "table", name: "Table", category: "Atelier", icon: "table.furniture.fill", w: 16, h: 8, height: 7.4, r: 0.60, g: 0.45, b: 0.30),
@@ -56,5 +62,5 @@ enum Furniture {
     static func kinds(in category: String) -> [FurnitureKind] { all.filter { $0.category == category } }
 
     /// Éléments pleins que le calcul d'itinéraire doit contourner.
-    static let solid: Set<String> = ["rack", "wall", "bench", "cabinet", "shelving", "locker", "machine", "compressor", "electrical", "pillar", "table", "desk", "barrier", "bin"]
+    static let solid: Set<String> = ["rack", "wall", "bench", "cabinet", "shelving", "locker", "machine", "compressor", "electrical", "pillar", "table", "desk", "barrier", "bin", "cartonstack", "palletload", "drum"]
 }
