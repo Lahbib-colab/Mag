@@ -198,7 +198,7 @@ struct PlanTabView: View {
     @State private var askRackSize = false
     @Environment(\.verticalSizeClass) private var vSize
     private var land: Bool { vSize == .compact }
-    private var full3D: Bool { nav.planMode == .d3 }        // carte 3D bord à bord, commandes posées dessus
+    @State private var arFrom2D = false        // AR ouverte depuis le plan 2D : on y revient en la quittant
     private var modePicker: some View {
         Picker("Mode", selection: $nav.planMode) {
             Text("2D").tag(PlanMode.d2)
@@ -207,20 +207,13 @@ struct PlanTabView: View {
     }
     var body: some View {
         NavigationStack {
-            // Paysage : le plan prend toute la place.
-            let stack = land ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: nav.hideChrome ? 0 : 12))
-            stack {
-                if !nav.hideChrome && !land && !full3D { modePicker.frame(maxWidth: 240).padding(.top, 4) }
-                Group {
-                    if nav.planMode == .d2 { Plan2DView() } else { Plan3DView() }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !nav.hideChrome && !land && !full3D { NavPanel() }      // en paysage, le guidage est posé sur le plan
+            // 2D et 3D partagent ce conteneur plein écran : la carte va bord à bord, les commandes sont posées dessus.
+            Group {
+                if nav.planMode == .d2 { Plan2DView(openAR: { arFrom2D = true; nav.planMode = .d3 }) } else { Plan3DView(arFrom2D: $arFrom2D) }
             }
-            // Espace réservé explicitement sous la barre flottante : rien ne passe dessous.
-            .padding(.bottom, nav.hideChrome || land || full3D ? 0 : nav.barHeight + 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
-                if full3D && !land && !nav.hideChrome {
+                if !land && !nav.hideChrome {
                     HStack(spacing: 8) {
                         modePicker.frame(width: 104).padding(5).glass(20)
                         if store.floors.count > 1 { FloorPicker().padding(.vertical, 4).glass(22) }
@@ -228,7 +221,7 @@ struct PlanTabView: View {
                     .padding(.leading, 12).padding(.trailing, 72).padding(.top, 6)
                 }
             }
-            .toolbarBackground(full3D ? .hidden : .automatic, for: .navigationBar)
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar(nav.hideChrome ? .hidden : .visible, for: .navigationBar)
             .background(AppBackground())
             .toolbar {

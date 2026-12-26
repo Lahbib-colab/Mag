@@ -82,9 +82,9 @@ struct Plan3DView: View {
     @State private var hudExpanded = false
     @State private var scrubbing = false
     @State private var hudStamp = UUID()
-    @State private var ar = false               // guidage en réalité augmentée
+    @State private var ar: Bool                 // guidage en réalité augmentée
+    @Binding private var arFrom2D: Bool         // ouverte depuis le plan 2D
     @State private var arNeedsRoute = false
-    @State private var guideFull = false        // guidage déplié (schéma du rack, étapes)
 
     /// La pièce visée par l'itinéraire / « Voir » : son libellé commence par son emplacement.
     private func isTarget(_ it: BinEntry, zone: Zone) -> Bool {
@@ -122,12 +122,21 @@ struct Plan3DView: View {
         return out
     }
 
+    init(arFrom2D: Binding<Bool> = .constant(false)) {
+        _arFrom2D = arFrom2D
+        _ar = State(initialValue: arFrom2D.wrappedValue)
+    }
+
     // Découpé en étapes : au-delà, le compilateur renonce à vérifier l'expression.
     var body: some View {
         withSheets
             .onAppear { let k = ProcessInfo.processInfo.environment["CAP_CAM"]; if k != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { if k == "imm" { startImmersion() } else if k == "ar" { ar = true } else { face = false } } } }
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false; ar = false } }
-            .onChange(of: ar) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v } }
+            .onAppear { if ar { nav.immersive = true } }
+            .onChange(of: ar) { _, v in
+                withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }
+                if !v && arFrom2D { arFrom2D = false; nav.planMode = .d2 }
+            }
             .alert("Aucun itinéraire", isPresented: $arNeedsRoute) { Button("OK", role: .cancel) {} } message: { Text("Lancez d'abord un itinéraire vers une pièce ou un rack : la réalité augmentée affichera son tracé.") }
             .onChange(of: targetKey) { _, _ in face = true }
             .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
@@ -222,26 +231,15 @@ struct Plan3DView: View {
     /// Bandes couvertes par les commandes : le cadrage du rack se fait dans l'espace libre entre les deux.
     private func sceneInsets(_ safe: EdgeInsets) -> (top: CGFloat, bottom: CGFloat) {
         if imm { return (safe.top + 66, safe.bottom) }
-        return (safe.top + (land ? 0 : 54), safe.bottom + (land ? 74 : nav.barHeight + 84))
+        return PlanHUD.insets(safe: safe, landscape: land, barHeight: nav.barHeight)
     }
 
     /// Guidage posé sur la carte : une barre compacte, qu'un toucher déplie.
-    @ViewBuilder private var floatingGuide: some View {
-        Group {
-            if nav.highlightZoneId == nil && nav.legs.isEmpty && !nav.tourActive {
-                if !land {
-                    Text(settings.free3D ? "1 doigt : tourner · 2 doigts : déplacer · pincer : zoom" : "Glisser : déplacer · pincer : zoom · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
-                        .padding(.vertical, 7).padding(.horizontal, 12).glass(16).allowsHitTesting(false)
-                }
-            } else if guideFull && !land {
-                NavPanel().contentShape(Rectangle()).onTapGesture { withAnimation(.snappy) { guideFull = false } }
-            } else {
-                NavPanel(compact: true).padding(.horizontal, 12)
-                    .contentShape(Rectangle()).onTapGesture { if !land { Haptics.tick(); withAnimation(.snappy) { guideFull = true } } }
-                    .padding(.bottom, land ? 0 : -10)
-            }
+    private var floatingGuide: some View {
+        FloatingGuide {
+            Text(settings.free3D ? "1 doigt : tourner · 2 doigts : déplacer · pincer : zoom" : "Glisser : déplacer · pincer : zoom · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
+                .padding(.vertical, 7).padding(.horizontal, 12).glass(16).allowsHitTesting(false)
         }
-        .padding(.bottom, land ? 0 : nav.barHeight + 8)
     }
 
     private func startAR(hasRoute: Bool) {
@@ -1257,6 +1255,8 @@ struct SceneBuilder {
     private static var labelCache: [String: UIImage] = [:]
 
     /// Étiquette du bac : « CODE ARTICLE », code-barres Code 128 lisible, code en gros.
+    /// Un seul contexte, sans carte graphique : dessiner les codes-barres ne fait plus attendre l'affichage.
+    private static let barcodeContext = CIContext(options: [.useSoftwareRenderer: true])
     static func labelImage(_ code: String, extra: Int = 0, loc: String = "") -> UIImage {
         let key = "\(code)|\(extra)|\(loc)"
         if let i = labelCache[key] { return i }
@@ -1264,7 +1264,7 @@ struct SceneBuilder {
         var bars: UIImage?
         if let data = code.data(using: .ascii), let f = CIFilter(name: "CICode128BarcodeGenerator") {
             f.setValue(data, forKey: "inputMessage"); f.setValue(0, forKey: "inputQuietSpace")
-            if let o = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 4, y: 4)), let cg = CIContext().createCGImage(o, from: o.extent) { bars = UIImage(cgImage: cg) }
+            if let o = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 4, y: 4)), let cg = barcodeContext.createCGImage(o, from: o.extent) { bars = UIImage(cgImage: cg) }
         }
         let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1
         let img = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: fmt).image { ctx in
