@@ -82,6 +82,9 @@ struct Plan3DView: View {
     @State private var hudExpanded = false
     @State private var scrubbing = false
     @State private var hudStamp = UUID()
+    @State private var ar = false               // guidage en réalité augmentée
+    @State private var arNeedsRoute = false
+    @State private var guideFull = false        // guidage déplié (schéma du rack, étapes)
 
     /// La pièce visée par l'itinéraire / « Voir » : son libellé commence par son emplacement.
     private func isTarget(_ it: BinEntry, zone: Zone) -> Bool {
@@ -121,9 +124,9 @@ struct Plan3DView: View {
 
     var body: some View {
         Group {
-            VStack(spacing: imm ? 0 : 12) {
-                if !imm && !land { FloorPicker() }
+            GeometryReader { geo in
                 if let floor = store.activeFloor {
+                    if ar { arScreen(floor) } else {
                     ZStack(alignment: .topTrailing) {
                         SceneContainer(floor: floor,
                                        counts: Dictionary(floor.zones.filter { $0.isRack }.map { ($0.id, store.counts(forRack: $0.id)) }, uniquingKeysWith: { a, _ in a }),
@@ -145,25 +148,21 @@ struct Plan3DView: View {
                                        editMode: edit3D, selectedId: editSel, gridStep: gridStep3D,
                                        onEditTap: { editSel = $0 },
                                        onMoveCommit: { id, x, y in commitMove(id, x: x, y: y) },
-                                       face: facing, landscape: land)
+                                       face: facing, landscape: land, insets: sceneInsets(geo.safeAreaInsets))
+                            .ignoresSafeArea()
                             .id(floor.id)
                         if !imm && !edit3D { controls(hasRoute: !nav.legs.filter { $0.floorId == floor.id }.isEmpty) }
                     }
                     .overlay(alignment: .topLeading) { if land && !imm && !edit3D { FloorPicker().frame(maxWidth: 340).padding(.top, 10) } }
-                    .overlay(alignment: .bottom) { if land && !imm && !edit3D { NavPanel(compact: true) } }
+                    .overlay(alignment: .bottom) { if !imm && !edit3D { floatingGuide } }
                     .overlay { if imm { Color.clear.contentShape(Rectangle()).onTapGesture { withAnimation(.snappy) { hudExpanded.toggle() }; hudStamp = UUID() } } }
                     .overlay(alignment: .top) { if imm { immHUD(legs: nav.legs.filter { $0.floorId == floor.id }).transition(.move(edge: .top).combined(with: .opacity)) } }
-                    .overlay(alignment: .bottom) { if edit3D && !imm { editBar3D(floor).frame(maxWidth: 620) } }
-                    .clipShape(RoundedRectangle(cornerRadius: imm ? 0 : Theme.cardRadius, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: imm ? 0 : Theme.cardRadius, style: .continuous).strokeBorder(imm ? Color.clear : Theme.hairline, lineWidth: 1))
-                    .padding(.horizontal, imm ? 0 : Theme.margin)
+                    .overlay(alignment: .bottom) { if edit3D && !imm { editBar3D(floor).frame(maxWidth: 620).padding(.bottom, land ? 0 : nav.barHeight + 6) } }
                     .animation(.snappy(duration: 0.35), value: imm)
+                    }
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "cube", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
-                }
-                if nav.highlightLabel == nil && !imm && !edit3D && !land {
-                    Text(settings.free3D ? "1 doigt : tourner · 2 doigts : déplacer · pincer : zoom · double-tap : cadrer" : "Glisser : déplacer · pincer : zoom · ↺ ↻ : pivoter de 90° · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.vertical, 10).padding(.horizontal, 14).glass(18).padding(.horizontal, Theme.margin).padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .navigationTitle("Plan 3D")
@@ -183,15 +182,61 @@ struct Plan3DView: View {
             .sheet(isPresented: $showSettings) { SettingsView() }
             .fullScreenCover(item: $photo) { PathTraceSheet(capture: $0) }
             .sheet(item: $snapshotImage) { ActivitySheet(items: [$0.image]) }
-            .onAppear { let k = ProcessInfo.processInfo.environment["CAP_CAM"]; if k != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { if k == "imm" { startImmersion() } else { face = false } } } }
+<<<<<<< HEAD
+            .onAppear { let k = ProcessInfo.processInfo.environment["CAP_CAM"]; if k != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { if k == "imm" { startImmersion() } else if k == "ar" { ar = true } else { face = false } } } }
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false } }
+=======
+            .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false; ar = false } }
+            .onChange(of: ar) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v } }
+            .alert("Aucun itinéraire", isPresented: $arNeedsRoute) { Button("OK", role: .cancel) {} } message: { Text("Lancez d'abord un itinéraire vers une pièce ou un rack : la réalité augmentée affichera son tracé.") }
+>>>>>>> main
             .onChange(of: "\(nav.highlightZoneId ?? "")|\(nav.highlightLevelId ?? "")|\(nav.highlightLabel ?? "")") { _, _ in face = true }
             .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
-            .onChange(of: nav.current) { _, _ in if imm { imm = false } }
+            .onChange(of: nav.current) { _, _ in if imm { imm = false }; if ar { ar = false } }
             .onDisappear { if nav.immersive { nav.immersive = false } }
             .task(id: hudStamp) { try? await Task.sleep(nanoseconds: 5_000_000_000); if !scrubbing && hudExpanded { withAnimation(.snappy) { hudExpanded = false } } }
             .onChange(of: store.activeFloor?.id) { _, _ in imm = false }
         }
+    }
+
+    // MARK: Plein écran et réalité augmentée
+    /// Bandes couvertes par les commandes : le cadrage du rack se fait dans l'espace libre entre les deux.
+    private func sceneInsets(_ safe: EdgeInsets) -> (top: CGFloat, bottom: CGFloat) {
+        if imm { return (safe.top + 66, safe.bottom) }
+        return (safe.top + (land ? 0 : 54), safe.bottom + (land ? 74 : nav.barHeight + 84))
+    }
+
+    /// Guidage posé sur la carte : une barre compacte, qu'un toucher déplie.
+    @ViewBuilder private var floatingGuide: some View {
+        Group {
+            if nav.highlightZoneId == nil && nav.legs.isEmpty && !nav.tourActive {
+                if !land {
+                    Text(settings.free3D ? "1 doigt : tourner · 2 doigts : déplacer · pincer : zoom" : "Glisser : déplacer · pincer : zoom · double-tap : cadrer").font(.caption2).foregroundStyle(.secondary)
+                        .padding(.vertical, 7).padding(.horizontal, 12).glass(16).allowsHitTesting(false)
+                }
+            } else if guideFull && !land {
+                NavPanel().contentShape(Rectangle()).onTapGesture { withAnimation(.snappy) { guideFull = false } }
+            } else {
+                NavPanel(compact: true).padding(.horizontal, 12)
+                    .contentShape(Rectangle()).onTapGesture { if !land { Haptics.tick(); withAnimation(.snappy) { guideFull = true } } }
+                    .padding(.bottom, land ? 0 : -10)
+            }
+        }
+        .padding(.bottom, land ? 0 : nav.barHeight + 8)
+    }
+
+    private func startAR(hasRoute: Bool) {
+        if hasRoute { ar = true } else { arNeedsRoute = true }
+    }
+
+    private func arScreen(_ floor: Floor) -> some View {
+        let i = nav.legs.firstIndex { $0.floorId == floor.id } ?? 0
+        let leg = nav.legs.indices.contains(i) ? nav.legs[i] : nil
+        let last = i >= nav.legs.count - 1
+        let data = ARPlanData(floorId: floor.id, metres: Float(max(0.1, settings.unitCm) / 100), points: leg?.points ?? [], legTitle: leg?.title ?? "", racks: floor.zones.filter { $0.isRack },
+                              target: floor.zones.first { $0.id == nav.highlightZoneId }, levelId: nav.highlightLevelId, label: nav.highlightLabel ?? "Destination", isLastLeg: last)
+        return ARGuideScreen(data: data, step: { d in currentStep(legs: leg.map { [$0] } ?? [], dist: d) },
+                             nextFloor: last ? nil : { store.activeFloorId = nav.legs[i + 1].floorId }, close: { ar = false })
     }
 
     // MARK: Édition en 3D
@@ -439,12 +484,10 @@ struct Plan3DView: View {
     private func controls(hasRoute: Bool) -> some View {
         let stack = land ? AnyLayout(HStackLayout(alignment: .top, spacing: 10)) : AnyLayout(VStackLayout(alignment: .trailing, spacing: 12))
         return stack {
-            if hasRoute || targetIsRack {
-                ControlCluster {
-                    if hasRoute { ClusterButton(icon: "figure.walk", label: "Immersion dans l'itinéraire", tint: Theme.route) { startImmersion() } }
-                    if hasRoute && targetIsRack { ClusterDivider() }
-                    if targetIsRack { ClusterButton(icon: face ? "map" : "viewfinder", label: face ? "Vue d'ensemble" : "Face au rack", tint: Color.cyan) { face.toggle() } }
-                }
+            ControlCluster {
+                ClusterButton(icon: "arkit", label: "Réalité augmentée", tint: Theme.accent) { startAR(hasRoute: hasRoute) }
+                if hasRoute { ClusterDivider(); ClusterButton(icon: "figure.walk", label: "Immersion dans l'itinéraire", tint: Theme.route) { startImmersion() } }
+                if targetIsRack { ClusterDivider(); ClusterButton(icon: face ? "map" : "viewfinder", label: face ? "Vue d'ensemble" : "Face au rack", tint: Color.cyan) { face.toggle() } }
             }
             if !facing { ControlCluster {
                 ClusterButton(icon: "rotate.left", label: "Pivoter à gauche de 90°") { command = CameraCommand(kind: .rotL) }
@@ -519,6 +562,7 @@ struct SceneContainer: UIViewRepresentable {
     var onMoveCommit: (String, Double, Double) -> Void = { _, _, _ in }
     var face = false
     var landscape = false
+    var insets: (top: CGFloat, bottom: CGFloat) = (0, 0)
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -541,6 +585,7 @@ struct SceneContainer: UIViewRepresentable {
         co.editMode = editMode; co.gridStep = gridStep; co.selectedId = selectedId
         co.autoOrbit = autoOrbit; co.freeOrbit = freeOrbit; co.ortho = ortho
         co.face = face && highlight != nil; co.landscape = landscape; co.faceId = highlight; co.faceLevel = highlightLevel
+        co.insets = insets
         co.rebuild(floor: floor, counts: counts, cartons: cartons, highlight: highlight, level: highlightLevel, label: highlightLabel, legs: legs, opts: opts, resetCamera: true)
         co.signature = signature()
         co.lastHighlight = highlight
@@ -561,6 +606,8 @@ struct SceneContainer: UIViewRepresentable {
         let faceChanged = co.face != wantFace, targetChanged = co.faceId != highlight || co.faceLevel != highlightLevel
         co.face = wantFace; co.landscape = landscape; co.faceId = highlight; co.faceLevel = highlightLevel
         if co.immChase != immChase { co.immChase = immChase }
+        let insetsChanged = abs(co.insets.top - insets.top) > 1 || abs(co.insets.bottom - insets.bottom) > 1
+        co.insets = insets
         if immersive != co.imm {
             if immersive {
                 let b = $immProgress
@@ -580,7 +627,7 @@ struct SceneContainer: UIViewRepresentable {
             co.lastHighlight = highlight
             if let h = highlight, !wantFace { co.focus(zoneId: h) }
         }
-        if !co.imm, faceChanged || (wantFace && targetChanged) {
+        if !co.imm, faceChanged || (wantFace && (targetChanged || insetsChanged)) {
             co.isolate(wantFace)
             if wantFace { co.frameFace() } else if highlight != nil { co.overview() }
         }
@@ -638,6 +685,7 @@ struct SceneContainer: UIViewRepresentable {
         private var floorSpan: Float = 400
         // Face au rack
         var face = false
+        var insets: (top: CGFloat, bottom: CGFloat) = (0, 0)
         var landscape = false
         var faceId: String?
         var faceLevel: String?
@@ -1000,14 +1048,15 @@ struct SceneContainer: UIViewRepresentable {
             }
             let L = Float(max(z.w, z.h)), depth = Float(min(z.w, z.h)), H = heights[id] ?? 32, n = Float(max(1, z.levels.count))
             let vw = Float(max(1, viewSize.width)), vh = Float(max(1, viewSize.height))
-            let side: Float = imm ? 0 : (landscape ? 0 : 66), low: Float = landscape && !imm ? 74 : 0      // place prise par les commandes
+            let side: Float = imm || landscape ? 0 : 66                                   // boutons de droite
+            let top = Float(insets.top), low = Float(insets.bottom), free = max(80, vh - top - low)      // espace libre entre les commandes
             // unités visibles : largeur utile = rack + marge, et au moins deux étagères en hauteur
-            let upp = max(L * 1.06 / max(1, vw - side), (H - 3) / n * 2.1 / max(1, vh - low))
-            let visH = upp * vh
+            let upp = max(L * 1.06 / max(1, vw - side), (H - 3) / n * 2.1 / free)
+            let visH = upp * vh, room = upp * free
             let idx = Float(z.levels.firstIndex { $0.id == faceLevel } ?? 0)
-            let cy = 3 + (idx + 0.42) * (H - 3) / n - upp * low / 2
-            let lo = visH / 2 - 2.5 - upp * low, hi = H + 2 - visH / 2
-            let y = lo > hi ? (H - upp * low) / 2 : min(hi, max(lo, cy))
+            let lo = room / 2 - 2.5, hi = H + 2 - room / 2
+            let mid = lo > hi ? H / 2 : min(hi, max(lo, 3 + (idx + 0.42) * (H - 3) / n))
+            let y = mid + upp * (top - low) / 2
             let shift = upp * side / 2
             let t = SCNVector3(c.x + sin(ny) * depth / 2 + cos(ny) * shift, y, c.z + cos(ny) * depth / 2 - sin(ny) * shift)
             return (t, ny, visH / 2 / tan(22.5 * .pi / 180))
