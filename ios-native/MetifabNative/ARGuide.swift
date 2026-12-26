@@ -536,7 +536,7 @@ struct ARGuideScreen: View {
             if model.access == .ok { CapFake(data: data).ignoresSafeArea() }
             if model.access == .ok { hud } else { gate }
         }
-        .onAppear { model.requestAccess() }
+        .onAppear { model.requestAccess(); if ProcessInfo.processInfo.environment["CAP_2D"] == "arclose" { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { close() } } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in if model.access == .denied { model.requestAccess() } }
         .animation(.snappy, value: model.phase)
         .animation(.snappy, value: model.problem)

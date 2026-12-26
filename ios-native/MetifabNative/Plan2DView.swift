@@ -72,6 +72,11 @@ struct Plan2DView: View {
                     ZStack {
                         mapArea(floor, vp).ignoresSafeArea()
                         hud(floor, vp)
+                            .onAppear { let k = ProcessInfo.processInfo.environment["CAP_2D"]; DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                                if k == "focus", let f = store.activeFloor, let z = target(in: f) { focus(on: z, vp) }
+                                if k == "edit" { editMode = true; editSelected = "A02" }
+                                if k == "ar" || k == "arclose" { openAR() }
+                            } }
                     }
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "map", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
