@@ -24,6 +24,7 @@ struct FloorPicker: View {
 enum DragMode { case none, pan, move, resize, resizeTL, resizeTR, resizeBL }
 
 struct Plan2DView: View {
+    var openAR: () -> Void = {}
     @EnvironmentObject var store: Store
     @EnvironmentObject var nav: Nav
     @EnvironmentObject var settings: Settings
@@ -51,6 +52,7 @@ struct Plan2DView: View {
     @State private var showFloors = false
     @State private var showSettings = false
     @State private var showRoom = false
+    @State private var arNeedsRoute = false
     @State private var roomSizeId: String?
     @AppStorage("planShowDims") private var showDims = true
     @Environment(\.verticalSizeClass) private var vSize
@@ -64,19 +66,17 @@ struct Plan2DView: View {
 
     var body: some View {
         Group {
-            // Paysage : outils d'édition à droite du plan, étages posés sur le plan
-            let stack = land ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: 8))
-            stack {
-                if !land { FloorPicker() }
+            GeometryReader { geo in
                 if let floor = store.activeFloor {
-                    mapArea(floor)
-                        .overlay(alignment: .topLeading) { if land { FloorPicker().frame(maxWidth: 340).padding(.top, 10) } }
-                        .overlay(alignment: .bottom) { if land && !editMode { NavPanel(compact: true) } }
+                    let vp = viewport(floor, geo)
+                    ZStack {
+                        mapArea(floor, vp).ignoresSafeArea()
+                        hud(floor, vp)
+                    }
                 } else {
                     ContentUnavailableView("Aucun plan", systemImage: "map", description: Text("Importez votre sauvegarde Metifab ou chargez l'exemple dans les Réglages."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                if editMode { editBar.frame(maxWidth: land ? 330 : .infinity) }
-                if !land { legend }
             }
             .navigationTitle(editMode ? "Édition du plan" : "Plan 2D")
             .navigationBarTitleDisplayMode(.inline)
@@ -88,7 +88,7 @@ struct Plan2DView: View {
                         Button { showFloors = true } label: { Label("Gérer les étages", systemImage: "square.3.layers.3d") }
                         Button { settings.showGrid.toggle() } label: { Label(settings.showGrid ? "Masquer la grille" : "Afficher la grille", systemImage: "grid") }
                         Button { showSettings = true } label: { Label("Réglages", systemImage: "gearshape") }
-                        Button { resetView() } label: { Label("Recentrer", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
+                        Button { resetView() } label: { Label("Plan entier", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
                     } label: { Image(systemName: editMode ? "pencil.circle.fill" : "ellipsis.circle") }
                 }
                 if !nav.legs.isEmpty || nav.highlightZoneId != nil {
@@ -99,6 +99,7 @@ struct Plan2DView: View {
                 ZoneSheet(zoneId: s.text).presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showFloors) { FloorsSheet() }
+            .alert("Aucun itinéraire", isPresented: $arNeedsRoute) { Button("OK", role: .cancel) {} } message: { Text("Lancez d'abord un itinéraire vers une pièce ou un rack : la réalité augmentée affichera son tracé.") }
             .sheet(isPresented: $showRoom) { if let f = store.activeFloor { RoomSizeSheet(floorId: f.id, roomId: roomSizeId).presentationDetents([.medium, .large]) } }
             .sheet(isPresented: $showSettings) { SettingsView() }
             .sheet(item: $editingZone) { e in
@@ -120,66 +121,120 @@ struct Plan2DView: View {
 
     private func resetView() { withAnimation(.spring) { scale = 1; lastScale = 1; offset = .zero; lastOffset = .zero } }
 
-    // MARK: Carte
-    private func mapArea(_ floor: Floor) -> some View {
-        GeometryReader { geo in
-            let dim = floor.dimensions
-            let fit = min(geo.size.width / dim.width, geo.size.height / dim.height) * 0.96
-            let origin = CGPoint(x: (geo.size.width - dim.width * fit) / 2, y: (geo.size.height - dim.height * fit) / 2)
-            let c = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
-            let animating = settings.animateRoute && (!nav.legs.isEmpty || nav.highlightZoneId != nil)
-
-            ZStack(alignment: .bottomLeading) {
-                TimelineView(.animation(minimumInterval: nil, paused: !animating)) { tl in
-                    planCanvas(floor: floor, fit: fit, origin: origin, phase: tl.date.timeIntervalSinceReferenceDate)
-                }
-                .scaleEffect(scale)
-                .offset(offset)
-
-                scaleBar(fit: fit)
-                ControlCluster {
-                    ClusterButton(icon: "plus", label: "Zoom avant") { setScale(scale * 1.4) }
-                    ClusterDivider()
-                    ClusterButton(icon: "minus", label: "Zoom arrière") { setScale(scale / 1.4) }
-                    ClusterDivider()
-                    ClusterButton(icon: "scope", label: "Recentrer") { resetView() }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(14)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .contentShape(Rectangle())
-            .gesture(
-                SimultaneousGesture(
-                    MagnifyGesture().onChanged { scale = min(8, max(0.6, lastScale * $0.magnification)) }.onEnded { _ in lastScale = scale },
-                    DragGesture(minimumDistance: editMode ? 0 : 8)
-                        .onChanged { v in dragChanged(v, floor: floor, fit: fit, origin: origin, c: c) }
-                        .onEnded { _ in lastOffset = offset; dragMode = .none; dragDecided = false; dragZone = nil; guideX = nil; guideY = nil; hostWallId = nil; dragHosted = [] }
-                )
-            )
-            .simultaneousGesture(
-                SpatialTapGesture().onEnded { tap in
-                    if editMode {
-                        let p = toPlan(tap.location, fit: fit, origin: origin, c: c)
-                        editSelected = hit(floor: floor, x: p.x, y: p.y); Haptics.tap()
-                    } else {
-                        let p = toPlan(tap.location, fit: fit, origin: origin, c: c)
-                        selected = hit(floor: floor, x: p.x, y: p.y)
-                    }
-                }
-            )
-        }
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.floor.opacity(0.55)))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
-        .padding(.horizontal, Theme.gap)
+    // MARK: Plein écran et commandes flottantes
+    /// Mêmes bandes que la 3D, plus la rangée de zoom (portrait) ou les outils d'édition.
+    private func viewport(_ floor: Floor, _ geo: GeometryProxy) -> PlanViewport {
+        let safe = geo.safeAreaInsets
+        let hud = PlanHUD.insets(safe: safe, landscape: land, barHeight: nav.barHeight)
+        let edges = EdgeInsets(top: hud.top + (land ? 8 : 0), leading: safe.leading + 12,
+                               bottom: land ? (editMode ? safe.bottom + 12 : hud.bottom) : hud.bottom + (editMode ? 150 : 52),
+                               trailing: safe.trailing + (land ? (editMode ? 346 : 72) : 12))
+        let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
+        return PlanViewport(size: full, insets: edges, plan: floor.dimensions)
     }
 
-    private func setScale(_ s: CGFloat) { withAnimation(.spring(response: 0.3)) { scale = min(8, max(0.6, s)); lastScale = scale } }
+    private func target(in floor: Floor) -> Zone? { floor.zones.first { $0.id == nav.highlightZoneId } }
 
-    private func zoomButton(_ icon: String, _ action: @escaping () -> Void) -> some View {
-        Button { Haptics.tap(); action() } label: {
-            Image(systemName: icon).font(.system(size: 14, weight: .bold)).frame(width: 40, height: 38).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+    private func hud(_ floor: Floor, _ vp: PlanViewport) -> some View {
+        ZStack {
+            if !editMode {
+                HStack(alignment: .top, spacing: 10) {
+                    ControlCluster { ClusterButton(icon: "arkit", label: "Réalité augmentée", tint: Theme.accent) { startAR(floor) } }
+                    if land { ControlCluster { zoomButtons(floor, vp) { ClusterDivider() } } }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(14)
+            }
+            if land {
+                FloorPicker().frame(maxWidth: 340).padding(.top, 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                scaleBar(fit: vp.fit).allowsHitTesting(false).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                if editMode { editBar.frame(width: 340).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 8) }
+                else { FloatingGuide { EmptyView() }.frame(maxHeight: .infinity, alignment: .bottom) }
+            } else {
+                VStack(spacing: 8) {
+                    HStack(alignment: .bottom) {
+                        scaleBar(fit: vp.fit).allowsHitTesting(false)
+                        Spacer(minLength: 0)
+                        HStack(spacing: 0) { zoomButtons(floor, vp) { Divider().frame(height: 20) } }.glass(22)
+                    }
+                    .padding(.horizontal, 12)
+                    if editMode { editBar.padding(.bottom, nav.barHeight + 8) }
+                    else {
+                        if nav.legs.count > 1 { legLinks }
+                        FloatingGuide { legend }
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        }
+        .animation(.snappy(duration: 0.3), value: editMode)
+    }
+
+    /// Zoom, plan entier et cible : les mêmes boutons en rangée (portrait) ou en colonne (paysage).
+    @ViewBuilder private func zoomButtons<D: View>(_ floor: Floor, _ vp: PlanViewport, @ViewBuilder divider: () -> D) -> some View {
+        ClusterButton(icon: "minus", label: "Zoom arrière") { setScale(scale / 1.4, vp) }
+        divider()
+        ClusterButton(icon: "plus", label: "Zoom avant") { setScale(scale * 1.4, vp) }
+        divider()
+        ClusterButton(icon: "arrow.up.left.and.arrow.down.right", label: "Plan entier") { resetView() }
+        if let z = target(in: floor) {
+            divider()
+            ClusterButton(icon: "scope", label: "Cadrer la cible", tint: Theme.highlight) { focus(on: z, vp) }
+        }
+    }
+
+    private func startAR(_ floor: Floor) {
+        if nav.legs.contains(where: { $0.floorId == floor.id }) { openAR() } else { arNeedsRoute = true }
+    }
+
+    /// Zoom sur le rack visé, au milieu de la zone libre.
+    private func focus(on z: Zone, _ vp: PlanViewport) {
+        let s = min(8, max(1.5, min(vp.free.width, vp.free.height) * 0.4 / (CGFloat(max(z.w, z.h)) * vp.fit)))
+        withAnimation(.spring) { scale = s; lastScale = s; offset = vp.offset(centering: z.center, scale: s); lastOffset = offset }
+    }
+
+    // MARK: Carte
+    private func mapArea(_ floor: Floor, _ vp: PlanViewport) -> some View {
+        let fit = vp.fit, origin = vp.origin, c = vp.center
+        let animating = settings.animateRoute && (!nav.legs.isEmpty || nav.highlightZoneId != nil)
+
+        return ZStack {
+            TimelineView(.animation(minimumInterval: nil, paused: !animating)) { tl in
+                planCanvas(floor: floor, fit: fit, origin: origin, phase: tl.date.timeIntervalSinceReferenceDate)
+            }
+            .scaleEffect(scale)
+            .offset(offset)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)      // = vp.size, bord à bord
+        .background(Theme.floor.opacity(0.55))
+        .contentShape(Rectangle())
+        .gesture(
+            SimultaneousGesture(
+                MagnifyGesture().onChanged { scale = min(8, max(0.6, lastScale * $0.magnification)) }.onEnded { _ in lastScale = scale },
+                DragGesture(minimumDistance: editMode ? 0 : 8)
+                    .onChanged { v in dragChanged(v, floor: floor, fit: fit, origin: origin, c: c) }
+                    .onEnded { _ in lastOffset = offset; dragMode = .none; dragDecided = false; dragZone = nil; guideX = nil; guideY = nil; hostWallId = nil; dragHosted = [] }
+            )
+        )
+        .simultaneousGesture(
+            SpatialTapGesture().onEnded { tap in
+                if editMode {
+                    let p = toPlan(tap.location, fit: fit, origin: origin, c: c)
+                    editSelected = hit(floor: floor, x: p.x, y: p.y); Haptics.tap()
+                } else {
+                    let p = toPlan(tap.location, fit: fit, origin: origin, c: c)
+                    selected = hit(floor: floor, x: p.x, y: p.y)
+                }
+            }
+        )
+    }
+
+    /// Zoom des boutons : le milieu de la zone libre reste fixe.
+    private func setScale(_ s: CGFloat, _ vp: PlanViewport) {
+        let n = min(8, max(0.6, s)), k = 1 - n / scale
+        withAnimation(.spring(response: 0.3)) {
+            offset = CGSize(width: offset.width + (vp.focus.x - vp.center.x - offset.width) * k, height: offset.height + (vp.focus.y - vp.center.y - offset.height) * k)
+            scale = n; lastScale = n; lastOffset = offset
+        }
     }
 
     private func scaleBar(fit: CGFloat) -> some View {
@@ -694,6 +749,21 @@ struct Plan2DView: View {
         ctx.draw(Text(dims).font(.system(size: 10 * inv, weight: .semibold)).foregroundStyle(Color.primary), at: tp)
     }
 
+    private static func drawTarget(_ ctx: inout GraphicsContext, name: String, zone z: Zone, at p: CGPoint, fit: CGFloat, inv: CGFloat, below: Bool) {
+        let half = CGFloat(Int(abs(z.rot)) % 180 == 90 ? z.w : z.h) * fit / 2
+        let t = ctx.resolve(Text(name).font(.system(size: 14 * inv, weight: .heavy)).foregroundStyle(.black))
+        let m = t.measure(in: CGSize(width: 400 * inv, height: 60 * inv))
+        let w = m.width + 16 * inv, h = m.height + 7 * inv, dir: CGFloat = below ? 1 : -1
+        let tip = CGPoint(x: p.x, y: p.y + dir * (half + 4 * inv))
+        let box = CGRect(x: p.x - w / 2, y: tip.y + (below ? 7 * inv : -7 * inv - h), width: w, height: h)
+        var arrow = Path()
+        arrow.move(to: tip); arrow.addLine(to: CGPoint(x: p.x - 6 * inv, y: tip.y + dir * 8 * inv)); arrow.addLine(to: CGPoint(x: p.x + 6 * inv, y: tip.y + dir * 8 * inv)); arrow.closeSubpath()
+        let pill = Path(roundedRect: box, cornerRadius: 8 * inv)
+        ctx.stroke(pill, with: .color(.white), lineWidth: 3 * inv)
+        ctx.fill(arrow, with: .color(Theme.highlight)); ctx.fill(pill, with: .color(Theme.highlight))
+        ctx.draw(t, at: CGPoint(x: box.midX, y: box.midY))
+    }
+
     private static func drawRoomLabel(_ c: inout GraphicsContext, rect: CGRect, text: String) {
         guard rect.width > 50 else { return }
         let t = c.resolve(Text(text).font(.system(size: 11, weight: .semibold)).foregroundColor(Color.primary.opacity(0.55)))
@@ -832,24 +902,24 @@ struct Plan2DView: View {
     }
 
     // MARK: Légende
-    private var legend: some View {
+    /// Trajet multi-étages : accès direct à chaque tronçon.
+    private var legLinks: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if nav.legs.count > 1 {
-                // Trajet multi-étages : accès direct à chaque tronçon
-                ForEach(nav.legs) { leg in
-                    Button { store.activeFloorId = leg.floorId } label: {
-                        Text("• " + leg.title).font(.caption).foregroundStyle(leg.floorId == store.activeFloorId ? Theme.route : .secondary).multilineTextAlignment(.leading)
-                    }
+            ForEach(nav.legs) { leg in
+                Button { store.activeFloorId = leg.floorId } label: {
+                    Text("• " + leg.title).font(.caption).foregroundStyle(leg.floorId == store.activeFloorId ? Theme.route : .secondary).multilineTextAlignment(.leading)
                 }
-            } else if nav.legs.isEmpty && !editMode {
-                HStack(spacing: 12) {
-                    dot(Color(red: 0.25, green: 0.50, blue: 0.95), "À récupérer"); dot(Color(red: 0.85, green: 0.55, blue: 0.15), "Stock faible"); dot(Color(red: 0.20, green: 0.62, blue: 0.40), "Récupéré")
-                }.font(.caption2)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, nav.legs.count > 1 || (nav.legs.isEmpty && !editMode) ? 10 : 0)
-        .glass(16).padding(.horizontal, Theme.gap).padding(.bottom, 4)
-        .opacity(nav.legs.count > 1 || (nav.legs.isEmpty && !editMode) ? 1 : 0).frame(height: nav.legs.count > 1 || (nav.legs.isEmpty && !editMode) ? nil : 0)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 8)
+        .glass(16).padding(.horizontal, 12)
+    }
+
+    private var legend: some View {
+        HStack(spacing: 12) {
+            dot(Color(red: 0.25, green: 0.50, blue: 0.95), "À récupérer"); dot(Color(red: 0.85, green: 0.55, blue: 0.15), "Stock faible"); dot(Color(red: 0.20, green: 0.62, blue: 0.40), "Récupéré")
+        }
+        .font(.caption2).padding(.vertical, 7).padding(.horizontal, 12).glass(16).allowsHitTesting(false)
     }
     private func dot(_ c: Color, _ t: String) -> some View { HStack(spacing: 4) { Circle().fill(c).frame(width: 8, height: 8); Text(t).foregroundStyle(.secondary) } }
 
@@ -1031,6 +1101,11 @@ struct Plan2DView: View {
                         if fs >= 5 { c.draw(t, at: CGPoint(x: rect.midX, y: icon ? rect.midY + s / 2 + 1 : rect.midY)) }
                     }
                 }
+            }
+
+            // Nom de la cible : pastille à fort contraste, de taille constante quel que soit le zoom
+            if !editMode, let id = hl, let z = floor.zones.first(where: { $0.id == id }) {
+                Self.drawTarget(&ctx, name: z.levels.first(where: { $0.id == hlLevel })?.label ?? z.label, zone: z, at: P(z.x + z.w / 2, z.y + z.h / 2), fit: fit, inv: 1 / max(0.2, scale), below: P(0, z.y).y < 60)
             }
 
             // Repères d'alignement
