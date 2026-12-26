@@ -20,10 +20,9 @@ jobs:
           xcrun simctl bootstatus $UD -b >/dev/null
           APP=$(find /tmp/dd/Build/Products -name "*.app" | head -1); ID=$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist")
           xcrun simctl install $UD "$APP"
-          shot(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; xcrun simctl ui $UD appearance $1; SIMCTL_CHILD_CAP=1 SIMCTL_CHILD_CAP_PAGE=$3 SIMCTL_CHILD_CAP_QUERY="$4" xcrun simctl launch $UD $ID >/dev/null; sleep ${5:-5}; xcrun simctl io $UD screenshot /tmp/$2.png >/dev/null 2>&1; sips -Z 1100 -s format jpeg -s formatOptions 55 /tmp/$2.png --out /tmp/$2.jpg >/dev/null; echo "@@$2 $(base64 -i /tmp/$2.jpg | tr -d '\n')"; }
-          shot dark edition edition "" 15
-          for p in memo pc odoo; do shot dark $p $p; done
-          tab(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; SIMCTL_CHILD_CAP_TAB=$2 SIMCTL_CHILD_CAP_3D=$3 xcrun simctl launch $UD $ID >/dev/null; sleep ${4:-7}; xcrun simctl io $UD screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1100 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "@@$1 $(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
+          shot(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; xcrun simctl ui $UD appearance $1; SIMCTL_CHILD_CAP=1 SIMCTL_CHILD_CAP_PAGE=$3 SIMCTL_CHILD_CAP_QUERY="$4" xcrun simctl launch $UD $ID >/dev/null; sleep ${5:-5}; xcrun simctl io $UD screenshot /tmp/$2.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$2.png --out /tmp/$2.jpg >/dev/null; echo "@@$2 $(base64 -i /tmp/$2.jpg | tr -d '\n')"; }
+          tab(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; SIMCTL_CHILD_CAP_TAB=$2 SIMCTL_CHILD_CAP_3D=$3 xcrun simctl launch $UD $ID >/dev/null; sleep ${4:-7}; xcrun simctl io $UD screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "@@$1 $(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
           xcrun simctl ui $UD appearance dark
-          tab p2 3 0 25; tab home 0 0 10; tab tour 4 0 10; tab scan 1 0 10
-          xcrun simctl ui $UD appearance light; tab p2L 3 0 20
+          export SIMCTL_CHILD_CAP_ROUTE=1
+          SIMCTL_CHILD_CAP_CAM=front tab front 3 1 35
+          SIMCTL_CHILD_CAP_CAM=focus tab focus 3 1 25

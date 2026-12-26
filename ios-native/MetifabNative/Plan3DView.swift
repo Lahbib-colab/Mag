@@ -169,6 +169,7 @@ struct Plan3DView: View {
             .sheet(isPresented: $showSettings) { SettingsView() }
             .fullScreenCover(item: $photo) { PathTraceSheet(capture: $0) }
             .sheet(item: $snapshotImage) { ActivitySheet(items: [$0.image]) }
+            .onAppear { let k = ProcessInfo.processInfo.environment["CAP_CAM"]; if k != nil { DispatchQueue.main.asyncAfter(deadline: .now() + 8) { command = CameraCommand(kind: k == "front" ? .shelfFront : .focus) } } }
             .onChange(of: nav.legs.count) { _, n in if n == 0 { imm = false } }
             .onChange(of: imm) { _, v in withAnimation(.snappy(duration: 0.35)) { nav.immersive = v }; hudExpanded = false }
             .onChange(of: nav.current) { _, _ in if imm { imm = false } }
