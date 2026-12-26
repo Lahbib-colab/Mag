@@ -198,7 +198,7 @@ struct PlanTabView: View {
     @State private var askRackSize = false
     @Environment(\.verticalSizeClass) private var vSize
     private var land: Bool { vSize == .compact }
-    @State private var arFrom2D = false        // AR ouverte depuis le plan 2D : on y revient en la quittant
+    @State private var startInAR = false       // AR demandée depuis le plan 2D : la vue 3D s'ouvre directement dedans
     private var modePicker: some View {
         Picker("Mode", selection: $nav.planMode) {
             Text("2D").tag(PlanMode.d2)
@@ -209,7 +209,7 @@ struct PlanTabView: View {
         NavigationStack {
             // 2D et 3D partagent ce conteneur plein écran : la carte va bord à bord, les commandes sont posées dessus.
             Group {
-                if nav.planMode == .d2 { Plan2DView(openAR: { arFrom2D = true; nav.planMode = .d3 }) } else { Plan3DView(arFrom2D: $arFrom2D) }
+                if nav.planMode == .d2 { Plan2DView(openAR: { startInAR = true; nav.planMode = .d3 }) } else { Plan3DView(startInAR: $startInAR) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .topLeading) {

@@ -131,7 +131,8 @@ struct Plan2DView: View {
     private func viewport(_ floor: Floor, _ geo: GeometryProxy) -> PlanViewport {
         let safe = geo.safeAreaInsets
         let hud = PlanHUD.insets(safe: safe, landscape: land, barHeight: nav.barHeight)
-        let edges = EdgeInsets(top: hud.top + (land ? 8 : 0), leading: safe.leading + 12,
+        let floorsShown = land && store.floors.count > 1          // paysage : les étages gardent leur place, sans couvrir le plan
+        let edges = EdgeInsets(top: hud.top + (land ? 8 : 0) + (floorsShown && editMode ? 46 : 0), leading: safe.leading + (floorsShown && !editMode ? 206 : 12),
                                bottom: land ? (editMode ? safe.bottom + 12 : hud.bottom) : hud.bottom + (editMode ? 150 : 52),
                                trailing: safe.trailing + (land ? (editMode ? 346 : 72) : 12))
         let full = CGSize(width: geo.size.width + safe.leading + safe.trailing, height: geo.size.height + safe.top + safe.bottom)
@@ -150,7 +151,7 @@ struct Plan2DView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(14)
             }
             if land {
-                FloorPicker().frame(maxWidth: 340).padding(.top, 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                FloorPicker().frame(maxWidth: editMode ? 340 : 200).padding(.top, 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 scaleBar(fit: vp.fit).allowsHitTesting(false).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 if editMode { editBar.frame(width: 340).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.top, 8) }
                 else { FloatingGuide { EmptyView() }.frame(maxHeight: .infinity, alignment: .bottom) }
@@ -193,7 +194,7 @@ struct Plan2DView: View {
 
     /// Zoom sur le rack visé, au milieu de la zone libre.
     private func focus(on z: Zone, _ vp: PlanViewport) {
-        let s = min(8, max(1.5, min(vp.free.width, vp.free.height) * 0.4 / (CGFloat(max(z.w, z.h)) * vp.fit)))
+        let s = min(4, max(1.5, min(vp.free.width, vp.free.height) * 0.3 / (CGFloat(max(z.w, z.h)) * vp.fit)))
         withAnimation(.spring) { scale = s; lastScale = s; offset = vp.offset(centering: z.center, scale: s); lastOffset = offset }
     }
 
@@ -203,11 +204,11 @@ struct Plan2DView: View {
         let animating = settings.animateRoute && (!nav.legs.isEmpty || nav.highlightZoneId != nil)
 
         return ZStack {
-            TimelineView(.animation(minimumInterval: nil, paused: !animating)) { tl in
-                planCanvas(floor: floor, fit: fit, origin: origin, phase: tl.date.timeIntervalSinceReferenceDate)
+            ZoomPan(scale: scale, offset: offset) { s, o in
+                TimelineView(.animation(minimumInterval: nil, paused: !animating)) { tl in
+                    planCanvas(floor: floor, fit: fit, origin: origin, center: c, scale: s, offset: o, phase: tl.date.timeIntervalSinceReferenceDate)
+                }
             }
-            .scaleEffect(scale)
-            .offset(offset)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)      // = vp.size, bord à bord
         .background(Theme.floor.opacity(0.55))
@@ -929,7 +930,7 @@ struct Plan2DView: View {
     private func dot(_ c: Color, _ t: String) -> some View { HStack(spacing: 4) { Circle().fill(c).frame(width: 8, height: 8); Text(t).foregroundStyle(.secondary) } }
 
     // MARK: Dessin
-    private func planCanvas(floor: Floor, fit: CGFloat, origin: CGPoint, phase: Double) -> some View {
+    private func planCanvas(floor: Floor, fit: CGFloat, origin: CGPoint, center: CGPoint, scale: CGFloat, offset: CGSize, phase: Double) -> some View {
         let legs = nav.legs.filter { $0.floorId == floor.id }
         let dark = scheme == .dark
         let hl = nav.highlightZoneId
@@ -954,6 +955,10 @@ struct Plan2DView: View {
         let selZone = editSel.flatMap { id in floor.zones.first(where: { $0.id == id }) }
         let collide = selZone.map { Plan2DView.collides($0, in: floor) } ?? false
         return Canvas { ctx, size in
+            // Zoom appliqué au tracé lui-même : traits et textes restent nets à tous les niveaux
+            ctx.translateBy(x: center.x + offset.width, y: center.y + offset.height)
+            ctx.scaleBy(x: scale, y: scale)
+            ctx.translateBy(x: -center.x, y: -center.y)
             func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: origin.x + x * fit, y: origin.y + y * fit) }
             let dim = floor.dimensions
             let floorRect = CGRect(x: origin.x, y: origin.y, width: dim.width * fit, height: dim.height * fit)
