@@ -45,7 +45,7 @@ struct RackElevationView: View {
                 let steel = Color(red: 0.22, green: 0.40, blue: 0.85)
                 ctx.fill(Path(CGRect(x: 0, y: top - 2, width: post, height: usable + 4 + 4)), with: .color(steel))
                 ctx.fill(Path(CGRect(x: size.width - post, y: top - 2, width: post, height: usable + 4 + 4)), with: .color(steel))
-                for i in 0...n {
+                for i in 0..<n {      // pas de lisse au sommet, comme le vrai rack
                     if i < rack.levels.count, rack.levels[i].open { continue }      // étagère démontée
                     let y = top + usable - CGFloat(i) * lh
                     let hot = rack.levels.firstIndex(where: { $0.id == levelId }).map { $0 == i || $0 + 1 == i } ?? false
