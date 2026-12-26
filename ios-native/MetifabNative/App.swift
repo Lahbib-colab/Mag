@@ -19,7 +19,7 @@ struct MetifabNativeApp: App {
                 .environmentObject(odoo)
                 .environmentObject(printer)
                 .environmentObject(link)
-                .onAppear { if let t = ProcessInfo.processInfo.environment["CAP_TAB"], let n = Int(t), let a = AppTab(rawValue: n) { nav.current = a; if ProcessInfo.processInfo.environment["CAP_3D"] == "1" { nav.planMode = .d3 } }; if ProcessInfo.processInfo.environment["CAP_ROUTE"] == "1" { for (i, c) in ["6100027", "6100089", "6100291", "6100500", "6100600", "6100700"].enumerated() { store.addItem(designation: "Pièce \(c)", code: c, loc: i < 4 ? "A02C" : (i == 4 ? "A02D" : "A02B"), qty: 3) }; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if let m = store.match("A02C") { nav.route(to: m, label: "A02C · Pièce 6100089", store: store, tab: .plan3D) } } } }
+                .onAppear { capHook(); if let t = ProcessInfo.processInfo.environment["CAP_TAB"], let n = Int(t), let a = AppTab(rawValue: n) { nav.current = a; if ProcessInfo.processInfo.environment["CAP_3D"] == "1" { nav.planMode = .d3 } }; if ProcessInfo.processInfo.environment["CAP_ROUTE"] == "1" { for (i, c) in ["6100027", "6100089", "6100291", "6100500", "6100600", "6100700"].enumerated() { store.addItem(designation: "Pièce \(c)", code: c, loc: i < 4 ? "A02C" : (i == 4 ? "A02D" : "A02B"), qty: 3) }; DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if let m = store.match("A02C") { nav.route(to: m, label: "A02C · Pièce 6100089", store: store, tab: .plan3D) } } } }
                 .onChange(of: phase) { _, p in if p != .inactive { link.scene(active: p == .active) } }
                 .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accent)
@@ -27,6 +27,21 @@ struct MetifabNativeApp: App {
     }
 }
 
+extension MetifabNativeApp {
+    func capHook() {
+        let e = ProcessInfo.processInfo.environment
+        if e["CAP_LAND"] == "1" { for d in [0.5, 2.0] { DispatchQueue.main.asyncAfter(deadline: .now() + d) {
+            for s in UIApplication.shared.connectedScenes { (s as? UIWindowScene)?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { print("GEO", $0) } }
+        } } }
+        guard let o = e["CAP_OBJ"] else { return }
+        let sets: [String: [(String, Double, Double, Double)]] = [
+            "1": [("carton", 2, 14, 0), ("cartonopen", 11, 14, 0), ("cartonstack", 20, 12, 0), ("pallet", 2, 23, 0), ("palletload", 18, 24, 0), ("drum", 34, 14, 0), ("drum", 34, 21, 0)],
+            "2": [("palletjack", 3, 14, 0), ("forklift", 13, 6, 0), ("cart", 29, 16, 0)]]
+        var zs = [Zone(id: "_p", type: "room", x: 0, y: 0, w: 42, h: 36)]
+        for (i, z) in (sets[o] ?? []).enumerated() { let k = Furniture.kind(z.0)!; zs.append(Zone(id: "o\(i)", label: k.name, type: z.0, x: z.1, y: z.2, w: k.w, h: k.h, rot: z.3)) }
+        store.floors = [Floor(id: "cap", name: "Objets", zones: zs, width: 42, height: 36)]; store.activeFloorId = "cap"
+    }
+}
 enum AppTab: Int { case home, scan, locations, plan, route, plan2D, plan3D }
 enum PlanMode: Int { case d2, d3 }
 

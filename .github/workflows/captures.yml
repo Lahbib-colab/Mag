@@ -23,6 +23,13 @@ jobs:
           shot(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; xcrun simctl ui $UD appearance $1; SIMCTL_CHILD_CAP=1 SIMCTL_CHILD_CAP_PAGE=$3 SIMCTL_CHILD_CAP_QUERY="$4" xcrun simctl launch $UD $ID >/dev/null; sleep ${5:-5}; xcrun simctl io $UD screenshot /tmp/$2.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$2.png --out /tmp/$2.jpg >/dev/null; echo "@@$2 $(base64 -i /tmp/$2.jpg | tr -d '\n')"; }
           tab(){ xcrun simctl terminate $UD $ID 2>/dev/null || true; SIMCTL_CHILD_CAP_TAB=$2 SIMCTL_CHILD_CAP_3D=$3 xcrun simctl launch $UD $ID >/dev/null; sleep ${4:-7}; xcrun simctl io $UD screenshot /tmp/$1.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 55 /tmp/$1.png --out /tmp/$1.jpg >/dev/null; echo "@@$1 $(base64 -i /tmp/$1.jpg | tr -d '\n')"; }
           xcrun simctl ui $UD appearance dark
-          export SIMCTL_CHILD_CAP_ROUTE=1
-          SIMCTL_CHILD_CAP_CAM=front tab front 3 1 35
-          SIMCTL_CHILD_CAP_CAM=focus tab focus 3 1 25
+          SIMCTL_CHILD_CAP_OBJ=1 tab obj1 3 1 30
+          SIMCTL_CHILD_CAP_OBJ=2 tab obj2 3 1 25
+          export SIMCTL_CHILD_CAP_LAND=1
+          tab lhome 0 0 12
+          tab lplan2 3 0 10
+          tab lstock 2 0 10
+          tab ltour 4 0 10
+          SIMCTL_CHILD_CAP_OBJ=2 tab lobj 3 1 25
+          SIMCTL_CHILD_CAP_ROUTE=1 SIMCTL_CHILD_CAP_CAM=front tab lroute 3 1 32
+          tab lscan 1 0 10
