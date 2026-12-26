@@ -3,7 +3,7 @@ run-name: ${{ github.event.head_commit.message || 'Compilation manuelle' }}
 
 on:
   push:
-    paths: ["ios-native/**", "docs/plan-editor.html", "tools/link-test/**", "tools/bin-test/**", ".github/workflows/build-ios-native.yml"]
+    paths: ["ios-native/**", "docs/plan-editor.html", "tools/link-test/**", "tools/bin-test/**", "tools/ar-test/**", ".github/workflows/build-ios-native.yml"]
   workflow_dispatch:
 
 jobs:
@@ -17,6 +17,8 @@ jobs:
           sudo xcode-select -s "$X/Contents/Developer"; xcodebuild -version
       - name: Tester les bacs et le rangement
         run: swiftc -o /tmp/bins ios-native/MetifabNative/{BinMove,Models,Memo}.swift tools/bin-test/main.swift && /tmp/bins
+      - name: Tester le recalage AR
+        run: swiftc -o /tmp/ar ios-native/MetifabNative/ARPlanMath.swift tools/ar-test/main.swift && /tmp/ar
       - name: Tester la connexion PC
         run: tools/link-test/run.sh
       - name: Installer XcodeGen

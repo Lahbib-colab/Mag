@@ -198,6 +198,7 @@ struct PlanTabView: View {
     @State private var askRackSize = false
     @Environment(\.verticalSizeClass) private var vSize
     private var land: Bool { vSize == .compact }
+    private var full3D: Bool { nav.planMode == .d3 }        // carte 3D bord à bord, commandes posées dessus
     private var modePicker: some View {
         Picker("Mode", selection: $nav.planMode) {
             Text("2D").tag(PlanMode.d2)
@@ -209,15 +210,25 @@ struct PlanTabView: View {
             // Paysage : le plan prend toute la place.
             let stack = land ? AnyLayout(HStackLayout(alignment: .top, spacing: 0)) : AnyLayout(VStackLayout(spacing: nav.hideChrome ? 0 : 12))
             stack {
-                if !nav.hideChrome && !land { modePicker.frame(maxWidth: 240).padding(.top, 4) }
+                if !nav.hideChrome && !land && !full3D { modePicker.frame(maxWidth: 240).padding(.top, 4) }
                 Group {
                     if nav.planMode == .d2 { Plan2DView() } else { Plan3DView() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !nav.hideChrome && !land { NavPanel() }      // en paysage, le guidage est posé sur le plan
+                if !nav.hideChrome && !land && !full3D { NavPanel() }      // en paysage, le guidage est posé sur le plan
             }
             // Espace réservé explicitement sous la barre flottante : rien ne passe dessous.
-            .padding(.bottom, nav.hideChrome || land ? 0 : nav.barHeight + 14)
+            .padding(.bottom, nav.hideChrome || land || full3D ? 0 : nav.barHeight + 14)
+            .overlay(alignment: .topLeading) {
+                if full3D && !land && !nav.hideChrome {
+                    HStack(spacing: 8) {
+                        modePicker.frame(width: 104).padding(5).glass(20)
+                        if store.floors.count > 1 { FloorPicker().padding(.vertical, 4).glass(22) }
+                    }
+                    .padding(.leading, 12).padding(.trailing, 72).padding(.top, 6)
+                }
+            }
+            .toolbarBackground(full3D ? .hidden : .automatic, for: .navigationBar)
             .toolbar(nav.hideChrome ? .hidden : .visible, for: .navigationBar)
             .background(AppBackground())
             .toolbar {
