@@ -1314,7 +1314,7 @@ struct SceneBuilder {
     private static let crateFar = decodeMesh(CrateData.farVertices, CrateData.farIndices)
 
     /// Modèle du bac (mm), partagé par tous les bacs ; version légère quand il est petit à l'écran.
-    private func crateGeometry(_ m: SCNMaterial) -> SCNGeometry {
+    func crateGeometry(_ m: SCNMaterial) -> SCNGeometry {
         let far = SceneBuilder.crateFar.copy() as! SCNGeometry; far.materials = [m]
         let g = SceneBuilder.crateNear.copy() as! SCNGeometry; g.materials = [m]
         g.levelsOfDetail = [SCNLevelOfDetail(geometry: far, screenSpaceRadius: 14)]
@@ -1504,6 +1504,11 @@ struct SceneBuilder {
         case "drum": drum(container, zw, zh, height: height)
         case "cabinet": cabinetPro(container, zw, zh, height: height)
         case "cart": platformCart(container, zw, zh, height: height)
+        case "bincart": binCart(container, zw, zh, height: height)
+        case "opencabinet": openCabinet(container, zw, zh, height: height)
+        case "strapped": strappedCartons(container, zw, zh, height: height)
+        case "flatpack": flatCartons(container, zw, zh, height: height)
+        case "stepladder": stepLadder(container, zw, zh, height: height)
         case "carton": cartonBox(container, zw, zh, height: height)
         default:
             if furniture(z.type, container, zw, zh, height: height) { break }

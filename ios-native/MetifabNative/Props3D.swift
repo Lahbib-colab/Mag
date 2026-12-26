@@ -73,6 +73,45 @@ enum PropTex {
         i.draw(in: CGRect(x: r.midX - z.width / 2, y: r.midY - z.height / 2, width: z.width, height: z.height))
     }
 
+    /// Rayures d'usure laissant voir l'acier (fond transparent).
+    static func scuffs(_ v: Int) -> UIImage {
+        if let i = cache["scuffs\(v)"] { return i }
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = false
+        let i = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 512), format: f).image { r in
+            let g = r.cgContext; var s = UInt64(v * 977 + 5)
+            for _ in 0..<120 {
+                let x = rnd(&s) * 128, y = rnd(&s) * 512, l = 12 + rnd(&s) * 90
+                UIColor(white: 0.55 + rnd(&s) * 0.25, alpha: 0.10 + rnd(&s) * 0.38).setStroke(); g.setLineWidth(0.6 + rnd(&s) * 2)
+                g.move(to: CGPoint(x: x, y: y)); g.addLine(to: CGPoint(x: x + (rnd(&s) - 0.5) * 12, y: y + l)); g.strokePath()
+            }
+        }
+        cache["scuffs\(v)"] = i
+        return i
+    }
+
+    /// Plaque de charge du transpalette.
+    static func capacity() -> UIImage {
+        make("capacity", 256, 144) { g, w, h in
+            UIColor(red: 1, green: 0.80, blue: 0.08, alpha: 1).setFill(); g.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            UIColor.black.setStroke(); g.setLineWidth(8); g.stroke(CGRect(x: 7, y: 7, width: w - 14, height: h - 14))
+            let a: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 58, weight: .black), .foregroundColor: UIColor.black]
+            let z = ("2500 kg" as NSString).size(withAttributes: a); ("2500 kg" as NSString).draw(at: CGPoint(x: (w - z.width) / 2, y: (h - z.height) / 2), withAttributes: a)
+        }
+    }
+
+    /// Tranche d'un paquet de cartons pliés : feuilles ondulées superposées.
+    static func flatEdges(_ v: Int) -> UIImage {
+        make("flat\(v % 3)", 512, 128) { g, w, h in
+            kraft(g, w, h, 0.90 + CGFloat(v % 3) * 0.04, UInt64(v % 3 * 57 + 11))
+            for i in 0..<16 {
+                let y = CGFloat(i) * h / 16
+                UIColor(red: 0.25, green: 0.16, blue: 0.08, alpha: 0.55).setFill(); g.fill(CGRect(x: 0, y: y, width: w, height: 1.6))
+                UIColor(red: 0.30, green: 0.20, blue: 0.10, alpha: 0.20).setFill()
+                for x in stride(from: CGFloat(i % 3), to: w, by: 6) { g.fill(CGRect(x: x, y: y + 3, width: 2, height: h / 16 - 4)) }
+            }
+        }
+    }
+
     enum Face: String { case front, side, top, plain }
     static func carton(_ face: Face, aspect: CGFloat, tone v: Int) -> UIImage {
         let a = (min(4, max(0.25, aspect)) * 4).rounded() / 4
@@ -123,7 +162,7 @@ extension SceneBuilder {
     func woodMat(_ v: Int, warm: Bool = false) -> SCNMaterial { tex(PropTex.wood(v, warm: warm), rough: warm ? 0.5 : 0.86) }
 
     /// Tube entre deux points.
-    @discardableResult private func rod(_ a: SCNVector3, _ b: SCNVector3, _ r: CGFloat, _ m: SCNMaterial, to p: SCNNode) -> SCNNode {
+    @discardableResult func rod(_ a: SCNVector3, _ b: SCNVector3, _ r: CGFloat, _ m: SCNMaterial, to p: SCNNode) -> SCNNode {
         let va = SIMD3<Float>(a.x, a.y, a.z), vb = SIMD3<Float>(b.x, b.y, b.z)
         let d = vb - va, len = simd_length(d)
         let g = SCNCapsule(capRadius: r, height: CGFloat(len) + 2 * r)      // bouts ronds : les coudes se raccordent
@@ -134,7 +173,7 @@ extension SceneBuilder {
         p.addChildNode(n)
         return n
     }
-    private func tube(_ pts: [SCNVector3], _ r: CGFloat, _ m: SCNMaterial, to p: SCNNode) {
+    func tube(_ pts: [SCNVector3], _ r: CGFloat, _ m: SCNMaterial, to p: SCNNode) {
         for i in 1..<pts.count { rod(pts[i - 1], pts[i], r, m, to: p) }
     }
     /// Profil de côté (x du tracé = z du modèle, y = hauteur) extrudé sur la largeur.
@@ -152,7 +191,7 @@ extension SceneBuilder {
         return n
     }
     /// Roue : bandage, jante en retrait et moyeu.
-    private func wheel(_ r: CGFloat, _ w: CGFloat, tyre: SCNMaterial, rim: SCNMaterial, bolts: Bool = false) -> SCNNode {
+    func wheel(_ r: CGFloat, _ w: CGFloat, tyre: SCNMaterial, rim: SCNMaterial, bolts: Bool = false) -> SCNNode {
         let n = SCNNode()
         let inner = r * 0.58
         let t = SCNTube(innerRadius: inner, outerRadius: r * 0.96, height: w); t.radialSegmentCount = 32; t.materials = [tyre]
@@ -169,7 +208,7 @@ extension SceneBuilder {
         return n
     }
     /// Repère local aux dimensions nominales, ajusté à la taille de l'élément.
-    private func scaled(_ c: SCNNode, _ zw: CGFloat, _ H: CGFloat, _ zh: CGFloat, nominal: (w: CGFloat, h: CGFloat, d: CGFloat)) -> SCNNode {
+    func scaled(_ c: SCNNode, _ zw: CGFloat, _ H: CGFloat, _ zh: CGFloat, nominal: (w: CGFloat, h: CGFloat, d: CGFloat)) -> SCNNode {
         let n = SCNNode(); n.scale = v3(zw / nominal.w, H / nominal.h, zh / nominal.d); c.addChildNode(n)
         return n
     }
@@ -261,49 +300,6 @@ extension SceneBuilder {
             }
         }
         for (i, b) in ([(-3.5, 1.0), (0, 1.45), (3.5, 1.0)] as [(CGFloat, CGFloat)]).enumerated() { put(box(12, 0.22, b.1, ms[(i + 2) % 4], chamfer: 0.03), 0, 0.11, b.0, to: root) }
-    }
-
-    // MARK: Transpalette manuel (fourches vers +Z)
-    func palletTruck(_ c: SCNNode, _ zw: CGFloat, _ zh: CGFloat, height H: CGFloat) {
-        let n = scaled(c, zw, H, zh, nominal: (6, 12, 12))
-        let red = pbr(UIColor(red: 0.80, green: 0.10, blue: 0.07, alpha: 1), metal: 0.25, rough: 0.32)
-        let chrome = pbr(UIColor(white: 0.85, alpha: 1), metal: 1, rough: 0.14)
-        let black = pbr(UIColor(white: 0.05, alpha: 1), metal: 0, rough: 0.55)
-        let steel = pbr(UIColor(white: 0.45, alpha: 1), metal: 0.85, rough: 0.35)
-        let nylon = pbr(UIColor(red: 0.90, green: 0.84, blue: 0.68, alpha: 1), metal: 0, rough: 0.45)
-        for sx in [-1, 1] as [CGFloat] {
-            // fourche : tôle pliée, pointe effilée et arrondie
-            let p = UIBezierPath()
-            p.move(to: CGPoint(x: -0.8, y: -2.9)); p.addLine(to: CGPoint(x: -0.8, y: 4.9))
-            p.addCurve(to: CGPoint(x: 0.8, y: 4.9), controlPoint1: CGPoint(x: -0.62, y: 6.3), controlPoint2: CGPoint(x: 0.62, y: 6.3))
-            p.addLine(to: CGPoint(x: 0.8, y: -2.9)); p.close()
-            put(plate(p, thick: 0.16, chamfer: 0.05, red), sx * 1.9, 0.86, 0, to: n)
-            for e in [-0.74, 0.74] as [CGFloat] { put(box(0.1, 0.42, 7.6, red, chamfer: 0.03), sx * 1.9 + e, 0.62, 1.0, to: n) }
-            for z in [3.7, 4.55] as [CGFloat] {      // galets tandem
-                let g = cylN(0.4, 1.0, nylon); g.eulerAngles = v3(0, 0, .pi / 2); put(g, sx * 1.9, 0.4, z, to: n)
-                let ax = cylN(0.09, 1.3, steel); ax.eulerAngles = v3(0, 0, .pi / 2); put(ax, sx * 1.9, 0.4, z, to: n)
-            }
-            put(box(0.16, 0.2, 5.6, steel, chamfer: 0.03), sx * 1.9, 0.52, 0.4, to: n)        // bielle de levage
-            // gousset entre la fourche et le tablier
-            let q = UIBezierPath(); q.move(to: CGPoint(x: -3.1, y: 0.8)); q.addLine(to: CGPoint(x: -1.2, y: 0.8)); q.addLine(to: CGPoint(x: -2.7, y: 3.0)); q.addLine(to: CGPoint(x: -3.1, y: 3.0)); q.close()
-            put(side(q, width: 0.18, chamfer: 0.03, red), sx * 2.55, 0, 0, to: n)
-        }
-        put(box(5.4, 2.4, 0.35, red, chamfer: 0.14), 0, 2.0, -3.0, to: n)
-        put(box(2.6, 0.5, 1.8, red, chamfer: 0.15), 0, 3.1, -3.7, to: n)
-        // pompe hydraulique
-        put(cylN(0.75, 2.0, black), 0, 2.4, -4.2, to: n); put(cylN(0.36, 1.4, chrome), 0, 3.7, -4.2, to: n)
-        put(cylN(0.5, 0.35, steel), 0, 4.35, -4.2, to: n)
-        let pump = cylN(0.22, 1.1, chrome); pump.eulerAngles = v3(0.5, 0, 0); put(pump, 0.55, 3.0, -4.8, to: n)
-        // roues directrices jumelées
-        for sx in [-1, 1] as [CGFloat] { put(wheel(1.0, 0.5, tyre: black, rim: steel), sx * 0.62, 1.0, -4.3, to: n) }
-        let ax = cylN(0.16, 1.9, chrome); ax.eulerAngles = v3(0, 0, .pi / 2); put(ax, 0, 1.0, -4.3, to: n)
-        // timon et poignée fermée
-        let base = v3(0, 3.6, -4.5), neck = v3(0, 9.7, -5.35)
-        put(box(1.3, 0.7, 0.8, black, chamfer: 0.15), 0, 3.6, -4.6, to: n)
-        rod(base, neck, 0.27, red, to: n)
-        tube([neck, v3(-1.05, 10.5, -5.46), v3(-1.0, 11.6, -5.61), v3(-0.6, 11.85, -5.65), v3(0.6, 11.85, -5.65), v3(1.0, 11.6, -5.61), v3(1.05, 10.5, -5.46), neck], 0.17, black, to: n)
-        rod(v3(0, 10.2, -5.3), v3(0.5, 11.25, -5.3), 0.09, chrome, to: n)      // levier de descente
-        put(box(0.62, 1.5, 0.05, pbr(UIColor(red: 1, green: 0.80, blue: 0.08, alpha: 1), rough: 0.5), chamfer: 0.02), 0, 2.2, -2.8, to: n)
     }
 
     // MARK: Chariot élévateur (fourches vers +Z)
