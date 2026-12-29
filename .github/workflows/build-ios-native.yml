@@ -3,7 +3,7 @@ run-name: ${{ github.event.head_commit.message || 'Compilation manuelle' }}
 
 on:
   push:
-    paths: ["ios-native/**", "docs/plan-editor.html", "tools/link-test/**", "tools/bin-test/**", "tools/ar-test/**", ".github/workflows/build-ios-native.yml"]
+    paths: ["ios-native/**", "docs/plan-editor.html", "tools/link-test/**", "tools/bin-test/**", "tools/ar-test/**", "tools/niimbot-test/**", ".github/workflows/build-ios-native.yml"]
   workflow_dispatch:
 
 jobs:
@@ -17,6 +17,8 @@ jobs:
           sudo xcode-select -s "$X/Contents/Developer"; xcodebuild -version
       - name: Tester les bacs et le rangement
         run: swiftc -o /tmp/bins ios-native/MetifabNative/{BinMove,Models,Memo}.swift tools/bin-test/main.swift && /tmp/bins
+      - name: Test impression B1 standard
+        run: swiftc -o /tmp/nb ios-native/MetifabNative/NiimbotB1.swift tools/niimbot-test/main.swift && /tmp/nb
       - name: Tester les itinéraires
         run: swiftc -O -o /tmp/route ios-native/MetifabNative/{BinMove,Models,Memo,Furniture,Openings,Router}.swift tools/route-test/main.swift && /tmp/route
       - name: Tester le recalage AR

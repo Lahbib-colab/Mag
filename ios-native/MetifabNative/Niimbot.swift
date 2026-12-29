@@ -113,6 +113,8 @@ final class NiimbotPrinter: NSObject, ObservableObject {
     @Published private(set) var found: [NiimbotFound] = []
     @Published private(set) var connectedName: String?
     @Published private(set) var progress: Double = 0
+    /// Modèle annoncé par l'imprimante à la connexion (nil si elle ne répond pas).
+    @Published private(set) var model: Int?
     @Published var lastError: String?
     @Published private(set) var diagnostics = ""
     var prefixesText: String {
@@ -129,6 +131,8 @@ final class NiimbotPrinter: NSObject, ObservableObject {
     private var parser = NiimbotProtocol.Parser()
     private var wantScan = false
     private var wantReconnect = false
+    private var identifying = false
+    private var printerErrorCode: UInt8?
 
     private struct Waiter { let id = UUID(); let codes: [UInt8]; let cont: CheckedContinuation<NPacket, Error> }
     private var waiters: [Waiter] = []
@@ -185,7 +189,7 @@ final class NiimbotPrinter: NSObject, ObservableObject {
         let id = p.identifier
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 12_000_000_000)
-            if state == .connecting, peripheral?.identifier == id { disconnect(); lastError = "Délai dépassé. Vérifiez que l'imprimante est allumée et non connectée à un autre appareil."; status = "Connexion échouée" }
+            if state == .connecting, !identifying, peripheral?.identifier == id { disconnect(); lastError = "Délai dépassé. Vérifiez que l'imprimante est allumée et non connectée à un autre appareil."; status = "Connexion échouée" }
         }
     }
 
@@ -206,7 +210,7 @@ final class NiimbotPrinter: NSObject, ObservableObject {
     }
 
     private func cleanup() {
-        characteristic = nil; fallback = nil; peripheral = nil; connectedName = nil; parser = NiimbotProtocol.Parser()
+        characteristic = nil; fallback = nil; peripheral = nil; connectedName = nil; model = nil; identifying = false; parser = NiimbotProtocol.Parser()
         failWaiters(NiimbotError.disconnected)
     }
 
@@ -217,7 +221,7 @@ final class NiimbotPrinter: NSObject, ObservableObject {
 
     // MARK: Échanges
     private func writeRaw(_ data: Data) async throws {
-        guard let p = peripheral, let ch = characteristic, isConnected else { throw NiimbotError.notConnected }
+        guard let p = peripheral, let ch = characteristic, isConnected || identifying else { throw NiimbotError.notConnected }
         let mtu = max(20, p.maximumWriteValueLength(for: .withoutResponse))
         let useNoResp = ch.properties.contains(.writeWithoutResponse)
         var i = 0
@@ -237,9 +241,9 @@ final class NiimbotPrinter: NSObject, ObservableObject {
     private func send(_ cmd: UInt8, _ data: [UInt8]) async throws { try await writeRaw(NiimbotProtocol.packet(cmd, data)) }
 
     @discardableResult
-    private func transceive(_ cmd: UInt8, _ data: [UInt8], timeout: Double = 3) async throws -> NPacket {
+    private func transceive(_ cmd: UInt8, _ data: [UInt8], timeout: Double = 3, replies: [UInt8]? = nil) async throws -> NPacket {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<NPacket, Error>) in
-            let w = Waiter(codes: [cmd &+ 1, cmd &+ 16], cont: cont)
+            let w = Waiter(codes: replies ?? [cmd &+ 1, cmd &+ 16], cont: cont)
             waiters.append(w)
             let wid = w.id
             Task { @MainActor in
@@ -255,12 +259,53 @@ final class NiimbotPrinter: NSObject, ObservableObject {
     }
 
     private func handle(_ pk: NPacket) {
-        if pk.cmd == NiimbotProtocol.Cmd.error { failWaiters(NiimbotError.printer); return }
+        if pk.cmd == NiimbotProtocol.Cmd.error { printerErrorCode = pk.data.first; failWaiters(NiimbotError.printer); return }
         if let i = waiters.firstIndex(where: { $0.codes.contains(pk.cmd) }) { let w = waiters.remove(at: i); w.cont.resume(returning: pk) }
     }
 
+    // MARK: Identification
+    /// Présente l'app à l'imprimante et lui demande son modèle. La B1 standard refuse
+    /// d'imprimer sans cette initialisation. Une question restée sans réponse est ignorée.
+    private func identify() async {
+        // Paquet de connexion : précédé d'un octet 0x03.
+        let hello = Data([0x03]) + NiimbotProtocol.packet(0xC1, [0x01])
+        _ = try? await rawExchange(hello, reply: 0xC2, timeout: 1.2)
+        let status = try? await transceive(0xA5, [0x01], timeout: 1.2)
+        if let r = try? await transceive(0x40, [0x08], timeout: 1.5, replies: [0x48]), let first = r.data.first {
+            model = r.data.count >= 2 ? Int(first) << 8 | Int(r.data[1]) : Int(first) << 8
+        }
+        if let m = model, let d = NiimbotB1.dpi(model: m) { UserDefaults.standard.set(d, forKey: "niimbotDPI") }
+        if NiimbotB1.isStandard(model: model, dpi: NiimbotProtocol.dpi) {
+            for sub: UInt8 in [0x0B, 0x0D, 0x0A, 0x07, 0x03, 0x0C, 0x09] {
+                _ = try? await transceive(0x40, [sub], timeout: 0.4, replies: [0x40 &+ sub])
+            }
+            _ = try? await transceive(0xDC, [0x04], timeout: 0.6, replies: [0xD9, 0xDD, 0xDE, 0xDF])
+        }
+        var info = model.map { "\(NiimbotB1.modelName($0)) (\($0))" } ?? "modèle non communiqué"
+        if let d = status?.data, d.count > 12 { info += " · protocole \(Int(d[11]) * 100 + Int(d[12]))" }
+        diagnostics += " · \(info) · \(NiimbotProtocol.dpi) DPI"
+    }
+
+    /// Envoi d'une trame déjà construite, puis attente d'un code de réponse.
+    private func rawExchange(_ frame: Data, reply: UInt8, timeout: Double) async throws -> NPacket {
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<NPacket, Error>) in
+            let w = Waiter(codes: [reply], cont: cont)
+            waiters.append(w)
+            let wid = w.id
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                if let i = waiters.firstIndex(where: { $0.id == wid }) { let x = waiters.remove(at: i); x.cont.resume(throwing: NiimbotError.timeout(reply)) }
+            }
+            Task { @MainActor in
+                do { try await writeRaw(frame) } catch {
+                    if let i = waiters.firstIndex(where: { $0.id == wid }) { let x = waiters.remove(at: i); x.cont.resume(throwing: error) }
+                }
+            }
+        }
+    }
+
     // MARK: Impression
-    /// Imprime une étiquette (image déjà au bon format : largeur ≤ 384 px, 203 DPI).
+    /// Imprime une étiquette (image déjà au bon format : largeur ≤ tête d'impression).
     func print(_ image: UIImage, quantity: Int = 1, density: Int = 3, labelType: Int = 1, threshold: Int = 140) async throws {
         guard isConnected else { throw NiimbotError.notConnected }
         guard state != .printing else { throw NiimbotError.busy }
@@ -269,25 +314,38 @@ final class NiimbotPrinter: NSObject, ObservableObject {
         state = .printing; status = "Impression en cours…"; progress = 0
         defer { if state == .printing { state = .connected; status = "Connectée : \(connectedName ?? "Niimbot")" } }
         typealias C = NiimbotProtocol.Cmd
+        let standard = NiimbotB1.isStandard(model: model, dpi: NiimbotProtocol.dpi)
+        printerErrorCode = nil
+        defer { if let c = printerErrorCode { diagnostics += " · erreur imprimante \(c)" } }
         try await transceive(C.density, [UInt8(max(1, min(5, density)))])
         try await transceive(C.labelType, [UInt8(labelType & 0xFF)])
         // B1 : total de pages (u16), 4 octets à zéro, couleur de page (0 = monochrome)
         try await transceive(C.startPrint, [UInt8(q >> 8 & 0xFF), UInt8(q & 0xFF), 0, 0, 0, 0, 0])
         try await transceive(C.startPage, [0x01])
         try await transceive(C.setDimension, [UInt8(bmp.h >> 8 & 0xFF), UInt8(bmp.h & 0xFF), UInt8(bmp.w >> 8 & 0xFF), UInt8(bmp.w & 0xFF), UInt8(q >> 8 & 0xFF), UInt8(q & 0xFF)])
-        for (y, row) in bmp.rows.enumerated() {
-            try await send(C.imageRow, [UInt8(y >> 8 & 0xFF), UInt8(y & 0xFF), 0, 0, 0, 1] + row)
-            try await Task.sleep(nanoseconds: 8_000_000)
-            if y % 12 == 0 { progress = Double(y) / Double(bmp.h) }
+        if standard {
+            for p in NiimbotB1.rowPackets(bmp.rows) {
+                try await send(p.cmd, p.data)
+                try await Task.sleep(nanoseconds: 10_000_000)
+                progress = Double(p.y) / Double(bmp.h)
+            }
+        } else {
+            for (y, row) in bmp.rows.enumerated() {
+                try await send(C.imageRow, [UInt8(y >> 8 & 0xFF), UInt8(y & 0xFF), 0, 0, 0, 1] + row)
+                try await Task.sleep(nanoseconds: 8_000_000)
+                if y % 12 == 0 { progress = Double(y) / Double(bmp.h) }
+            }
         }
         progress = 1
         try await transceive(C.endPage, [0x01])
-        let deadline = Date().addingTimeInterval(15)
+        let deadline = Date().addingTimeInterval(standard ? 25 : 15)
         while Date() < deadline {
             do {
                 let st = try await transceive(C.status, [0x01], timeout: 1.5)
                 let page = st.data.count >= 2 ? Int(st.data[0]) << 8 | Int(st.data[1]) : 0
-                if page >= q { break }
+                // B1 standard : attendre aussi la fin du chauffage et de l'avance, sinon l'étiquette est coupée.
+                let finished = !standard || st.data.count < 4 || (st.data[2] >= 100 && st.data[3] >= 100)
+                if page >= q && finished { break }
             } catch let e as NiimbotError {
                 if case .timeout = e { } else { throw e }
             }
@@ -371,7 +429,13 @@ extension NiimbotPrinter: CBCentralManagerDelegate, CBPeripheralDelegate {
         let notifying = ch.isNotifying, msg = error?.localizedDescription
         Task { @MainActor in
             if let msg { fail(NiimbotError.noChannel(msg)); return }
-            guard notifying, state == .connecting else { return }
+            guard notifying, state == .connecting, !identifying else { return }
+            identifying = true
+            status = "Identification de l'imprimante…"
+            await identify()
+            // La connexion a pu être coupée pendant l'identification.
+            guard identifying, state == .connecting, peripheral?.identifier == p.identifier else { return }
+            identifying = false
             connectedName = p.name ?? "Niimbot"
             lastId = p.identifier
             state = .connected; status = "Connectée : \(connectedName ?? "Niimbot")"

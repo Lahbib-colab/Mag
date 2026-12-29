@@ -111,10 +111,14 @@ struct NiimbotConnectView: View {
             }
             FormCard(title: "Réglages d'impression", icon: "slider.horizontal.3", tint: .purple) {
                 Picker("Étiquette", selection: $sizeId) { ForEach(NiimbotSize.all) { Text($0.name).tag($0.id) } }
-                Picker("Résolution", selection: $dpi) { Text("300 DPI (B1 récente)").tag(300); Text("203 DPI (B1 classique)").tag(203) }
+                Picker("Résolution", selection: $dpi) { Text("300 DPI (B1 Pro)").tag(300); Text("203 DPI (B1 standard)").tag(203) }
+                if printer.isConnected, let m = printer.model, NiimbotB1.dpi(model: m) != nil {
+                    Label("\(NiimbotB1.modelName(m)) détectée : résolution réglée automatiquement.", systemImage: "checkmark.seal.fill")
+                        .font(.footnote).foregroundStyle(.green)
+                }
                 Stepper("Densité : \(density) / 5", value: $density, in: 1...5)
                 Toggle("Pivoter de 90°", isOn: $rotate)
-                Text("Si l'impression paraît trop petite ou coupée, changez la résolution. Pivoter si le rouleau est chargé dans l'autre sens.").font(.footnote).foregroundStyle(.secondary)
+                Text("La B1 et la B1 Pro sont reconnues à la connexion. Pivoter si le rouleau est chargé dans l'autre sens.").font(.footnote).foregroundStyle(.secondary)
             }
             if printer.isConnected {
                 PrimaryButton(title: "Imprimer une étiquette de test", icon: "printer", busy: testing) { Task { await test() } }
