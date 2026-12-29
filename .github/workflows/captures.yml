@@ -25,6 +25,4 @@ jobs:
           xcrun simctl ui $UD appearance dark
           export SIMCTL_CHILD_CAP_ROUTE=1
           unset SIMCTL_CHILD_CAP_ROUTE
-          for T in testAncien testNouveau; do xcodebuild test -project MetifabNative.xcodeproj -scheme MetifabNative -destination "id=$UD" -derivedDataPath /tmp/dd -only-testing:MetifabUITests/DeleteTests/$T 2>&1 | grep -E "@@UI|error:|passed|failed|crashed" | tail -40 || true; done
-          for f in $(ls -t ~/Library/Logs/DiagnosticReports/MetifabNative* 2>/dev/null | head -2); do echo "@@CRASH $f"; grep -aoE '"(reason|asi)" *:.{0,400}|Terminating app.{0,400}' "$f" | head -4 || true; done
-          for o in bcart face2; do SIMCTL_CHILD_CAP_OBJ=$o tab $o 3 1 35; done
+          for o in 3s 2s 3p 2p; do xcrun simctl terminate $UD $ID 2>/dev/null || true; SIMCTL_CHILD_CAP_LABELS=$o xcrun simctl launch $UD $ID >/dev/null; sleep 12; xcrun simctl io $UD screenshot /tmp/l$o.png >/dev/null 2>&1; sips -Z 1700 -s format jpeg -s formatOptions 60 /tmp/l$o.png --out /tmp/l$o.jpg >/dev/null; echo "@@l$o $(base64 -i /tmp/l$o.jpg | tr -d '\n')"; done
