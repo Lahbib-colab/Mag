@@ -268,20 +268,61 @@ struct ScannerSheet: View {
 }
 
 // MARK: - Étiquettes QR (PDF à imprimer)
+/// Dimensions d'une étiquette sur la page A4 du PDF (l'aperçu à l'écran utilise les mêmes).
+enum LabelLayout {
+    static let page = CGSize(width: 595, height: 842)
+    static let margin: CGFloat = 28, gap: CGFloat = 6
+    static func rows(_ columns: Int) -> Int { columns == 2 ? 8 : 10 }
+    static func cell(_ columns: Int) -> CGSize {
+        let r = rows(columns)
+        return CGSize(width: (page.width - margin * 2 - CGFloat(columns - 1) * gap) / CGFloat(columns),
+                      height: (page.height - margin * 2 - CGFloat(r - 1) * gap) / CGFloat(r))
+    }
+}
+
 struct LabelCell: View {
     let item: Item
+    /// Étiquette « Moyenne » : QR et textes réduits pour tenir à 3 par ligne.
+    var compact = false
     var body: some View {
-        HStack(spacing: 8) {
-            Image(uiImage: qrImage(item.code)).interpolation(.none).resizable().scaledToFit().frame(width: 64, height: 64)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.code).font(.system(size: 13, weight: .bold, design: .monospaced))
-                Text(item.designation).font(.system(size: 10)).lineLimit(2)
-                if item.loc != "—" { Text(item.loc).font(.system(size: 11, weight: .semibold, design: .monospaced)) }
+        let qr: CGFloat = compact ? 52 : 72
+        HStack(spacing: compact ? 6 : 10) {
+            Image(uiImage: qrImage(item.code)).interpolation(.none).resizable().scaledToFit().frame(width: qr, height: qr)
+            VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+                Text(item.code).font(.system(size: compact ? 12 : 16, weight: .bold, design: .monospaced))
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                Text(item.designation).font(.system(size: compact ? 8.5 : 11)).lineLimit(2).minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+                if item.loc != "—" && !item.loc.isEmpty {
+                    Text(item.loc).font(.system(size: compact ? 10 : 13, weight: .heavy, design: .monospaced))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(.white).padding(.horizontal, compact ? 4 : 6).padding(.vertical, 1)
+                        .background(Color.black, in: RoundedRectangle(cornerRadius: 3))
+                }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .foregroundStyle(.black).padding(8)
+        .foregroundStyle(.black).padding(.horizontal, compact ? 6 : 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black.opacity(0.35), lineWidth: 0.6))
+    }
+}
+
+/// Étiquette à ses proportions réelles, agrandie à la largeur disponible.
+struct LabelPreview: View {
+    let item: Item
+    let columns: Int
+    var body: some View {
+        let size = LabelLayout.cell(columns)
+        Color.white
+            .aspectRatio(size.width / size.height, contentMode: .fit)
+            .overlay(GeometryReader { g in
+                LabelCell(item: item, compact: columns > 2)
+                    .frame(width: size.width, height: size.height)
+                    .scaleEffect(g.size.width / size.width, anchor: .topLeading)
+            }, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .environment(\.colorScheme, .light)
     }
 }
 
@@ -308,9 +349,8 @@ struct LabelsSheet: View {
                 Text("\(items.count) étiquette(s) — le QR contient le code de la pièce, lisible par l'onglet Scan et par la web app.").font(.footnote).foregroundStyle(.secondary)
             }
             FormCard(title: "Aperçu", icon: "eye", tint: Theme.route) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: cols), spacing: 8) {
-                    ForEach(items.prefix(6)) { LabelCell(item: $0).background(.white, in: RoundedRectangle(cornerRadius: 6)) }
-                }
+                ForEach(items.prefix(3)) { LabelPreview(item: $0, columns: cols) }
+                Text("\(cols) par ligne, \(cols * LabelLayout.rows(cols)) par page A4").font(.footnote).foregroundStyle(.secondary)
             }
             Button { showNiimbot = true } label: { Label("Imprimer sur Niimbot B1", systemImage: "printer.dotmatrix").frame(maxWidth: .infinity).padding(.vertical, 14) }
                 .buttonStyle(.borderedProminent).tint(Theme.accent).disabled(items.isEmpty)
@@ -334,14 +374,13 @@ struct LabelsSheet: View {
 
 enum LabelsPDF {
     @MainActor static func make(items: [Item], columns: Int) -> URL? {
-        let page = CGSize(width: 595, height: 842), margin: CGFloat = 28
-        let rows = columns == 2 ? 8 : 10
+        let page = LabelLayout.page, margin = LabelLayout.margin
+        let rows = LabelLayout.rows(columns)
         let perPage = rows * columns
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("etiquettes-metifab.pdf")
         var box = CGRect(origin: .zero, size: page)
         guard let ctx = CGContext(url as CFURL, mediaBox: &box, nil) else { return nil }
-        let cw = (page.width - margin * 2 - CGFloat(columns - 1) * 6) / CGFloat(columns)
-        let ch = (page.height - margin * 2 - CGFloat(rows - 1) * 6) / CGFloat(rows)
+        let cw = LabelLayout.cell(columns).width, ch = LabelLayout.cell(columns).height
         for start in stride(from: 0, to: items.count, by: perPage) {
             let slice = Array(items[start..<min(start + perPage, items.count)])
             let view = ZStack(alignment: .topLeading) {
@@ -351,7 +390,7 @@ enum LabelsPDF {
                         HStack(spacing: 6) {
                             ForEach(0..<columns, id: \.self) { c in
                                 let i = r * columns + c
-                                if i < slice.count { LabelCell(item: slice[i]).frame(width: cw, height: ch) } else { Color.clear.frame(width: cw, height: ch) }
+                                if i < slice.count { LabelCell(item: slice[i], compact: columns > 2).frame(width: cw, height: ch) } else { Color.clear.frame(width: cw, height: ch) }
                             }
                         }
                     }
