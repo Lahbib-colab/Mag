@@ -8,6 +8,7 @@ struct MetifabNativeApp: App {
     @StateObject private var odoo = Odoo()
     @StateObject private var printer = NiimbotPrinter()
     @StateObject private var link = PCLink()
+    @StateObject private var cloud = CloudSync()
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -19,6 +20,8 @@ struct MetifabNativeApp: App {
                 .environmentObject(odoo)
                 .environmentObject(printer)
                 .environmentObject(link)
+                .environmentObject(cloud)
+                .task { while !Task.isCancelled { if phase == .active { await cloud.sync(store) }; try? await Task.sleep(nanoseconds: 8_000_000_000) } }
                 .onChange(of: phase) { _, p in if p != .inactive { link.scene(active: p == .active) } }
                 .preferredColorScheme(settings.colorScheme)
                 .tint(Theme.accent)

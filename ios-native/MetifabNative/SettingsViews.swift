@@ -71,6 +71,7 @@ struct SettingsView: View {
     @EnvironmentObject var settings: Settings
     @EnvironmentObject var odoo: Odoo
     @EnvironmentObject var link: PCLink
+    @EnvironmentObject var cloud: CloudSync
     @EnvironmentObject var printer: NiimbotPrinter
     @Environment(\.dismiss) var dismiss
     @State private var query = ""
@@ -98,6 +99,9 @@ struct SettingsView: View {
         Section { SettingsHeader().listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
         Section("Connexions") {
             row(.pc, detail: "Modifier le plan au clavier et à la souris", status: link.running ? "Active" : nil, on: link.running)
+            NavigationLink { CloudView() } label: {
+                SettingsRow(icon: "lock.icloud.fill", color: .blue, title: "Synchronisation en ligne", detail: "Modifier le plan depuis n'importe quel PC", status: cloud.unlocked ? "Active" : nil, on: cloud.unlocked)
+            }
             row(.odoo, detail: "Stock réel et consommation", status: odoo.isConfigured ? "Configuré" : "À configurer", on: odoo.isConfigured)
             Button { showNiimbot = true } label: {
                 HStack {

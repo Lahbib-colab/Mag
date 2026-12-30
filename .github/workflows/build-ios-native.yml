@@ -3,7 +3,7 @@ run-name: ${{ github.event.head_commit.message || 'Compilation manuelle' }}
 
 on:
   push:
-    paths: ["ios-native/**", "docs/plan-editor.html", "tools/link-test/**", "tools/bin-test/**", "tools/ar-test/**", "tools/niimbot-test/**", ".github/workflows/build-ios-native.yml"]
+    paths: ["ios-native/**", "docs/plan-editor.html", "tools/link-test/**", "tools/bin-test/**", "tools/ar-test/**", "tools/niimbot-test/**", "tools/cloud-test/**", ".github/workflows/build-ios-native.yml"]
   workflow_dispatch:
 
 jobs:
@@ -19,6 +19,8 @@ jobs:
         run: swiftc -o /tmp/bins ios-native/MetifabNative/{BinMove,Models,Memo}.swift tools/bin-test/main.swift && /tmp/bins
       - name: Test impression B1 standard
         run: swiftc -o /tmp/nb ios-native/MetifabNative/NiimbotB1.swift tools/niimbot-test/main.swift && /tmp/nb
+      - name: Tester le chiffrement en ligne
+        run: swiftc -O -o /tmp/cl ios-native/MetifabNative/CloudCrypto.swift tools/cloud-test/main.swift && /tmp/cl
       - name: Tester les itinéraires
         run: swiftc -O -o /tmp/route ios-native/MetifabNative/{BinMove,Models,Memo,Furniture,Openings,Router}.swift tools/route-test/main.swift && /tmp/route
       - name: Tester le recalage AR

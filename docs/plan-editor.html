@@ -129,6 +129,7 @@ header{row-gap:6px}header .sep{margin:0 1px}#find{width:auto!important;flex:0 1 
 <header>
   <h1><i class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"><path d="M3 21V9l9-6 9 6v12M7 21v-8h10v8M7 17h10"/></svg></i>Metifab <span>Éditeur de plan</span></h1>
   <span id="linkS" class="btn" style="display:none;cursor:default"></span>
+  <button class="btn" id="bCloud" title="Modifier le plan de l'iPhone, chiffré, depuis n'importe quel PC">☁ En ligne</button>
   <button class="btn mob" id="mL">☰ Éléments</button>
   <button class="btn pri" id="bOpen">⇩ Importer…</button>
   <button class="btn" id="bSample">Exemple</button>
@@ -253,8 +254,84 @@ function redo(){if(!redoSt.length)return;undoSt.push(snap());restore(redoSt.pop(
 function updUndo(){$("bUndo").disabled=!undoSt.length;$("bRedo").disabled=!redoSt.length}
 
 let CIDX=null;
-function save(){CIDX=null;if(LINK){saveOpt();linkTouch();return}try{localStorage.setItem("metifab-web-plan",JSON.stringify({raw:S.raw,floors:S.floors,a:S.activeFloorId,unitCm:S.unitCm,opt}))}catch(e){}}
+function save(){CIDX=null;if(LINK){saveOpt();linkTouch();return}if(cl.on){saveOpt();cloudTouch();return}try{localStorage.setItem("metifab-web-plan",JSON.stringify({raw:S.raw,floors:S.floors,a:S.activeFloorId,unitCm:S.unitCm,opt}))}catch(e){}}
 function load(){try{const o=JSON.parse(localStorage.getItem("metifab-web-plan")||"null");if(o&&o.floors&&o.floors.length){S.raw=o.raw||S.raw;S.floors=o.floors;S.activeFloorId=o.a;S.unitCm=o.unitCm||10;Object.assign(opt,o.opt||{});return true}}catch(e){}return false}
+
+/* ============================================================
+   En ligne : plan chiffré dans le navigateur (PBKDF2 + AES-256-GCM, comme CloudCrypto.swift).
+   Rien de ce mode n'est enregistré sur le PC : ni identifiants, ni phrase, ni plan.
+   ============================================================ */
+const CLOUD={url:"https://uruwrncnabinakdchgwt.supabase.co",key:"sb_publishable_eUPuTAIjG7ktyreqXbjuMw_jeMmB1hv"};
+let cl={on:false,tok:"",ref:"",exp:0,uid:"",key:null,rev:0,sent:"",dirty:false,busy:false,t:0,ask:false,used:0};
+const b64=u=>{let s="";for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function cloudKey(phrase,salt){
+  const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(phrase.normalize("NFC")),"PBKDF2",false,["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt,iterations:600000},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function cloudSeal(text,key){const iv=crypto.getRandomValues(new Uint8Array(12));return {iv:b64(iv),data:b64(new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(text))))}}
+async function cloudOpen(row,key){return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(row.iv)},key,unb64(row.data))))}
+async function cloudCall(method,path,body,auth){
+  try{const h={apikey:CLOUD.key,"Content-Type":"application/json",Prefer:"return=representation"};if(auth)h.Authorization="Bearer "+cl.tok;
+    const r=await fetch(CLOUD.url+path,{method,headers:h,body:body?JSON.stringify(body):undefined,cache:"no-store"});
+    let j=null;try{j=await r.json()}catch(e){}return {s:r.status,j}}
+  catch(e){return {s:0,j:null}}
+}
+function cloudSession(j){cl.tok=j.access_token;cl.ref=j.refresh_token;cl.uid=j.user.id;cl.exp=Date.now()+(j.expires_in-60)*1000}
+async function cloudAuth(){
+  if(Date.now()<cl.exp)return true;const r=await cloudCall("POST","/auth/v1/token?grant_type=refresh_token",{refresh_token:cl.ref});
+  if(r.s===200){cloudSession(r.j);return true}if(r.s===400||r.s===401)location.reload();return false;
+}
+async function cloudRow(cols){if(!await cloudAuth())return null;const r=await cloudCall("GET","/rest/v1/plans?select="+cols,null,true);return r.s===200?r.j:null}
+function cloudDialog(){
+  if(cl.on){if(confirm("Se déconnecter ? Le plan en ligne est effacé de cette page."))cloudQuit();return}
+  if(!window.crypto||!crypto.subtle){toast("Ce navigateur ne permet pas le chiffrement ici. Ouvrez le fichier de l'éditeur dans Chrome, Edge ou Firefox.");return}
+  $("dlgT").textContent="Plan en ligne (chiffré)";const o=$("dlgO");
+  o.innerHTML="<input type='text' id='clM' placeholder='Adresse e-mail' autocomplete='username'><input type='password' id='clP' placeholder='Mot de passe' autocomplete='current-password'><input type='password' id='clS' placeholder='Phrase de chiffrement' autocomplete='off'><p class='hint' style='margin:0'>Les mêmes que dans l'app : Réglages › Synchronisation en ligne. Rien n'est enregistré sur ce PC.</p><p class='err' id='clE' style='margin:0'></p><button class='btn pri' id='clG'>Ouvrir mon plan</button>";
+  const go=async()=>{
+    const err=t=>{$("clE").textContent=t;$("clG").disabled=false};$("clG").disabled=true;$("clE").textContent="";
+    const r=await cloudCall("POST","/auth/v1/token?grant_type=password",{email:$("clM").value.trim().toLowerCase(),password:$("clP").value});
+    if(r.s!==200)return err(r.s?"Adresse ou mot de passe refusé.":"Serveur injoignable.");cloudSession(r.j);
+    const rows=await cloudRow("rev,salt,iv,data");if(!rows)return err("Lecture impossible.");
+    if(!rows.length)return err("Aucun plan en ligne : activez d'abord la synchronisation dans l'app.");
+    try{const key=await cloudKey($("clS").value,unb64(rows[0].salt)),j=await cloudOpen(rows[0],key);
+      cl.key=key;cl.on=true;cl.used=Date.now();$("dlg").close();cloudApply(j,rows[0].rev,true);
+      $("bCloud").textContent="⏻ Déconnecter";$("bSample").disabled=$("bNew").disabled=true;cl.poll=setInterval(cloudPoll,6000);
+    }catch(e){err("Phrase de chiffrement incorrecte.")}
+  };
+  $("clG").onclick=go;$("clS").onkeydown=e=>{if(e.key==="Enter")go()};$("dlg").showModal();$("clM").focus();
+}
+function cloudApply(j,rev,first){linkApply({data:j.data,unitCm:j.unitCm,rev:null},first);cl.rev=rev;cl.dirty=false;cl.sent=linkBody();linkStatus("En ligne, à jour","var(--ok)")}
+function cloudTouch(){cl.dirty=true;cl.used=Date.now();clearTimeout(cl.t);cl.t=setTimeout(cloudPush,1500)}
+async function cloudPush(){
+  if(cl.busy||cl.ask||!cl.dirty)return;if(drag){cl.t=setTimeout(cloudPush,500);return}
+  const b=linkBody();if(b===cl.sent){cl.dirty=false;return}
+  cl.busy=true;linkStatus("Envoi…","var(--warn)");
+  let r={s:0};if(await cloudAuth()){const box=await cloudSeal(JSON.stringify({unitCm:S.unitCm,data:JSON.parse(b)}),cl.key);
+    r=await cloudCall("PATCH","/rest/v1/plans?user_id=eq."+cl.uid+"&rev=eq."+cl.rev,{rev:cl.rev+1,...box},true)}
+  cl.busy=false;
+  if(r.s===200&&r.j.length){cl.rev++;cl.sent=b;cl.dirty=linkBody()!==b;linkStatus("En ligne, à jour","var(--ok)");if(cl.dirty)cloudTouch()}
+  else if(r.s===200)cloudConflict();
+  else{linkStatus("Non envoyé, nouvel essai…","var(--bad)");cl.t=setTimeout(cloudPush,5000)}
+}
+async function cloudPull(){const rows=await cloudRow("rev,salt,iv,data");if(!rows||!rows.length)return null;try{return {j:await cloudOpen(rows[0],cl.key),rev:rows[0].rev}}catch(e){linkStatus("Plan en ligne illisible","var(--bad)");return null}}
+function cloudConflict(){
+  cl.ask=true;linkStatus("À vérifier","var(--warn)");$("dlgT").textContent="Le plan a aussi changé ailleurs";const o=$("dlgO");o.innerHTML="<p class='hint' style='margin:0'>Quel plan garder ? Les articles déjà en ligne sont conservés dans les deux cas.</p>";
+  const done=()=>{cl.ask=false;$("dlgC").style.display="";$("dlg").oncancel=null;$("dlg").close()};
+  const add=(t,fn)=>{const b=document.createElement("button");b.className="btn";b.textContent=t;b.onclick=async()=>{const p=await cloudPull();if(!p)return;done();fn(p)};o.appendChild(b)};
+  add("Garder mes modifications",p=>{S.raw=keepArticles(JSON.parse(backupJSON()),p.j.data);delete S.raw.floors;cl.rev=p.rev;cl.sent="";refreshAll();cl.dirty=true;cloudPush()});
+  add("Reprendre le plan en ligne",p=>cloudApply(p.j,p.rev,false));
+  $("dlgC").style.display="none";$("dlg").oncancel=e=>e.preventDefault();if($("dlg").open)$("dlg").close();$("dlg").showModal();
+}
+async function cloudPoll(){
+  if(Date.now()-cl.used>30*60*1000){cloudQuit();return}
+  if(cl.busy||cl.ask)return;if(cl.dirty){cloudPush();return}
+  const rows=await cloudRow("rev");if(!rows||!rows.length){linkStatus("Hors ligne","var(--bad)");return}
+  if(rows[0].rev!==cl.rev&&!drag&&!$("dlg").open&&!$("big").open){const p=await cloudPull();if(p&&!cl.dirty)cloudApply(p.j,p.rev,false)}
+}
+/* Recharger la page efface tout ce qui vient du plan en ligne. */
+function cloudQuit(){cl.on=false;cl.dirty=false;clearInterval(cl.poll);location.reload()}
+["pointerdown","keydown","wheel"].forEach(n=>window.addEventListener(n,()=>{cl.used=Date.now()},{passive:true}));
 
 /* ============================================================
    Liaison directe avec l'iPhone : la page est servie par l'app (Réglages > Éditer le plan depuis un PC)
@@ -350,7 +427,7 @@ function sampleData(){
     activeFloorId:"rdc",items:[],idCounter:1};
 }
 function applyData(o){
-  if(LINK)o=keepArticles(o,S.raw);
+  if(LINK||cl.on)o=keepArticles(o,S.raw);
   let fl=Array.isArray(o.floors)?o.floors:[];
   if(!fl.length&&Array.isArray(o.mapZones)&&o.mapZones.length)fl=[{id:"sous-sol",name:"Sous-sol",zones:o.mapZones}];
   if(!fl.length)throw new Error("Aucun plan trouvé dans ce fichier.");
@@ -1701,13 +1778,14 @@ $("bTheme").onclick=()=>{setTheme(lightTheme()?"dark":"light");draw()};
 document.addEventListener("click",e=>{const m=$("mRacks");if(m.open&&(!m.contains(e.target)||e.target.closest("button")))m.open=false});
 
 /* ---- démarrage ---- */
+if(LINK)$("bCloud").style.display="none";else $("bCloud").onclick=cloudDialog;
 buildPalette();
 if(LINK)linkStart();else if(!load())applyData(sampleData());else{buildFloors();fit()}
 ["tSnap","tObj","tGrid","tDims"].forEach((id,i)=>$(id).classList.toggle("on",[opt.snap,opt.obj,opt.grid,opt.dims][i]));
 $("gridSel").value=opt.gridSize;
 resize();refreshUI();updUndo();
 if(!LINK)requestAnimationFrame(()=>{fit();draw()});
-window.addEventListener("beforeunload",e=>{if(LINK){if(lk.dirty){e.preventDefault();e.returnValue=""}}else save()});
+window.addEventListener("beforeunload",e=>{if(cl.on){if(cl.dirty){e.preventDefault();e.returnValue=""}return}if(LINK){if(lk.dirty){e.preventDefault();e.returnValue=""}}else save()});
 </script>
 </body>
 </html>
