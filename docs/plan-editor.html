@@ -280,7 +280,7 @@ async function cloudCall(method,path,body,auth){
 function cloudSession(j){cl.tok=j.access_token;cl.ref=j.refresh_token;cl.uid=j.user.id;cl.exp=Date.now()+(j.expires_in-60)*1000}
 async function cloudAuth(){
   if(Date.now()<cl.exp)return true;const r=await cloudCall("POST","/auth/v1/token?grant_type=refresh_token",{refresh_token:cl.ref});
-  if(r.s===200){cloudSession(r.j);return true}if(r.s===400||r.s===401)location.reload();return false;
+  if(r.s===200){cloudSession(r.j);return true}if(r.s===400||r.s===401)cloudQuit();return false;
 }
 async function cloudRow(cols){if(!await cloudAuth())return null;const r=await cloudCall("GET","/rest/v1/plans?select="+cols,null,true);return r.s===200?r.j:null}
 function cloudDialog(){
@@ -330,7 +330,8 @@ async function cloudPoll(){
   if(rows[0].rev!==cl.rev&&!drag&&!$("dlg").open&&!$("big").open){const p=await cloudPull();if(p&&!cl.dirty)cloudApply(p.j,p.rev,false)}
 }
 /* Recharger la page efface tout ce qui vient du plan en ligne. */
-function cloudQuit(){cl.on=false;cl.dirty=false;clearInterval(cl.poll);location.reload()}
+/* cl.on reste vrai : sinon l'enregistrement fait à la fermeture de la page écrirait le plan en ligne sur ce PC. */
+function cloudQuit(){cl.dirty=false;clearInterval(cl.poll);location.reload()}
 ["pointerdown","keydown","wheel"].forEach(n=>window.addEventListener(n,()=>{cl.used=Date.now()},{passive:true}));
 
 /* ============================================================
