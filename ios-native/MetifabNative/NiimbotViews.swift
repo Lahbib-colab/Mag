@@ -79,28 +79,56 @@ struct NiimbotChecklistView: View {
     let lines: [String]
     let rows: Int
     let size: CGSize
+    private var m: CGFloat { CGFloat(NiimbotSize.ppm) }
+    private var line: CGFloat { max(2, (0.35 * m).rounded()) }
+    private var w: CGFloat { size.width - 6 * m }
+    private var h: CGFloat { size.height - 5 * m }
+    private var rowH: CGFloat { (h - line) / CGFloat(rows) }
+    private var box: CGFloat { min(w * 0.22, max(rowH * 1.4, 6 * m)) }
+
     var body: some View {
-        let m = CGFloat(NiimbotSize.ppm)
-        let line = max(2, (0.35 * m).rounded())
-        let w = size.width - 6 * m, h = size.height - 5 * m
-        let rowH = (h - line) / CGFloat(rows)
-        let box = min(w * 0.22, max(rowH * 1.4, 6 * m))
         ZStack(alignment: .topLeading) {
             Color.white
-            ForEach(0...rows, id: \.self) { r in Color.black.frame(width: w, height: line).offset(y: CGFloat(r) * rowH) }
-            ForEach(Array([0, w - box - line, w - line].enumerated()), id: \.offset) { _, x in Color.black.frame(width: line, height: h).offset(x: x) }
-            ForEach(Array(lines.prefix(rows).enumerated()), id: \.offset) { r, text in
-                Text(text).font(.system(size: min(rowH * 0.66, 5.5 * m), weight: .medium))
-                    .lineLimit(1).minimumScaleFactor(0.4)
-                    .frame(width: w - box - line * 2 - m, height: rowH - line)
-                    .offset(x: line + m / 2, y: CGFloat(r) * rowH + line)
-            }
+            horizontals
+            verticals
+            texts
         }
         .frame(width: w, height: h, alignment: .topLeading)
         .frame(width: size.width, height: size.height)
-        .foregroundStyle(.black)
+        .foregroundStyle(Color.black)
         .background(Color.white)
         .environment(\.colorScheme, .light)
+    }
+
+    private var horizontals: some View {
+        ForEach(0...rows, id: \.self) { (r: Int) in
+            Color.black.frame(width: w, height: line).offset(x: 0, y: CGFloat(r) * rowH)
+        }
+    }
+
+    private var verticals: some View {
+        let xs: [CGFloat] = [0, w - box - line, w - line]
+        return ForEach(0..<3, id: \.self) { (i: Int) in
+            Color.black.frame(width: line, height: h).offset(x: xs[i], y: 0)
+        }
+    }
+
+    private var texts: some View {
+        let shown: [String] = Array(lines.prefix(rows))
+        return ForEach(shown.indices, id: \.self) { (r: Int) in cell(shown[r], row: r) }
+    }
+
+    private func cell(_ text: String, row: Int) -> some View {
+        let fontSize: CGFloat = min(rowH * 0.66, 5.5 * m)
+        let width: CGFloat = w - box - line * 2 - m
+        let x: CGFloat = line + m / 2
+        let y: CGFloat = CGFloat(row) * rowH + line
+        return Text(text)
+            .font(.system(size: fontSize, weight: .medium))
+            .lineLimit(1)
+            .minimumScaleFactor(0.4)
+            .frame(width: width, height: rowH - line)
+            .offset(x: x, y: y)
     }
 }
 
