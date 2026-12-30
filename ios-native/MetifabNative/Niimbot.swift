@@ -126,12 +126,14 @@ final class NiimbotPrinter: NSObject, ObservableObject {
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var peripheral: CBPeripheral?
     private var characteristic: CBCharacteristic?
-    private var fallback: CBCharacteristic?
+    /// Canaux utilisables, dans l'ordre de découverte.
+    private var channels: [(service: CBUUID, ch: CBCharacteristic)] = []
     private var pendingServices = 0
     private var parser = NiimbotProtocol.Parser()
     private var wantScan = false
     private var wantReconnect = false
     private var identifying = false
+    private var protocolVersion: Int?
     private var printerErrorCode: UInt8?
 
     private struct Waiter { let id = UUID(); let codes: [UInt8]; let cont: CheckedContinuation<NPacket, Error> }
@@ -184,7 +186,7 @@ final class NiimbotPrinter: NSObject, ObservableObject {
         central.stopScan()
         peripheral = p; p.delegate = self
         state = .connecting; status = "Connexion à \(p.name ?? "l'imprimante")…"; lastError = nil
-        characteristic = nil; fallback = nil; parser = NiimbotProtocol.Parser(); diagnostics = ""
+        characteristic = nil; channels = []; identifying = false; parser = NiimbotProtocol.Parser(); diagnostics = ""
         central.connect(p, options: nil)
         let id = p.identifier
         Task { @MainActor in
@@ -210,7 +212,7 @@ final class NiimbotPrinter: NSObject, ObservableObject {
     }
 
     private func cleanup() {
-        characteristic = nil; fallback = nil; peripheral = nil; connectedName = nil; model = nil; identifying = false; parser = NiimbotProtocol.Parser()
+        characteristic = nil; channels = []; peripheral = nil; connectedName = nil; model = nil; protocolVersion = nil; identifying = false; parser = NiimbotProtocol.Parser()
         failWaiters(NiimbotError.disconnected)
     }
 
@@ -263,15 +265,50 @@ final class NiimbotPrinter: NSObject, ObservableObject {
         if let i = waiters.firstIndex(where: { $0.codes.contains(pk.cmd) }) { let w = waiters.remove(at: i); w.cont.resume(returning: pk) }
     }
 
-    // MARK: Identification
+    // MARK: Choix du canal et identification
+    /// La B1 expose plusieurs canaux Bluetooth mais ne répond que sur l'un d'eux :
+    /// on les essaie (celui de Niimbot en premier) et on garde le premier qui répond.
+    private func selectChannel(_ p: CBPeripheral) async {
+        let niimbot = NiimbotProtocol.candidateServices[0]
+        let order = channels.filter { $0.service == niimbot } + channels.filter { $0.service != niimbot }
+        var chosen: CBCharacteristic?
+        for c in order {
+            guard identifying, state == .connecting, peripheral === p else { return }
+            characteristic = c.ch
+            parser = NiimbotProtocol.Parser()
+            p.setNotifyValue(true, for: c.ch)
+            for _ in 0..<40 where !c.ch.isNotifying { try? await Task.sleep(nanoseconds: 50_000_000) }
+            guard c.ch.isNotifying else { continue }
+            let answered = await identify()
+            diagnostics += " · canal \(c.service.uuidString.prefix(8))/\(c.ch.uuid.uuidString.prefix(13)) \(answered ? "répond" : "muet")"
+            if answered { chosen = c.ch; break }
+        }
+        guard identifying, state == .connecting, peripheral === p else { return }
+        // Aucune réponse : on garde le canal utilisé par les versions précédentes.
+        characteristic = chosen ?? (channels.first { NiimbotProtocol.candidateServices.contains($0.service) } ?? channels.first)?.ch
+        guard let ch = characteristic else { fail(NiimbotError.noChannel(diagnostics)); return }
+        if !ch.isNotifying { p.setNotifyValue(true, for: ch) }
+        identifying = false
+        connectedName = p.name ?? "Niimbot"
+        lastId = p.identifier
+        state = .connected; status = "Connectée : \(connectedName ?? "Niimbot")"
+        var info = model.map { "\(NiimbotB1.modelName($0)) (\($0))" } ?? "modèle non communiqué"
+        if let v = protocolVersion { info += " · protocole \(v)" }
+        diagnostics += " · \(info) · \(NiimbotProtocol.dpi) DPI"
+        Haptics.success()
+    }
+
     /// Présente l'app à l'imprimante et lui demande son modèle. La B1 standard refuse
-    /// d'imprimer sans cette initialisation. Une question restée sans réponse est ignorée.
-    private func identify() async {
+    /// d'imprimer sans cette initialisation. Renvoie false si le canal reste muet.
+    private func identify() async -> Bool {
         // Paquet de connexion : précédé d'un octet 0x03.
         let hello = Data([0x03]) + NiimbotProtocol.packet(0xC1, [0x01])
-        _ = try? await rawExchange(hello, reply: 0xC2, timeout: 1.2)
+        let greeting = try? await rawExchange(hello, reply: 0xC2, timeout: 1.2)
         let status = try? await transceive(0xA5, [0x01], timeout: 1.2)
-        if let r = try? await transceive(0x40, [0x08], timeout: 1.5, replies: [0x48]), let first = r.data.first {
+        let info = try? await transceive(0x40, [0x08], timeout: 1.5, replies: [0x48])
+        guard greeting != nil || status != nil || info != nil else { return false }
+        if let d = status?.data, d.count > 12 { protocolVersion = Int(d[11]) * 100 + Int(d[12]) }
+        if let r = info, let first = r.data.first {
             model = r.data.count >= 2 ? Int(first) << 8 | Int(r.data[1]) : Int(first) << 8
         }
         if let m = model, let d = NiimbotB1.dpi(model: m) { UserDefaults.standard.set(d, forKey: "niimbotDPI") }
@@ -281,9 +318,7 @@ final class NiimbotPrinter: NSObject, ObservableObject {
             }
             _ = try? await transceive(0xDC, [0x04], timeout: 0.6, replies: [0xD9, 0xDD, 0xDE, 0xDF])
         }
-        var info = model.map { "\(NiimbotB1.modelName($0)) (\($0))" } ?? "modèle non communiqué"
-        if let d = status?.data, d.count > 12 { info += " · protocole \(Int(d[11]) * 100 + Int(d[12]))" }
-        diagnostics += " · \(info) · \(NiimbotProtocol.dpi) DPI"
+        return true
     }
 
     /// Envoi d'une trame déjà construite, puis attente d'un code de réponse.
@@ -409,37 +444,14 @@ extension NiimbotPrinter: CBCentralManagerDelegate, CBPeripheralDelegate {
     nonisolated func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
         Task { @MainActor in
             pendingServices -= 1
-            if characteristic == nil {
-                let usable = (s.characteristics ?? []).first { $0.properties.contains(.notify) && ($0.properties.contains(.write) || $0.properties.contains(.writeWithoutResponse)) }
-                if let u = usable {
-                    if NiimbotProtocol.candidateServices.contains(s.uuid) { characteristic = u } else if fallback == nil { fallback = u }
-                }
+            if let u = (s.characteristics ?? []).first(where: { $0.properties.contains(.notify) && ($0.properties.contains(.write) || $0.properties.contains(.writeWithoutResponse)) }) {
+                channels.append((s.uuid, u))
             }
-            if characteristic == nil && pendingServices <= 0 { characteristic = fallback }
-            if let ch = characteristic, state == .connecting {
-                diagnostics += " · canal \(ch.uuid.uuidString)"
-                p.setNotifyValue(true, for: ch)
-            } else if pendingServices <= 0 && characteristic == nil {
-                fail(NiimbotError.noChannel(diagnostics))
-            }
-        }
-    }
-
-    nonisolated func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor ch: CBCharacteristic, error: Error?) {
-        let notifying = ch.isNotifying, msg = error?.localizedDescription
-        Task { @MainActor in
-            if let msg { fail(NiimbotError.noChannel(msg)); return }
-            guard notifying, state == .connecting, !identifying else { return }
+            guard pendingServices <= 0, state == .connecting, !identifying else { return }
+            if channels.isEmpty { fail(NiimbotError.noChannel(diagnostics)); return }
             identifying = true
             status = "Identification de l'imprimante…"
-            await identify()
-            // La connexion a pu être coupée pendant l'identification.
-            guard identifying, state == .connecting, peripheral?.identifier == p.identifier else { return }
-            identifying = false
-            connectedName = p.name ?? "Niimbot"
-            lastId = p.identifier
-            state = .connected; status = "Connectée : \(connectedName ?? "Niimbot")"
-            Haptics.success()
+            await selectChannel(p)
         }
     }
 
