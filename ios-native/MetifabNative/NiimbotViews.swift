@@ -55,6 +55,13 @@ enum NiimbotRender {
         return rotate ? rotated(img) : img
     }
 
+    @MainActor static func checklist(_ lines: [String], rows: Int, size: CGSize, rotate: Bool) -> UIImage? {
+        let r = ImageRenderer(content: NiimbotChecklistView(lines: lines, rows: rows, size: size))
+        r.scale = 1
+        guard let img = r.uiImage else { return nil }
+        return rotate ? rotated(img) : img
+    }
+
     static func rotated(_ img: UIImage) -> UIImage {
         let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
         let sz = CGSize(width: img.size.height, height: img.size.width)
@@ -63,6 +70,37 @@ enum NiimbotRender {
             c.cgContext.translateBy(x: sz.width, y: 0); c.cgContext.rotate(by: .pi / 2)
             img.draw(at: .zero)
         }
+    }
+}
+
+/// Étiquette « liste à cocher » : un tableau, une référence par ligne, une case à cocher à droite.
+struct NiimbotChecklistView: View {
+    /// Références de cette étiquette ; les lignes restantes sont vides (saisie à la main).
+    let lines: [String]
+    let rows: Int
+    let size: CGSize
+    var body: some View {
+        let m = CGFloat(NiimbotSize.ppm)
+        let line = max(2, (0.35 * m).rounded())
+        let w = size.width - 6 * m, h = size.height - 5 * m
+        let rowH = (h - line) / CGFloat(rows)
+        let box = min(w * 0.22, max(rowH * 1.4, 6 * m))
+        ZStack(alignment: .topLeading) {
+            Color.white
+            ForEach(0...rows, id: \.self) { r in Color.black.frame(width: w, height: line).offset(y: CGFloat(r) * rowH) }
+            ForEach(Array([0, w - box - line, w - line].enumerated()), id: \.offset) { _, x in Color.black.frame(width: line, height: h).offset(x: x) }
+            ForEach(Array(lines.prefix(rows).enumerated()), id: \.offset) { r, text in
+                Text(text).font(.system(size: min(rowH * 0.66, 5.5 * m), weight: .medium))
+                    .lineLimit(1).minimumScaleFactor(0.4)
+                    .frame(width: w - box - line * 2 - m, height: rowH - line)
+                    .offset(x: line + m / 2, y: CGFloat(r) * rowH + line)
+            }
+        }
+        .frame(width: w, height: h, alignment: .topLeading)
+        .frame(width: size.width, height: size.height)
+        .foregroundStyle(.black)
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
     }
 }
 
@@ -156,6 +194,26 @@ struct NiimbotPrintSheet: View {
     @State private var done = 0
     @State private var message: String?
     @State private var failed = false
+    @AppStorage("niimbotKind") private var kind = 0          // 0 article (QR) · 1 liste à cocher
+    @AppStorage("niimbotRows") private var rows = 4
+    @State private var listText: String?                     // nil : codes des pièces choisies
+
+    /// Une référence par ligne ; par défaut, le code des pièces (ou leur désignation).
+    private var text: String {
+        listText ?? items.map { $0.code.isEmpty || $0.code == "—" ? $0.designation : $0.code }.joined(separator: "\n")
+    }
+    /// Références réparties en étiquettes de `rows` lignes.
+    private var lists: [[String]] {
+        let all = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if all.isEmpty { return [[]] }                       // tableau vierge
+        return stride(from: 0, to: all.count, by: rows).map { Array(all[$0..<min($0 + rows, all.count)]) }
+    }
+    private var count: Int { kind == 1 ? lists.count : items.count }
+
+    @MainActor private func labelImage(_ i: Int) -> UIImage? {
+        if kind == 1 { return NiimbotRender.checklist(lists[i], rows: rows, size: size.px, rotate: rotate) }
+        return NiimbotRender.image(for: items[i], size: size.px, rotate: rotate)
+    }
 
     private var size: NiimbotSize { NiimbotSize.all.first { $0.id == sizeId } ?? NiimbotSize.all[0] }
 
@@ -169,12 +227,23 @@ struct NiimbotPrintSheet: View {
                     Button(printer.isConnected ? "Gérer" : "Connecter") { showConnect = true }.font(.subheadline.weight(.semibold))
                 }
             }
+            FormCard(title: "Type d'étiquette", icon: "tag", tint: Theme.accent) {
+                Picker("Type", selection: $kind) { Text("Article (QR)").tag(0); Text("Liste à cocher").tag(1) }.pickerStyle(.segmented)
+                if kind == 1 {
+                    Stepper("Lignes par étiquette : \(rows)", value: $rows, in: 2...6)
+                    TextEditor(text: Binding(get: { text }, set: { listText = $0 }))
+                        .frame(minHeight: 110).autocorrectionDisabled().textInputAutocapitalization(.characters)
+                        .scrollContentBackground(.hidden).padding(6)
+                        .background(Color.gray.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                    Text("Une référence par ligne. Les lignes vides du tableau se remplissent à la main.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             FormCard(title: "Aperçu · \(size.name)", icon: "eye", tint: Theme.route) {
-                if let first = items.first, let img = NiimbotRender.image(for: first, size: size.px, rotate: rotate) {
+                if count > 0, let img = labelImage(0) {
                     Image(uiImage: img).resizable().interpolation(.none).scaledToFit().frame(maxWidth: .infinity)
                         .overlay(Rectangle().stroke(Color.gray.opacity(0.4), lineWidth: 1))
                 }
-                Text("\(items.count) étiquette(s) × \(copies) exemplaire(s) · aperçu de la première").font(.footnote).foregroundStyle(.secondary)
+                Text("\(count) étiquette(s) × \(copies) exemplaire(s) · aperçu de la première").font(.footnote).foregroundStyle(.secondary)
             }
             FormCard(title: "Options", icon: "slider.horizontal.3", tint: .purple) {
                 Picker("Format", selection: $sizeId) { ForEach(NiimbotSize.all) { Text($0.name).tag($0.id) } }
@@ -183,10 +252,10 @@ struct NiimbotPrintSheet: View {
                 Stepper("Densité : \(density) / 5", value: $density, in: 1...5)
                 Toggle("Pivoter de 90°", isOn: $rotate)
             }
-            if busy { ProgressView(value: Double(done), total: Double(max(1, items.count))) { Text("Étiquette \(min(done + 1, items.count)) / \(items.count)").font(.footnote) } }
+            if busy { ProgressView(value: Double(done), total: Double(max(1, count))) { Text("Étiquette \(min(done + 1, count)) / \(count)").font(.footnote) } }
             if let m = message { Text(m).font(.footnote).foregroundStyle(failed ? Theme.warn : Theme.route) }
-            PrimaryButton(title: printer.isConnected ? "Imprimer \(items.count) étiquette\(items.count > 1 ? "s" : "")" : "Connecter l'imprimante",
-                          icon: printer.isConnected ? "printer.fill" : "dot.radiowaves.left.and.right", busy: busy, disabled: items.isEmpty) {
+            PrimaryButton(title: printer.isConnected ? "Imprimer \(count) étiquette\(count > 1 ? "s" : "")" : "Connecter l'imprimante",
+                          icon: printer.isConnected ? "printer.fill" : "dot.radiowaves.left.and.right", busy: busy, disabled: count == 0) {
                 if printer.isConnected { Task { await run() } } else { showConnect = true }
             }
         }
@@ -196,13 +265,13 @@ struct NiimbotPrintSheet: View {
     @MainActor private func run() async {
         busy = true; done = 0; message = nil; failed = false
         do {
-            for it in items {
-                guard let img = NiimbotRender.image(for: it, size: size.px, rotate: rotate) else { throw NiimbotError.invalidImage }
+            for i in 0..<count {
+                guard let img = labelImage(i) else { throw NiimbotError.invalidImage }
                 try await printer.print(img, quantity: copies, density: density)
                 done += 1
                 try await Task.sleep(nanoseconds: 250_000_000)
             }
-            message = "\(items.count) étiquette(s) envoyée(s)."; Haptics.success()
+            message = "\(done) étiquette(s) envoyée(s)."; Haptics.success()
         } catch {
             failed = true
             message = "Arrêt après \(done) étiquette(s) : \(error.localizedDescription)"
