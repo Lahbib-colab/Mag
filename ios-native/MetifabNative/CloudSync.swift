@@ -210,10 +210,12 @@ struct CloudView: View {
                 Section {
                     TextField("Adresse e-mail", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Mot de passe (8 caractères minimum)", text: $password)
+                    // Seuls les boutons attendent une saisie complète : désactiver la section bloquait le clavier.
                     Button("Se connecter") { Task { await cloud.signIn(email: email, password: password, create: false) } }
+                        .disabled(cloud.busy || email.isEmpty || password.count < 8)
                     Button("Créer le compte") { Task { await cloud.signIn(email: email, password: password, create: true) } }
+                        .disabled(cloud.busy || email.isEmpty || password.count < 8)
                 } footer: { Text("Un compte pour vous seul. Utilisez l'adresse de votre compte Supabase pour recevoir l'e-mail de confirmation.") }
-                .disabled(cloud.busy || email.isEmpty || password.count < 8)
             } else if !cloud.unlocked {
                 Section {
                     SecureField("Phrase de chiffrement (12 caractères minimum)", text: $phrase)
